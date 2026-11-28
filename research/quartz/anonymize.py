@@ -3,8 +3,8 @@
 
 # Makes a census recording safe to share: per device, only what the page
 # draws and the method counts; every address replaced by d001, d002, ... in
-# the order it first appears; the reference cut to its first clause; no
-# wall-clock time.
+# the order it first appears; the reference cut to its first clause; the
+# radio by its name, without its serial number; no wall-clock time.
 #
 #   python3 -I anonymize.py [--every SECONDS] IN.json OUT.json
 #
@@ -14,26 +14,34 @@
 # registrant-form address names ("GREE ... #13", "Apple ..ee:ff") is kept as
 # `vendor`: a company, not a person; the session number and the bytes are not.
 #
+# What is kept is listed, never what is dropped: a field monasd adds later
+# stays out of a shared file until it is named here.
+#
 # The tokens are not a function of the address. A hash would be: a 48-bit
 # address with a known vendor prefix can be found from its hash by trying
 # them all. The mapping lives in this process and is never written.
-import json, re, sys
+import argparse, json, re
 
-KEPT = ("kind", "company", "company_id", "tx_power_dbm", "packets", "crc_failed",
-        "crc_pass_pct", "best_snr_db", "mean_snr_db", "crystal_offset_ppm",
-        "modulation_index", "first_seen_s", "last_seen_s")
+DEVICE_FIELDS = ("kind", "company", "company_id", "tx_power_dbm", "packets", "crc_failed",
+                 "crc_pass_pct", "best_snr_db", "mean_snr_db", "crystal_offset_ppm",
+                 "modulation_index", "first_seen_s", "last_seen_s")
+TESTIMONY_FIELDS = ("stale", "feed_loss", "absent")
 
-
+# A masked or registrant-form address: its vendor, then the session number
+# or the last two bytes.
 VENDOR = re.compile(r"^(.*?)(·\w+)?\s+(#\d+|#-|\.\.[0-9a-f]{2}:[0-9a-f]{2})$", re.I)
+# Not vendors: an address kind, a run of address bytes, or an unlisted prefix
+# shown as its bytes ("1C-2B-3D #12").
+NOT_A_VENDOR = (re.compile(r"RPA|NRPA|static|public", re.I),
+                re.compile(r".*([0-9a-f]{2}:){2}.*", re.I),
+                re.compile(r"[0-9a-f]{2}(-[0-9a-f]{2}){2}", re.I))
+# What follows a radio's name and names one unit.
+SERIAL = re.compile(r"\s+serial\s")
 
 
 def vendor_of(address):
     m = VENDOR.match(address or "")
-    # An unlisted prefix comes as its bytes ("1C-2B-3D #12"): part of an
-    # address, not a maker.
-    if (not m or re.fullmatch(r"RPA|NRPA|static|public", m.group(1), re.I)
-            or re.search(r"([0-9a-f]{2}:){2}", m.group(1), re.I)
-            or re.fullmatch(r"[0-9a-f]{2}(-[0-9a-f]{2}){2}", m.group(1), re.I)):
+    if not m or any(p.fullmatch(m.group(1)) for p in NOT_A_VENDOR):
         return None
     return m.group(1)
 
@@ -48,51 +56,71 @@ def rounded(v):
     return v
 
 
-def anonymize(rec, every=0.0):
-    tokens = {}
+class Tokens:
+    """d001, d002, ... in the order addresses first appear."""
 
-    def token(address):
-        if address not in tokens:
-            tokens[address] = "d%03d" % (len(tokens) + 1)
-        return tokens[address]
+    def __init__(self):
+        self.seen = {}
 
-    polls, step = [], None
-    # Times from the first poll, whatever clock the recording came with.
-    t0 = (rec.get("polls") or [{}])[0].get("t") or 0
-    for p in rec.get("polls", []):
+    def __call__(self, address):
+        return self.seen.setdefault(address, "d%03d" % (len(self.seen) + 1))
+
+
+def sampled(polls, every):
+    """The polls to keep, with their time from the first: all of them, or the
+    first at or after each step of `every` seconds."""
+    t0 = (polls[0].get("t") or 0) if polls else 0
+    step = None
+    for p in polls:
+        t = (p.get("t") or 0) - t0
         if every:
-            k = int(((p.get("t") or 0) - t0) // every)
+            k = int(t // every)
             if k == step:
                 continue
             step = k
-        census = p.get("census") or {}
-        testimony = {k: v for k, v in (census.get("testimony") or {}).items() if k != "at_unix_ms"}
-        devices = []
-        for d in census.get("devices") or []:
-            kept = {"address": token(d.get("address"))}
-            v = vendor_of(d.get("address"))
-            if v:
-                kept["vendor"] = v
-            kept.update({k: rounded(d[k]) for k in KEPT if k in d})
-            devices.append(kept)
-        polls.append({"t": round((p.get("t") or 0) - t0, 3), "census": {"testimony": testimony, "devices": devices}})
-    reference = (rec.get("reference") or "not said").split(",")[0]
-    # The radio by its name only, whatever the capture kept: a serial number
-    # names one unit.
-    device = re.split(r"\s+serial\s", rec.get("device") or "")[0].strip() or None
-    return {"reference": reference, "device": device, "polls": polls}
+        yield t, p
+
+
+def device(d, token):
+    kept = {"address": token(d.get("address"))}
+    vendor = vendor_of(d.get("address"))
+    if vendor:
+        kept["vendor"] = vendor
+    kept.update({k: rounded(d[k]) for k in DEVICE_FIELDS if k in d})
+    return kept
+
+
+def census(c, token):
+    testimony = c.get("testimony") or {}
+    return {"testimony": {k: testimony[k] for k in TESTIMONY_FIELDS if k in testimony},
+            "devices": [device(d, token) for d in c.get("devices") or []]}
+
+
+def anonymize(rec, every=0.0):
+    token = Tokens()
+    polls = [{"t": round(t, 3), "census": census(p.get("census") or {}, token)}
+             for t, p in sampled(rec.get("polls") or [], every)]
+    return {"reference": (rec.get("reference") or "not said").split(",")[0],
+            "device": SERIAL.split(rec.get("device") or "")[0].strip() or None,
+            "polls": polls}
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Make a census recording safe to share.")
+    ap.add_argument("--every", type=float, default=0.0, metavar="SECONDS",
+                    help="keep one poll each SECONDS (default: every poll)")
+    ap.add_argument("input", metavar="IN.json")
+    ap.add_argument("output", metavar="OUT.json")
+    args = ap.parse_args()
+    if args.every < 0:
+        ap.error("--every takes a number of seconds, 0 or more")
+    with open(args.input) as f:
+        out = anonymize(json.load(f), args.every)
+    with open(args.output, "w") as f:
+        json.dump(out, f, separators=(",", ":"))
+    n = len({d["address"] for p in out["polls"] for d in p["census"]["devices"]})
+    print(f"{len(out['polls'])} polls, {n} devices, written to {args.output}")
 
 
 if __name__ == "__main__":
-    args, every = sys.argv[1:], 0.0
-    if args[:1] == ["--every"] and len(args) >= 2:
-        every, args = float(args[1]), args[2:]
-    if len(args) != 2:
-        sys.exit("usage: python3 -I anonymize.py [--every SECONDS] IN.json OUT.json")
-    with open(args[0]) as f:
-        rec = json.load(f)
-    out = anonymize(rec, every)
-    with open(args[1], "w") as f:
-        json.dump(out, f, separators=(",", ":"))
-    n = len({d["address"] for p in out["polls"] for d in p["census"]["devices"]})
-    print(f"{len(out['polls'])} polls, {n} devices, written to {args[1]}")
+    main()
