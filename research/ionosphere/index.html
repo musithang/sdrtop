@@ -1,0 +1,906 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (C) 2026 MusiThang <viktor.laszlo92@protonmail.com> -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monas · Ionosphere</title>
+<link rel="icon" href="favicon.svg">
+<style>
+  /* Laid out for a 1920x1080 recording; --u is one unit of that, scaled to the window. */
+  :root { --ejfel: #0B0C0B; --foszfor: #E6E2D6; --vivo: #FFB547; --hamu: #6B7068; --racs: #232623; --dim: #A9A69C; --u: 1px; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: var(--ejfel); color: var(--foszfor); overflow: hidden; }
+  body { font-family: "JetBrains Mono", ui-monospace, monospace; }
+  #c { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+
+  .head { position: fixed; top: calc(var(--u) * 52); left: calc(var(--u) * 60); pointer-events: none; }
+  .head h1 { font-weight: 500; font-size: calc(var(--u) * 64); letter-spacing: -0.01em; line-height: 1.05; }
+  .head p { margin-top: calc(var(--u) * 14); color: var(--dim); font-size: calc(var(--u) * 24); max-width: calc(var(--u) * 1180); }
+  .head p b { color: var(--foszfor); font-weight: 400; }
+
+  .clock { position: fixed; top: calc(var(--u) * 48); right: calc(var(--u) * 60); text-align: right; pointer-events: none; }
+  .clock .n { font-weight: 300; font-size: calc(var(--u) * 76); line-height: 1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .clock .n small { font-size: calc(var(--u) * 34); color: var(--dim); margin-left: calc(var(--u) * 4); }
+  .clock .l { margin-top: calc(var(--u) * 10); font-size: calc(var(--u) * 18); letter-spacing: 0.12em; color: var(--dim); }
+  .clock .l i { display: inline-block; width: calc(var(--u) * 10); height: calc(var(--u) * 10); border-radius: 50%;
+                background: var(--vivo); margin-right: calc(var(--u) * 10); vertical-align: calc(var(--u) * 1); animation: live 2s ease-in-out infinite; }
+  @keyframes live { 50% { opacity: 0.25; } }
+  .clock .sun { margin-top: calc(var(--u) * 8); font-size: calc(var(--u) * 18); color: var(--dim); }
+  .clock .sun b { color: var(--foszfor); font-weight: 400; }
+  .clock .stale { margin-top: calc(var(--u) * 6); font-size: calc(var(--u) * 16); letter-spacing: 0.12em; display: none; }
+
+  .bar { position: fixed; top: calc(var(--u) * 206); left: calc(var(--u) * 60); right: calc(var(--u) * 60);
+         display: flex; align-items: center; gap: calc(var(--u) * 28); font-size: calc(var(--u) * 16); }
+  .chips { display: flex; gap: calc(var(--u) * 8); }
+  .chip { font: inherit; letter-spacing: 0.06em; color: var(--dim); background: transparent; cursor: pointer;
+          border: 1px solid var(--racs); border-radius: calc(var(--u) * 4); padding: calc(var(--u) * 6) calc(var(--u) * 12); white-space: nowrap; }
+  .chip:hover { color: var(--foszfor); border-color: var(--hamu); }
+  .chip.on { color: var(--foszfor); border-color: var(--foszfor); }
+  .chip:disabled { cursor: default; opacity: 0.45; }
+  .chip.on:disabled { opacity: 1; }
+  .clock .note { margin-top: calc(var(--u) * 6); font-size: calc(var(--u) * 16); color: var(--dim); max-width: calc(var(--u) * 540); margin-left: auto; }
+  body.bare .bar { visibility: hidden; }
+
+  .read { position: fixed; top: calc(var(--u) * 826); right: calc(var(--u) * 60); width: calc(var(--u) * 780);
+          display: flex; gap: calc(var(--u) * 26); justify-content: flex-end; pointer-events: none; }
+  .read .car { flex: 1 1 0; min-width: 0; }
+  .read .k { font-size: calc(var(--u) * 16); letter-spacing: 0.1em; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .read .big { margin-top: calc(var(--u) * 6); font-size: calc(var(--u) * 48); font-weight: 300; letter-spacing: -0.03em; line-height: 1;
+               font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .read .big small { font-size: calc(var(--u) * 22); color: var(--dim); margin-left: calc(var(--u) * 6); letter-spacing: 0; }
+  .read .unit { margin-top: calc(var(--u) * 8); font-size: calc(var(--u) * 15); color: var(--dim); line-height: 1.45; }
+  .read .unit b { color: var(--foszfor); font-weight: 400; }
+
+  .foot { position: fixed; left: calc(var(--u) * 60); bottom: calc(var(--u) * 40); max-width: calc(var(--u) * 1040);
+          font-size: calc(var(--u) * 16); line-height: 1.5; color: var(--dim); pointer-events: none; }
+  .foot b { color: var(--foszfor); font-weight: 400; }
+  .powered { position: fixed; right: calc(var(--u) * 60); bottom: calc(var(--u) * 36); display: flex; align-items: center;
+             gap: calc(var(--u) * 16); padding: calc(var(--u) * 12) calc(var(--u) * 20) calc(var(--u) * 12) calc(var(--u) * 16);
+             border: 1px solid var(--racs); border-radius: calc(var(--u) * 6); background: var(--ejfel); }
+  .powered img { height: calc(var(--u) * 40); display: block; }
+  .powered .t { font-size: calc(var(--u) * 13); color: var(--dim); letter-spacing: 0.18em; }
+  .powered .w { font-size: calc(var(--u) * 24); font-weight: 500; margin-top: calc(var(--u) * 2); }
+
+  /* What to do when there is nothing to show: a card over the plot. */
+  .card { position: fixed; left: calc(var(--u) * 170); top: calc(var(--u) * 330); width: calc(var(--u) * 880);
+          padding: calc(var(--u) * 36) calc(var(--u) * 44); background: rgba(11,12,11,0.94); border: 1px solid var(--racs); display: none; }
+  .card .t { font-size: calc(var(--u) * 32); font-weight: 500; margin-bottom: calc(var(--u) * 16); }
+  .card .b { color: var(--dim); font-size: calc(var(--u) * 21); line-height: 1.65; }
+  .card .b p + p { margin-top: calc(var(--u) * 12); }
+  .card code { color: var(--foszfor); background: #151715; border: 1px solid var(--racs); padding: 0.1em 0.45em; white-space: nowrap; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div class="head">
+  <h1>The ionosphere, live</h1>
+  <p>Time signals off the sky, to <b>a few thousandths of a hertz</b>. The sun moves them.</p>
+</div>
+
+<div class="clock">
+  <div class="n" id="clk">--:--</div>
+  <div class="l" id="clkl">UTC</div>
+  <div class="sun" id="sun"></div>
+  <div class="note" id="note"></div>
+  <div class="stale" id="stale"></div>
+</div>
+
+<div class="bar">
+  <div class="chips" id="stations"></div>
+  <div class="chips" id="spans"></div>
+</div>
+
+<div class="read" id="read"></div>
+<div class="card" id="card"><div class="t" id="card-t"></div><div class="b" id="card-b"></div></div>
+
+<div class="foot">Offsets from each carrier's nominal frequency, <b>as received through the radio's own oscillator</b>: its drift
+is in every track and cancels only in the differential. The paths are drawn as hops 300 km up, an illustration, not a ray trace.</div>
+
+<div class="powered">
+  <img src="mark.svg" alt="monas">
+  <div><div class="t">POWERED BY</div><div class="w">monasd</div></div>
+</div>
+
+<script>
+"use strict";
+const PH = [230,226,214], HA = [107,112,104], DIM = [169,166,156], VI = [255,181,71], RA = [35,38,35], EJ = [11,12,11];
+const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${Math.max(0, Math.min(1, a))})`;
+// Local fonts only: JetBrains Mono if installed, the system's monospace otherwise.
+const FONT = "'JetBrains Mono', ui-monospace, monospace";
+const RAD = Math.PI / 180, R_EARTH = 6371, F_KM = 300;
+// The sun's elevation, seen from the ground, at which its light first reaches
+// 300 km straight up: the F layer's sunrise, about 17 degrees before ours.
+const SUNLIT_F = -Math.acos(R_EARTH / (R_EARTH + F_KM)) / RAD;
+// The ground's sunrise: the sun's upper edge on a refracted horizon.
+const SUNRISE = -0.833;
+const KEEP_HZ = 6;          // bins kept per row: ±6 Hz of the ±25 measured
+const SPEC_COLS = 4800;     // windows a spectrogram holds: 6.6 h at a 5 s hop
+
+const Q = new URLSearchParams(location.search);
+const FIXTURE = Q.has("fixture");
+const FIXTURE_FILE = /^[\w.-]+\.json$/.test(Q.get("fixture") || "") ? Q.get("fixture") : "fixture.json";
+// A recording plays 60 times faster unless told otherwise; anything strange plays at 60.
+const SPEED = (() => { const s = +Q.get("speed"); return s > 0 && s <= 5000 ? s : 60; })();
+const FROM_MIN = Math.max(0, +Q.get("from") || 0);
+const SHOWN_HZ = (() => { const s = +Q.get("hz"); return s > 0 && s <= KEEP_HZ ? s : 3; })();
+
+// ---- Where the time signals come from ----
+const STATIONS = {
+  RWM:  { lat: 56.733, lon: 37.633,  where: "Taldom, Russia" },
+  WWV:  { lat: 40.678, lon: -105.040, where: "Fort Collins, USA" },
+  WWVH: { lat: 21.988, lon: -159.763, where: "Kauai, Hawaii" },
+  BPM:  { lat: 34.950, lon: 109.543, where: "Pucheng, China" },
+  CHU:  { lat: 45.295, lon: -75.757, where: "Ottawa, Canada" },
+};
+// Who transmits on each frequency. Where several share one, which of them a
+// line is cannot be told from here, and the page does not pretend to.
+const ON = {
+  2500000: ["WWV", "WWVH", "BPM"], 3330000: ["CHU"], 4996000: ["RWM"], 5000000: ["WWV", "WWVH", "BPM"],
+  7850000: ["CHU"], 9996000: ["RWM"], 10000000: ["WWV", "WWVH", "BPM"], 14670000: ["CHU"],
+  14996000: ["RWM"], 15000000: ["WWV", "WWVH", "BPM"], 20000000: ["WWV"], 25000000: ["WWV"],
+};
+// What one click tunes to. The first carrier is the one the others are
+// differenced against, so it is one with a single transmitter; a pair in
+// one tuning shares the radio's oscillator, which cancels between them.
+const PRESETS = [
+  { id: "10", label: "RWM · 10 MHz", tune: 9946000, carriers: [9996000, 10000000] },
+  { id: "5", label: "RWM · 5 MHz", tune: 4946000, carriers: [4996000, 5000000] },
+  { id: "15", label: "RWM · CHU · 15 MHz", tune: 14835000, carriers: [14996000, 14670000, 15000000] },
+  { id: "chu7", label: "CHU 7.85", tune: 7800000, carriers: [7850000] },
+  { id: "chu3", label: "CHU 3.33", tune: 3280000, carriers: [3330000] },
+  { id: "20", label: "WWV 20", tune: 19950000, carriers: [20000000] },
+];
+const SPANS = [["10 M", 10], ["30 M", 30], ["2 H", 120], ["6 H", 360]];
+const freq = hz => hz % 1000000 === 0 ? `${hz / 1e6} MHz` : `${hz / 1e3} kHz`;
+const carrierName = hz => `${(ON[hz] || ["?"]).join("/")} · ${freq(hz)}`;
+
+// ---- Places on the sphere ----
+const vec = (lat, lon) => { const a = lat * RAD, b = lon * RAD; return [Math.cos(a) * Math.cos(b), Math.cos(a) * Math.sin(b), Math.sin(a)]; };
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const norm = a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+const clamp1 = x => Math.max(-1, Math.min(1, x));
+const latlon = v => ({ lat: Math.asin(clamp1(v[2])) / RAD, lon: Math.atan2(v[1], v[0]) / RAD });
+function slerp(a, b, t) {
+  const w = Math.acos(clamp1(dot(a, b)));
+  if (w < 1e-9) return a.slice();
+  const s = Math.sin(w), k1 = Math.sin((1 - t) * w) / s, k2 = Math.sin(t * w) / s;
+  return [a[0] * k1 + b[0] * k2, a[1] * k1 + b[1] * k2, a[2] * k1 + b[2] * k2];
+}
+const midpoint = (p, q) => latlon(norm(slerp(vec(p.lat, p.lon), vec(q.lat, q.lon), 0.5)));
+const distanceKm = (p, q) => Math.acos(clamp1(dot(vec(p.lat, p.lon), vec(q.lat, q.lon)))) * R_EARTH;
+
+// A Maidenhead locator (JN97, JN97ma) at its square's centre, or "lat,lon".
+function place(s) {
+  if (!s) return null;
+  const ll = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(s);
+  if (ll) { const lat = +ll[1], lon = +ll[2]; return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon } : null; }
+  const m = /^([A-R]{2})(\d)(\d)([A-X]{2})?$/i.exec(s.trim());
+  if (!m) return null;
+  const f = m[1].toUpperCase();
+  let lon = (f.charCodeAt(0) - 65) * 20 - 180 + 2 * +m[2], lat = (f.charCodeAt(1) - 65) * 10 - 90 + +m[3];
+  if (m[4]) { const g = m[4].toLowerCase(); lon += (g.charCodeAt(0) - 97) * 5 / 60 + 2.5 / 60; lat += (g.charCodeAt(1) - 97) * 2.5 / 60 + 1.25 / 60; }
+  else { lon += 1; lat += 0.5; }
+  return { lat, lon };
+}
+
+// ---- The sun: where it stands overhead, to a few hundredths of a degree ----
+function subsolar(ms) {
+  const d = ms / 86400000 - 10957.5;                       // days from J2000.0
+  const g = (357.529 + 0.98560028 * d) * RAD, q = 280.459 + 0.98564736 * d;
+  const L = (q + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) * RAD, e = (23.439 - 0.00000036 * d) * RAD;
+  const dec = Math.asin(Math.sin(e) * Math.sin(L));
+  const ra = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L)) / RAD;
+  const gmst = ((18.697374558 + 24.06570982441908 * d) % 24 + 24) % 24;
+  return { lat: dec / RAD, lon: ((ra - gmst * 15) % 360 + 540) % 360 - 180 };
+}
+const sunVec = ms => { const s = subsolar(ms); return vec(s.lat, s.lon); };
+const elevation = (p, ms) => Math.asin(clamp1(dot(vec(p.lat, p.lon), sunVec(ms)))) / RAD;
+// The moments in [a, b] (ms) when the sun's elevation at p crosses `deg`,
+// each with whether it was rising; found on a one-minute grid and refined.
+function crossings(p, deg, a, b) {
+  const out = [], step = 60000;
+  let t0 = a, e0 = elevation(p, a) - deg;
+  for (let t1 = a + step; t1 <= b + step - 1; t1 += step) {
+    const tt = Math.min(t1, b), e1 = elevation(p, tt) - deg;
+    if ((e0 < 0) !== (e1 < 0)) {
+      let lo = t0, hi = tt;
+      for (let k = 0; k < 20; k++) { const m = (lo + hi) / 2; ((elevation(p, m) - deg < 0) === (e0 < 0)) ? lo = m : hi = m; }
+      out.push({ t: (lo + hi) / 2, rising: e1 > e0 });
+    }
+    t0 = tt; e0 = e1;
+  }
+  return out;
+}
+
+// ---- The receiver: from the address, else from the recording ----
+let RX = null;
+
+// ---- What the API says, kept by window number ----
+const state = {
+  carriers: [], rows: [], spec: [], diffs: new Map(), gaps: [], since: 0, first: 0, newest: 0, newestAt: 0, hop: 5,
+  testimony: null, diffRefused: null, pulseAt: -1e9, note: "", fail: 0, status: null, fixed: null,
+};
+let dirty = true, geomDirty = true;
+const valueOf = row => (row && row.v) || null;
+
+function reset(carriers) {
+  state.carriers = carriers.map(c => ({ hz: c.hz, span_hz: c.span_hz, resolution_hz: c.resolution_hz, refused: c.refused || null, tx: ON[c.hz] || [] }));
+  state.rows = carriers.map(() => new Map()); state.spec = carriers.map(() => null);
+  state.diffs = new Map(); state.gaps = []; state.since = 0; state.first = 0; state.newest = 0; state.newestAt = 0;
+  geomDirty = true;
+}
+
+function take(d) {
+  const same = d.carriers.length === state.carriers.length && d.carriers.every((c, i) => c.hz === state.carriers[i].hz);
+  if (!same) reset(d.carriers);
+  // Rows the server let go before we asked: marked, never drawn as quiet.
+  if (d.missed > 0) state.gaps.push({ from: state.since + 1, to: state.since + d.missed });
+  let fresh = false;
+  d.carriers.forEach((c, i) => {
+    state.carriers[i].refused = c.refused || null;
+    for (const r of c.rows || []) if (!state.rows[i].has(r.seq)) { addRow(i, r); fresh = true; }
+  });
+  for (const r of d.differential || [])
+    state.diffs.set(r.fi_hz + ":" + r.seq, { seq: r.seq, fi: r.fi_hz, v: (r.line && r.line.value) || null, absent: (r.line && r.line.absent) || null });
+  state.diffRefused = d.differential_refused || null;
+  state.testimony = d.testimony || null;
+  if (fresh) state.pulseAt = performance.now();
+  dirty = true;
+}
+
+function addRow(i, r) {
+  const v = (r.line && r.line.value) || null;
+  state.rows[i].set(r.seq, { seq: r.seq, at: r.at_unix_ms, v, absent: v ? null : (r.line && r.line.absent) || "no line", snr: r.snr_db });
+  state.since = Math.max(state.since, r.seq);
+  if (r.seq >= state.newest) { state.newest = r.seq; state.newestAt = r.at_unix_ms; }
+  if (!state.first || r.seq < state.first) state.first = r.seq;
+  if (r.window_s > 0) state.hop = r.window_s / 2;
+  paint(i, r);
+}
+
+// The differential's points for one carrier against the first: only where
+// both carriers' lines were measured.
+function diffPoints(fi) {
+  const k = state.carriers.findIndex(c => c.hz === fi);
+  const out = [];
+  if (k < 1) return out;
+  for (const d of state.diffs.values()) {
+    if (d.fi !== fi || !d.v) continue;
+    if (valueOf(state.rows[0].get(d.seq)) && valueOf(state.rows[k].get(d.seq))) out.push({ seq: d.seq, hz: d.v.hz, sigma: d.v.sigma_hz });
+  }
+  return out.sort((a, b) => a.seq - b.seq);
+}
+
+// ---- The spectrogram: one pixel a window, one a bin, painted as rows come ----
+const STOPS = [[0, EJ], [0.3, RA], [0.62, HA], [1, PH]];
+function ramp(t) {
+  for (let k = 1; k < STOPS.length; k++) if (t <= STOPS[k][0]) {
+    const [t0, a] = STOPS[k - 1], [t1, b] = STOPS[k], u = (t - t0) / (t1 - t0);
+    return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u];
+  }
+  return PH;
+}
+function paint(i, r) {
+  if (!r.bins_db || !(r.bin_hz > 0)) return;
+  let s = state.spec[i];
+  if (!s || s.bin !== r.bin_hz) {
+    const c = document.createElement("canvas"); c.width = SPEC_COLS; c.height = Math.round(2 * KEEP_HZ / r.bin_hz);
+    s = state.spec[i] = { cv: c, cx: c.getContext("2d"), bin: r.bin_hz, h: c.height, base: r.seq };
+  }
+  let col = r.seq - s.base;
+  if (col < 0) return;
+  if (col >= SPEC_COLS) {
+    const half = Math.max(SPEC_COLS / 2, col - SPEC_COLS + 1) | 0;
+    s.cx.globalCompositeOperation = "copy"; s.cx.drawImage(s.cv, -half, 0); s.cx.globalCompositeOperation = "source-over";
+    s.base += half; col -= half;
+  }
+  const img = s.cx.createImageData(1, s.h), D = img.data;
+  for (let y = 0; y < s.h; y++) {
+    const k = Math.floor((KEEP_HZ - (y + 0.5) * s.bin - r.start_hz) / r.bin_hz);
+    const db = k >= 0 && k < r.bins_db.length ? r.bins_db[k] : null;
+    if (db == null || db < 3) continue;                       // under 3 dB over the median: left dark
+    const t = Math.min(1, (db - 3) / 27), c = ramp(t);
+    D[y * 4] = c[0]; D[y * 4 + 1] = c[1]; D[y * 4 + 2] = c[2]; D[y * 4 + 3] = Math.round(255 * Math.min(1, 0.3 + 1.2 * t));
+  }
+  s.cx.putImageData(img, col, 0);
+}
+
+// ---- A recording, played back in its own time ----
+const player = { fx: null, t0: 0, t1: 0, startedAt: 0, i: 0, j: 0, rows: [], ended: 0 };
+function playMs() { return player.t0 + (performance.now() - player.startedAt) * SPEED + FROM_MIN * 60000; }
+function startPlayback() {
+  const fx = player.fx;
+  player.rows = fx.rows.slice().sort((a, b) => a.at_unix_ms - b.at_unix_ms);
+  player.diffs = (fx.differential || []).slice().sort((a, b) => a.at_unix_ms - b.at_unix_ms);
+  player.t0 = player.rows.length ? player.rows[0].at_unix_ms - 1000 : 0;
+  player.t1 = player.rows.length ? player.rows[player.rows.length - 1].at_unix_ms : 0;
+  player.startedAt = performance.now(); player.i = 0; player.j = 0; player.ended = 0; moment.lastMs = 0;
+  const seqs = fx.rows.map(r => r.seq);
+  state.fixed = seqs.length ? { from: Math.min(...seqs), to: Math.max(...seqs) } : null;
+  reset(fx.carriers);
+  take({ carriers: fx.carriers.map(c => ({ ...c, rows: [] })), differential: [], missed: 0, testimony: null });
+}
+function stepPlayback() {
+  if (!player.fx) return;
+  const now = playMs();
+  const rows = [], diffs = [];
+  while (player.i < player.rows.length && player.rows[player.i].at_unix_ms <= now) rows.push(player.rows[player.i++]);
+  while (player.j < player.diffs.length && player.diffs[player.j].at_unix_ms <= now) diffs.push(player.diffs[player.j++]);
+  if (rows.length || diffs.length)
+    take({ carriers: player.fx.carriers.map((c, i) => ({ ...c, rows: rows.filter(r => r.carrier === i) })),
+           differential: diffs, missed: 0, testimony: { stale: false, feed_loss: false, absent: null } });
+  // At the end it holds a while, then plays again from the start.
+  if (player.i >= player.rows.length) {
+    if (!player.ended) player.ended = performance.now();
+    else if (performance.now() - player.ended > 8000) startPlayback();
+  }
+}
+
+async function loadFixture() {
+  try {
+    const fx = await (await fetch(FIXTURE_FILE, { cache: "no-store" })).json();
+    player.fx = fx;
+    if (!RX && fx.receiver && fx.receiver.locator) RX = { ...place(fx.receiver.locator), city: fx.receiver.city || null };
+    startPlayback();
+  } catch (e) {
+    showCard("The recording did not load", `<p><code>${FIXTURE_FILE}</code> is not in this folder, or is not a recording.</p>`);
+  }
+}
+
+// ---- Live: monasd's /v1/doppler, newer rows only ----
+async function poll() {
+  try {
+    const r = await fetch(`/v1/doppler?since=${state.since}`, { cache: "no-store" });
+    if (!r.ok) throw new Error(String(r.status));
+    take(await r.json());
+    state.fail = 0;
+  } catch (e) {
+    if (++state.fail >= 2) {
+      try { const r = await fetch("/ionosphere/status", { cache: "no-store" }); state.status = r.ok ? await r.json() : null; }
+      catch (e2) { state.status = null; }
+    }
+    dirty = true;
+  }
+}
+
+async function choose(id) {
+  const p = PRESETS.find(x => x.id === id);
+  if (!p || FIXTURE) return;
+  state.note = `tuning to ${p.label}`;
+  const asks = [{ command: "tune", hz: p.tune }, { command: "doppler", carriers: p.carriers.map(hz => ({ hz })) }];
+  try {
+    for (const body of asks) {
+      const r = await fetch("/v1/command", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      let j = null; try { j = await r.json(); } catch (e) {}
+      if (!r.ok) { state.note = `monasd said: ${(j && (j.reason || j.error)) || r.status}`; return; }
+    }
+    state.note = `${p.label}: the first window comes 10 s after the tuning, then one every 5 s`;
+  } catch (e) { state.note = "monasd is not answering"; }
+}
+
+// ---- The screen ----
+const cv = document.getElementById("c"), ctx = cv.getContext("2d");
+const plot = document.createElement("canvas"), px = plot.getContext("2d");
+const globe = document.createElement("canvas"), gx = globe.getContext("2d");
+let W = 0, H = 0, U = 1, DPR = 1, grain = null, spanMin = FIXTURE ? 0 : 30;
+const fnt = (n, w = 400) => `${w} ${n * U}px ${FONT}`;
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight; U = Math.min(H / 1080, W / 1920);
+  document.documentElement.style.setProperty("--u", U + "px");
+  for (const [c, x] of [[cv, ctx], [plot, px], [globe, gx]]) { c.width = W * DPR; c.height = H * DPR; x.setTransform(DPR, 0, 0, DPR, 0, 0); }
+  const g = document.createElement("canvas"); g.width = g.height = 256;
+  const gg = g.getContext("2d"), im = gg.createImageData(256, 256);
+  for (let i = 0; i < im.data.length; i += 4) { const v = Math.random() * 255; im.data[i] = im.data[i + 1] = im.data[i + 2] = v; im.data[i + 3] = 8; }
+  gg.putImageData(im, 0, 0); grain = ctx.createPattern(g, "repeat");
+  dirty = true; geomDirty = true; globeSun = null;
+}
+
+// Where things go, in this frame's pixels.
+function layout() {
+  const R = W - 880 * U;
+  return { L: 170 * U, R, T: 300 * U, B: 890 * U, GX: W - 450 * U, GY: 532 * U, GR: 278 * U };
+}
+
+// The visible windows: the whole recording, or the last `spanMin` minutes.
+function windowSeqs() {
+  if (spanMin === 0 && state.fixed) return { oldest: state.fixed.from, newest: state.fixed.to };
+  const cols = Math.max(2, Math.round((spanMin || 30) * 60 / state.hop));
+  return { oldest: state.newest - cols + 1, newest: state.newest };
+}
+const timeOf = seq => state.newestAt - (state.newest - seq) * state.hop * 1000;
+
+// The plot: every strip, drawn again only when something changed.
+const overlay = { dots: [] };
+function renderPlot() {
+  px.clearRect(0, 0, W, H);
+  overlay.dots = [];
+  const n = state.carriers.length;
+  if (!n || !state.newest) return;
+  const { L, R, T, B } = layout();
+  const ws = windowSeqs(), cols = ws.newest - ws.oldest + 1;
+  const x = seq => L + (seq - ws.oldest + 1) / cols * (R - L);
+  const strips = n + (n > 1 ? 1 : 0), gap = 46 * U;
+  const unit = (B - T - (strips - 1) * gap) / (n + (n > 1 ? 0.7 : 0));
+  let y = T;
+  state.carriers.forEach((c, i) => { strip(c, i, L, R, y, unit, x, ws, cols); y += unit + gap; });
+  if (n > 1) { differential(L, R, y, unit * 0.7, x, ws, cols); y += unit * 0.7; }
+  timeAxis(L, R, y + 26 * U, x, ws);
+}
+
+// The path a carrier comes along, when it has one transmitter and we know
+// where we are.
+function pathOf(c) {
+  if (!RX || c.tx.length !== 1) return null;
+  const tx = STATIONS[c.tx[0]];
+  return { mid: midpoint(tx, RX), km: distanceKm(tx, RX) };
+}
+
+function strip(c, i, L, R, T, Hs, x, ws, cols) {
+  const rows = state.rows[i], cw = (R - L) / cols;
+  const yOf = hz => T + Hs / 2 - hz / SHOWN_HZ * (Hs / 2);
+  const path = pathOf(c);
+  // Night and day above the path's midpoint, 300 km up: where the strip lightens, the F layer there is sunlit.
+  if (path) {
+    for (let X = L; X < R; X += 4 * U) {
+      const seq = ws.oldest - 1 + (X - L + 2 * U) / cw, e = elevation(path.mid, timeOf(seq));
+      const day = Math.max(0, Math.min(1, (e - SUNLIT_F + 2) / 6));
+      px.fillStyle = `rgb(${11 + 13 * day},${12 + 14 * day},${11 + 12 * day})`;
+      px.fillRect(X, T, 4 * U + 0.5, Hs);
+    }
+  }
+  // The frequency grid.
+  px.font = fnt(15); px.textAlign = "right";
+  const step = SHOWN_HZ > 3 ? 2 : 1;
+  for (let hz = -Math.floor(SHOWN_HZ); hz <= SHOWN_HZ; hz += step) {
+    const Y = Math.round(yOf(hz)) + 0.5;
+    px.strokeStyle = hz === 0 ? "rgba(230,226,214,0.22)" : "#1a1c1a"; px.lineWidth = 1;
+    px.beginPath(); px.moveTo(L, Y); px.lineTo(R, Y); px.stroke();
+    px.fillStyle = rgba(DIM, 1);
+    px.fillText((hz > 0 ? "+" : hz < 0 ? "−" : "") + Math.abs(hz) + " Hz", L - 14 * U, Y + 5 * U);
+  }
+  px.save(); px.beginPath(); px.rect(L, T, R - L, Hs); px.clip();
+  // The spectrogram, soft, and its glow.
+  const s = state.spec[i];
+  if (s) {
+    const sx = ws.oldest - s.base, sy = (KEEP_HZ - SHOWN_HZ) / s.bin, sh = 2 * SHOWN_HZ / s.bin;
+    px.imageSmoothingEnabled = true;
+    px.drawImage(s.cv, sx, sy, cols, sh, L, T, R - L, Hs);
+    px.globalCompositeOperation = "lighter"; px.globalAlpha = 0.45; px.filter = `blur(${5 * U}px)`;
+    px.drawImage(s.cv, sx, sy, cols, sh, L, T, R - L, Hs);
+    px.filter = "none"; px.globalAlpha = 1; px.globalCompositeOperation = "source-over";
+  }
+  // The line, window by window: a trace across consecutive windows, broken where one had none.
+  const pts = [...rows.values()].filter(r => r.seq >= ws.oldest && r.seq <= ws.newest).sort((a, b) => a.seq - b.seq);
+  const measured = pts.filter(r => r.v && Math.abs(r.v.hz) <= SHOWN_HZ);
+  const trace = (w, a) => {
+    px.strokeStyle = rgba(PH, a); px.lineWidth = w; px.lineJoin = "round"; px.beginPath();
+    measured.forEach((r, k) => { const X = x(r.seq) - cw / 2, Y = yOf(r.v.hz); (k && measured[k - 1].seq === r.seq - 1) ? px.lineTo(X, Y) : px.moveTo(X, Y); });
+    px.stroke();
+  };
+  trace(7 * U, 0.10); trace(3 * U, 0.22); trace(1.5 * U, 0.95);
+  if (cw > 4 * U) { px.fillStyle = rgba(PH, 0.95); for (const r of measured) { px.beginPath(); px.arc(x(r.seq) - cw / 2, yOf(r.v.hz), 2 * U, 0, 7); px.fill(); } }
+  // Where no line stood: a tick at the foot.
+  px.fillStyle = rgba(HA, 0.7);
+  for (const r of pts) if (!r.v) px.fillRect(x(r.seq) - cw / 2 - 0.5, T + Hs - 6 * U, Math.max(1, Math.min(cw - 0.5, 2)), 4 * U);
+  gaps(T, Hs, x, ws, cw);
+  // The sun's moments above the path's midpoint, computed, not measured.
+  if (path) {
+    const a = timeOf(ws.oldest - 1), b = timeOf(ws.newest);
+    const marks = [...crossings(path.mid, SUNLIT_F, a, b).map(m => ({ ...m, what: "300 km up" })),
+                   ...crossings(path.mid, SUNRISE, a, b).map(m => ({ ...m, what: "ground" }))];
+    for (const m of marks) {
+      const X = Math.round(L + (m.t - a) / (b - a) * (R - L)) + 0.5;
+      px.strokeStyle = rgba(PH, m.what === "ground" ? 0.25 : 0.5); px.setLineDash([3 * U, 5 * U]); px.lineWidth = 1;
+      px.beginPath(); px.moveTo(X, T); px.lineTo(X, T + Hs); px.stroke(); px.setLineDash([]);
+      px.font = fnt(14); px.fillStyle = rgba(PH, m.what === "ground" ? 0.55 : 0.85);
+      px.textAlign = X > R - 230 * U ? "right" : "left";
+      px.fillText(`${m.rising ? "sunrise" : "sunset"}, ${m.what}`, X + (px.textAlign === "left" ? 8 : -8) * U, T + 20 * U);
+    }
+  }
+  px.restore();
+  px.strokeStyle = "#232623"; px.lineWidth = 1; px.strokeRect(L + 0.5, T + 0.5, R - L - 1, Hs - 1);
+  // The heading: the carrier, and how it is doing.
+  px.font = fnt(18, 500); px.textAlign = "left"; px.fillStyle = rgba(PH, 1);
+  const title = carrierName(c.hz);
+  px.fillText(title, L, T - 13 * U);
+  const got = pts.filter(r => r.v).length;
+  const why = c.refused || (pts.length && !got ? pts[pts.length - 1].absent : "");
+  px.font = fnt(15); px.fillStyle = rgba(DIM, 1);
+  const tw = px.measureText ? (px.font = fnt(18, 500), px.measureText(title).width) : 200 * U;
+  px.font = fnt(15);
+  const said = why ? why.split(":")[0] : `a line in ${got} of ${pts.length} windows`
+    + (path ? ` · ${Math.round(path.km).toLocaleString("en")} km` : c.tx.length > 1 ? " · shared, which one is not known" : "");
+  px.fillText(said, L + tw + 18 * U, T - 13 * U);
+  const last = measured[measured.length - 1];
+  if (last && last.seq > ws.newest - 3) overlay.dots.push({ X: x(last.seq) - cw / 2, Y: yOf(last.v.hz) });
+}
+
+// Rows let go before they were asked for: a hatched gap, never a quiet stretch.
+function gaps(T, Hs, x, ws, cw) {
+  for (const g of state.gaps) {
+    if (g.to < ws.oldest) continue;
+    const a = x(Math.max(g.from, ws.oldest)) - cw, b = x(g.to);
+    px.fillStyle = "rgba(107,112,104,0.18)"; px.fillRect(a, T, b - a, Hs);
+    px.fillStyle = rgba(DIM, 1); px.font = fnt(14); px.textAlign = "center";
+    px.fillText(`missed ${g.to - g.from + 1}`, (a + b) / 2, T + Hs - 12 * U);
+  }
+}
+
+function differential(L, R, T, Hs, x, ws, cols) {
+  const cw = (R - L) / cols, first = state.carriers[0];
+  px.font = fnt(18, 500); px.textAlign = "left"; px.fillStyle = rgba(PH, 1);
+  px.fillText("THE DIFFERENTIAL", L, T - 13 * U);
+  px.font = fnt(15); px.fillStyle = rgba(DIM, 1);
+  px.fillText(`each against ${carrierName(first.hz)}: the radio's oscillator cancels`, L + 210 * U, T - 13 * U);
+  px.strokeStyle = "#232623"; px.lineWidth = 1; px.strokeRect(L + 0.5, T + 0.5, R - L - 1, Hs - 1);
+  const series = state.carriers.slice(1).map(c => ({ c, pts: diffPoints(c.hz).filter(p => p.seq >= ws.oldest && p.seq <= ws.newest) }));
+  const all = series.flatMap(s => s.pts);
+  if (!all.length) {
+    const lastD = [...state.diffs.values()].sort((a, b) => a.seq - b.seq).pop();
+    const why = state.diffRefused || (lastD && lastD.absent ? lastD.absent.split(":").slice(0, 2).join(":") : "waiting for both carriers");
+    px.fillStyle = rgba(DIM, 1); px.font = fnt(18); px.textAlign = "center";
+    px.fillText(`none yet · ${why}`, (L + R) / 2, T + Hs / 2 + 6 * U);
+    gaps(T, Hs, x, ws, cw);
+    return;
+  }
+  const span = Math.max(0.25, ...all.map(p => Math.abs(p.hz) + p.sigma)) * 1.2;
+  const yOf = hz => T + Hs / 2 - hz / span * (Hs / 2);
+  px.save(); px.beginPath(); px.rect(L, T, R - L, Hs); px.clip();
+  px.strokeStyle = "rgba(230,226,214,0.22)"; px.beginPath(); px.moveTo(L, Math.round(yOf(0)) + 0.5); px.lineTo(R, Math.round(yOf(0)) + 0.5); px.stroke();
+  series.forEach((s, k) => {
+    px.setLineDash(k ? [6 * U, 5 * U] : []);
+    for (const [w, a] of [[6 * U, 0.10], [1.8 * U, 0.95]]) {
+      px.strokeStyle = rgba(PH, a); px.lineWidth = w; px.beginPath();
+      s.pts.forEach((p, j) => { const X = x(p.seq) - cw / 2; (j && s.pts[j - 1].seq === p.seq - 1) ? px.lineTo(X, yOf(p.hz)) : px.moveTo(X, yOf(p.hz)); });
+      px.stroke();
+    }
+    px.setLineDash([]);
+    const last = s.pts[s.pts.length - 1];
+    if (last && last.seq > ws.newest - 3) overlay.dots.push({ X: x(last.seq) - cw / 2, Y: yOf(last.hz) });
+    if (series.length > 1 && last) { px.font = fnt(14); px.fillStyle = rgba(DIM, 1); px.textAlign = "right"; px.fillText(freq(s.c.hz), R - 10 * U, yOf(last.hz) - 8 * U); }
+  });
+  gaps(T, Hs, x, ws, cw);
+  px.restore();
+  px.font = fnt(15); px.textAlign = "right"; px.fillStyle = rgba(DIM, 1);
+  px.fillText(`±${span < 1 ? span.toFixed(2) : span.toFixed(1)} Hz`, L - 14 * U, T + 18 * U);
+}
+
+const hhmm = ms => new Date(ms).toISOString().slice(11, 16);
+function timeAxis(L, R, Y, x, ws) {
+  const a = timeOf(ws.oldest - 1), b = timeOf(ws.newest), minutes = (b - a) / 60000;
+  const step = [1, 2, 5, 10, 15, 30, 60, 120].find(s => minutes / s <= 7) || 240;
+  px.font = fnt(15); px.fillStyle = rgba(DIM, 1); px.textAlign = "center";
+  for (let t = Math.ceil(a / (step * 60000)) * step * 60000; t <= b; t += step * 60000) {
+    const X = L + (t - a) / (b - a) * (R - L);
+    if (X > L + 36 * U) px.fillText(hhmm(t), X, Y);
+  }
+  px.textAlign = "right"; px.fillText("UTC", L - 14 * U, Y);
+}
+
+// ---- The globe ----
+const LAND_POINTS = 32000;
+const LAND = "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lISCAFAQCkpQQQAoCUUBoCAUlKSCAFCSikpAQQgoCQUBoCAUFKCCAFCSigpAQQAoCAUBoCAUFaCCAFCQCgpAQSAoQAUBoCAUFYCCAFCQCgJAQSAqQAUBoCAVFICCQFQACgJAQSgqQAUBoCAVFICCQFQACgJAQSgqAAWBqAAVBICCUFQACgJAQSgqAAWBqAAVBICiUFSACgJRASooAAWBqAAVBKACUFQAigJRASoIAEWhqAAVBaICUFAACgJRASoIAAWgqAAUBKICUFAACkJRASoIRAWgoAAUBKIiVFAAikBRASoIREWgoAAUhKIiVFQICkBRASgIREWgqAAUgKICVFCICkBBESgIREWoqAAUgKICVFCICkBBESgARAWooBAUgIIiVFCIikBRESggRQWooBAUgIIiVECIikBRESgiBUWooBAUgKIiUECIilBRMSggBUWogBAUgYIiUEAIilBBMSggBUWggBAUgKJiUEAKilABMSggRUWggBAUgKJiUEAKilABMSggBUWggBgUgAJiUEAKikABMSgiBcWggBwUgAJiUEAKilABISgAB8WogBQUoQJiUEAKilABISgAB8WogBQUoQJCUEAKilABISgABcSggBQUoQJCUAAKilEBKSgCB8SogBQUgQJCUAAKCEEBKSoABcSgABQUgQJSVACKCEEBKSgCBcSgABQVggJSUAAKiEEBKCgABYSgABQQggJSVAAKiEEBKCgABaSgABQQggJQUAAOCEEBKCgEBaSgABQQggJQUAAKCEEBKCAEBaCgABQQggJQUAAKSEEBKCAEBaCgCBQQggJQUACKQEEBKCAERaCgABSQggJQQAiKQEEBKCAERaCgABSBggJQQAiKQEERKCAFBaCgABSBggJQQAiKQEEBKAIFBaCAEBSFgiJQQAgKQEEBKAIFBaCIEBSBgiJQRAoKQBEBKAoFBaCIEBSAgiJQBAoKQBEBOAoFRaCIFBSAoiJQFAoKQBEBKAIFRaAoFFTIakobf2HxP+7W1/26ul+Xq6klhyZ0BIqKQFEpKAJFRKAoFBSAIgJQBIqIQFEoKAJFBKAoFBSBohJQBIqMQFEoKAJFBKAIFBGBohBQBIqIQFEoKAJFBKAIFBGBohBQBIoIQBEoIgJFBaAIFBGBolBABIoIQBEoIgJFIaAIFBGBIlBEBIoKQBEoIgJFoYgIFBGBIlBEBIoCUBEoIgJFoIgIFBGhIlBEBIpCUBEoIgJFoIgIFAWgIlBEBIpCUREoIkJFoIgIFAWgIlBEBIpAEREoCkJFoIgIFIWgIlBEhIpAEREoCkJFoIgIFIEiIlAEhIpAEREoCkBFoAgIFYEiIlAUhIpAERAoAkVFoAgIFYEiIlAUhIpAERAoAkVEoAgIFYEiIFAEhIhAERAqAkVAoCgIFYEiIFAEjohAERAqAkVAoAgIEYEiIFQEioBAERAqAkVAoAgYEYEiIFQEioBAERAiAkVAoAgUEYEiIFQEioBAERAiAkVAqAgUAYEiIFQEioBAETAiAkVAqAgUAYEiIEQEioBAESACAkVAqAgUAYEiYEQEioBAESgCAkVAiAgUAYEiYAQEioBQESgCAkXAiAgUAYEiQAQEioAQESgCAkXACAgUAaEiUAQEioAQESgCAkWACAgUASEiUAQEioARECgCAkSACAgUACEiUAQECgARECgAAkSgCAgUACMgUAAECAARECgAQkSgAAgUACIgUAAEiAARECgAQkCgAAgQACIgQACEiEABECAARECAAAgQAAIgQACEAEABEAAABECAAAgAAAIgQAAIgAABEAAABEKAAAgAAAIgQAAIgAABEAAABECAABgAAAIgQAAIgAABEAAABECAABAAAAIgAAAIgAABMAAABECAABAAAAIgAAAIhAABIAAABEIAABAAAAIAAAAIhAAAIAAABAAAABAIAABAAAAIBAAAIAAAAAAAABAIAABAAAAIAAAAIAAAAIAAABAAAABAAAAIAAAAIAAAAIAAABAAAQBAAAAAAAAAIAAAAIAAAAAAAQBAAAAAAAEAIAAAAIBAAAAAAQBAAAAAAAEAIAACAIAAAAAAAgBAAAAAAIEAAAACAIAAAAAAAgEAAAAAAAEAAAAAAIAAAAAAAgEAAAAAAAEAAAAEAgAAAAAAAgAAAAAEAAEAAAAEAgAAAAAAAgAAAAgEAAAAAAAEAAAAAAAAAgAAAAgAAAAAAAAEAAAAAAAAAgAAAAgAAAAAAAAEAAAAEAAAAAAAAAgAAAAgAAAEAAAAEAAAAAAAAAgAAAAgAAAAAAAAEAAAAAAAAAgAAAAgAAAAAAAAEAAAAEAAAAAAAAAgAAAAAAAAAAAAAEAAAAAAAAEgAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAgAAAAgAAAAAAAAEAAAAAAAAAgAAAAgAAAAAAAAEAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAQCAAQEABACEAACSkRACAgBISUgBISUgJASEEJCSkRICSkhJSWgpISUjJASUlJKSkZJCSkNJSWkpJSUjtLSWnpKS29paS0NpaW19LSW3tLSWlpOS29paT29p6f19JSe3tNTen7Lz+v5OT+/5+f8/J6f1/N7fl7P7/t5Pz/v5/f8vN/f9/N6ft/v7/l5vT+v5/f8vJ/f8/t7fv/v7//9vb//9wIAAAAAAAAAAA==";
+const lattice = (() => {
+  const bits = atob(LAND), golden = Math.PI * (3 - Math.sqrt(5)), pts = [];
+  for (let i = 0; i < LAND_POINTS; i++) {
+    const z = 1 - (2 * i + 1) / LAND_POINTS, r = Math.sqrt(1 - z * z), lon = (i * golden) % (2 * Math.PI);
+    pts.push({ v: [r * Math.cos(lon), r * Math.sin(lon), z], land: (bits.charCodeAt(i >> 3) >> (i & 7)) & 1 });
+  }
+  return pts;
+})();
+
+// The view: looking down on the first path's midpoint, a little south of it.
+const view = { c: [1, 0, 0], e: [0, 1, 0], n: [0, 0, 1], arcs: [], marks: [] };
+function aim() {
+  const c0 = state.carriers[0], tx = c0 && c0.tx.length === 1 ? STATIONS[c0.tx[0]] : c0 && c0.tx.length ? STATIONS[c0.tx[0]] : null;
+  let at = RX && tx ? midpoint(RX, tx) : RX || tx || { lat: 40, lon: 15 };
+  at = { lat: Math.max(-60, Math.min(60, at.lat - 8)), lon: at.lon };
+  const c = vec(at.lat, at.lon), e = norm([-Math.sin(at.lon * RAD), Math.cos(at.lon * RAD), 0]);
+  view.c = c; view.e = e; view.n = cross(c, e);
+  // Each carrier's paths, as hops of up to 3500 km, 300 km up, the height drawn three times over.
+  view.arcs = []; view.marks = [];
+  const lift = 3 * F_KM / R_EARTH;
+  state.carriers.forEach((car, i) => {
+    for (const id of car.tx) {
+      const s = STATIONS[id];
+      view.marks.push({ id, v: vec(s.lat, s.lon), where: s.where });
+      if (!RX) continue;
+      const a = vec(s.lat, s.lon), b = vec(RX.lat, RX.lon), dk = distanceKm(s, RX), hops = Math.max(1, Math.ceil(dk / 3500));
+      const N = 48 * hops, pts = [];
+      for (let k = 0; k <= N; k++) {
+        const t = k / N, p = norm(slerp(a, b, t)), h = 1 + lift * Math.abs(Math.sin(Math.PI * hops * t));
+        pts.push([p[0] * h, p[1] * h, p[2] * h]);
+      }
+      view.arcs.push({ carrier: i, id, pts, hops, shared: car.tx.length > 1 });
+    }
+  });
+  const seen = new Set(); view.marks = view.marks.filter(m => !seen.has(m.id) && seen.add(m.id));
+  geomDirty = false; globeSun = null;
+}
+// A point on (or above) the sphere, on the screen, and whether it is in front.
+function project(p, g) {
+  const sx = dot(p, view.e), sy = -dot(p, view.n), sz = dot(p, view.c);
+  // Toward the rim a path is seen edge on, its hops standing up like spikes: it fades there.
+  return { X: g.GX + g.GR * sx, Y: g.GY + g.GR * sy, front: sz >= 0, fade: Math.max(0, Math.min(1, (sz - 0.08) / 0.4)) };
+}
+
+// The globe's dots and the day's edge, drawn again when the sun has moved.
+let globeSun = null;
+function renderGlobe(ms) {
+  const g = layout(), s = sunVec(ms);
+  globeSun = s;
+  gx.clearRect(0, 0, W, H);
+  // A faint sky around it, brighter toward the sun.
+  const ss = { x: dot(s, view.e), y: -dot(s, view.n) };
+  const halo = gx.createRadialGradient(g.GX, g.GY, g.GR * 0.98, g.GX, g.GY, g.GR * 1.16);
+  halo.addColorStop(0, "rgba(230,226,214,0.10)"); halo.addColorStop(1, "rgba(230,226,214,0)");
+  gx.fillStyle = halo; gx.beginPath(); gx.arc(g.GX, g.GY, g.GR * 1.16, 0, 7); gx.fill();
+  const lit = gx.createRadialGradient(g.GX + ss.x * g.GR * 0.7, g.GY + ss.y * g.GR * 0.7, 0, g.GX, g.GY, g.GR * 1.3);
+  lit.addColorStop(0, "#161816"); lit.addColorStop(1, "#0B0C0B");
+  gx.fillStyle = lit; gx.beginPath(); gx.arc(g.GX, g.GY, g.GR, 0, 7); gx.fill();
+  // Land and sea as dots, lit by the sun's elevation over each, in a dozen shades.
+  const B = 12, paths = Array.from({ length: B }, () => new Path2D()), sea = Array.from({ length: B }, () => new Path2D());
+  const dl = 1.7 * U, ds = 0.9 * U;
+  for (const p of lattice) {
+    const sz = dot(p.v, view.c);
+    if (sz <= 0.02) continue;
+    const X = g.GX + g.GR * dot(p.v, view.e), Y = g.GY - g.GR * dot(p.v, view.n);
+    const sun = dot(p.v, s), day = Math.max(0, Math.min(1, (sun + 0.12) / 0.24));
+    const limb = Math.sqrt(sz);
+    const b = Math.min(B - 1, Math.floor(((p.land ? 0.17 + 0.83 * day : 0.05 + 0.27 * day) * (0.4 + 0.6 * limb)) * B));
+    if (p.land) paths[b].rect(X - dl / 2, Y - dl / 2, dl, dl); else sea[b].rect(X - ds / 2, Y - ds / 2, ds, ds);
+  }
+  for (let b = 0; b < B; b++) {
+    gx.fillStyle = rgba(PH, (b + 0.5) / B * 0.95); gx.fill(paths[b]);
+    gx.fillStyle = rgba(PH, (b + 0.5) / B * 0.6); gx.fill(sea[b]);
+  }
+  // The day's edge on the ground, and where sunlight reaches 300 km up.
+  const a = norm(Math.abs(s[2]) < 0.9 ? cross(s, [0, 0, 1]) : cross(s, [1, 0, 0])), bb = cross(s, a);
+  const ring = (deg, style, width, dash) => {
+    const k = Math.sin(deg * RAD), r = Math.cos(deg * RAD);
+    gx.strokeStyle = style; gx.lineWidth = width; gx.setLineDash(dash);
+    gx.beginPath(); let on = false;
+    for (let t = 0; t <= 360; t += 2) {
+      const v = [a[0] * Math.cos(t * RAD) * r + bb[0] * Math.sin(t * RAD) * r + s[0] * k,
+                 a[1] * Math.cos(t * RAD) * r + bb[1] * Math.sin(t * RAD) * r + s[1] * k,
+                 a[2] * Math.cos(t * RAD) * r + bb[2] * Math.sin(t * RAD) * r + s[2] * k];
+      if (dot(v, view.c) < 0) { on = false; continue; }
+      const X = g.GX + g.GR * dot(v, view.e), Y = g.GY - g.GR * dot(v, view.n);
+      on ? gx.lineTo(X, Y) : gx.moveTo(X, Y); on = true;
+    }
+    gx.stroke(); gx.setLineDash([]);
+  };
+  ring(0, "rgba(230,226,214,0.10)", 9 * U, []);
+  ring(0, "rgba(230,226,214,0.55)", 1.4 * U, []);
+  ring(SUNLIT_F, "rgba(230,226,214,0.35)", 1 * U, [3 * U, 5 * U]);
+  // The sun overhead, where it is on this side.
+  if (dot(s, view.c) > 0.05) {
+    const X = g.GX + g.GR * ss.x, Y = g.GY + g.GR * ss.y;
+    gx.strokeStyle = rgba(PH, 0.9); gx.lineWidth = 1.4 * U;
+    gx.beginPath(); gx.arc(X, Y, 7 * U, 0, 7); gx.stroke();
+    for (let k = 0; k < 8; k++) { const t = k * Math.PI / 4; gx.beginPath(); gx.moveTo(X + Math.cos(t) * 11 * U, Y + Math.sin(t) * 11 * U); gx.lineTo(X + Math.cos(t) * 16 * U, Y + Math.sin(t) * 16 * U); gx.stroke(); }
+  }
+}
+
+// What moves: the paths, the signal along them, the places, every frame.
+function drawGlobeFront(ms, now) {
+  const g = layout();
+  ctx.save(); ctx.globalCompositeOperation = "lighter";
+  for (const arc of view.arcs) {
+    const rows = state.rows[arc.carrier], last = rows && rows.get(state.newest);
+    const heard = !!(last && last.v);
+    const P = arc.pts.map(p => project(p, g));
+    const seg = (c, a, w, dash) => {
+      ctx.lineWidth = w; ctx.setLineDash(dash);
+      for (let i = 1; i < P.length; i++) {
+        const p = P[i - 1], q = P[i];
+        if (!p.front || !q.front) continue;
+        ctx.strokeStyle = rgba(c, a * Math.min(p.fade, q.fade));
+        ctx.beginPath(); ctx.moveTo(p.X, p.Y); ctx.lineTo(q.X, q.Y); ctx.stroke();
+      }
+      ctx.setLineDash([]);
+    };
+    const k = arc.shared ? 0.55 : 1;
+    if (heard) { seg(PH, 0.10 * k, 8 * U, []); seg(PH, 0.6 * k, 1.5 * U, []); }
+    else seg(HA, 0.55, 1.2 * U, [4 * U, 6 * U]);
+    if (!heard) continue;
+    // The signal's way along it: dots that travel transmitter to receiver, an illustration of the path, not of speed.
+    const count = 5 * arc.hops, period = 2600 * arc.hops;
+    for (let j = 0; j < count; j++) {
+      for (let tail = 0; tail < 5; tail++) {
+        const u = ((now / period + j / count) - tail * 0.006) % 1;
+        if (u < 0) continue;
+        const f = u * (P.length - 1), i0 = Math.floor(f), i1 = Math.min(P.length - 1, i0 + 1), w = f - i0;
+        if (!P[i0].front || !P[i1].front) continue;
+        const X = P[i0].X + (P[i1].X - P[i0].X) * w, Y = P[i0].Y + (P[i1].Y - P[i0].Y) * w;
+        ctx.fillStyle = rgba(PH, (tail ? 0.35 / tail : 0.95) * k * Math.min(P[i0].fade, P[i1].fade));
+        ctx.beginPath(); ctx.arc(X, Y, (tail ? 1.6 : 2.4) * U, 0, 7); ctx.fill();
+      }
+    }
+  }
+  ctx.restore();
+  // The transmitters.
+  for (const m of view.marks) {
+    const p = project(m.v, g);
+    if (dot(m.v, view.c) < 0.03) continue;
+    ctx.fillStyle = rgba(PH, 1);
+    ctx.beginPath(); ctx.moveTo(p.X, p.Y - 5 * U); ctx.lineTo(p.X + 5 * U, p.Y); ctx.lineTo(p.X, p.Y + 5 * U); ctx.lineTo(p.X - 5 * U, p.Y); ctx.fill();
+    const right = p.X < g.GX + g.GR * 0.55;
+    ctx.textAlign = right ? "left" : "right"; const dx = (right ? 12 : -12) * U;
+    ctx.font = fnt(17, 500); ctx.fillText(m.id, p.X + dx, p.Y - 2 * U);
+    ctx.font = fnt(13); ctx.fillStyle = rgba(DIM, 1); ctx.fillText(m.where, p.X + dx, p.Y + 15 * U);
+  }
+  // The receiver: the one dot in the brand's amber, and a ring for every window that arrives.
+  if (RX) {
+    const p = project(vec(RX.lat, RX.lon), g);
+    const age = (now - state.pulseAt) / 1600;
+    if (age >= 0 && age < 1) { ctx.strokeStyle = rgba(PH, 0.7 * (1 - age)); ctx.lineWidth = 1.5 * U; ctx.beginPath(); ctx.arc(p.X, p.Y, (6 + 30 * age) * U, 0, 7); ctx.stroke(); }
+    ctx.fillStyle = rgba(VI, 1); ctx.beginPath(); ctx.arc(p.X, p.Y, 5 * U, 0, 7); ctx.fill();
+    ctx.font = fnt(17, 500); ctx.fillStyle = rgba(PH, 1); ctx.textAlign = "left";
+    ctx.fillText(RX.city || "this radio", p.X + 12 * U, p.Y + 20 * U);
+  }
+}
+
+// ---- The moment: when the data's time passes the sun's crossing over the first path ----
+const moment = { lastMs: 0, shown: null };
+function watchSun(ms, now) {
+  const c0 = state.carriers[0], path = c0 && pathOf(c0);
+  if (path && moment.lastMs && ms > moment.lastMs && ms - moment.lastMs < 6 * 3600e3) {
+    for (const [deg, what] of [[SUNLIT_F, "300 km above the path"], [SUNRISE, "on the ground below the path"]])
+      for (const m of crossings(path.mid, deg, moment.lastMs, ms))
+        moment.shown = { at: now, head: m.rising ? "SUNRISE" : "SUNSET", line: `${what}'s midpoint, ${c0.tx[0]} to ${RX.city || "here"}`, deg };
+  }
+  moment.lastMs = ms;
+  const m = moment.shown;
+  if (!m) return;
+  const age = (now - m.at) / 1000, life = 6;
+  if (age > life) { moment.shown = null; return; }
+  const a = Math.min(1, age / 0.4, (life - age) / 1.2), g = layout();
+  ctx.save(); ctx.textAlign = "left";
+  ctx.font = fnt(19); const w = Math.max(330 * U, ctx.measureText(m.line).width) + 44 * U;
+  ctx.fillStyle = `rgba(11,12,11,${0.86 * a})`; ctx.fillRect(g.GX - g.GR - 22 * U, g.GY - g.GR - 8 * U, w, 142 * U);
+  ctx.strokeStyle = `rgba(35,38,35,${a})`; ctx.lineWidth = 1; ctx.strokeRect(g.GX - g.GR - 21.5 * U, g.GY - g.GR - 7.5 * U, w, 142 * U);
+  ctx.fillStyle = rgba(VI, a); ctx.beginPath(); ctx.arc(g.GX - g.GR + 6 * U, g.GY - g.GR + 18 * U, 6 * U, 0, 7); ctx.fill();
+  ctx.font = fnt(17); ctx.fillStyle = rgba(DIM, a);
+  ctx.fillText("COMPUTED, NOT MEASURED", g.GX - g.GR + 24 * U, g.GY - g.GR + 24 * U);
+  ctx.font = fnt(64, 400); ctx.fillStyle = rgba(PH, a);
+  ctx.fillText(m.head, g.GX - g.GR - 4 * U, g.GY - g.GR + 86 * U);
+  ctx.font = fnt(19); ctx.fillStyle = rgba(PH, a * 0.9);
+  ctx.fillText(m.line, g.GX - g.GR, g.GY - g.GR + 118 * U);
+  ctx.restore();
+}
+
+// ---- The words around it ----
+function showCard(t, b) {
+  document.getElementById("card-t").textContent = t;
+  document.getElementById("card-b").innerHTML = b;
+  document.getElementById("card").style.display = t ? "block" : "none";
+}
+function cardFor() {
+  if (FIXTURE) return null;
+  if (state.fail >= 2) {
+    const st = state.status;
+    if (!st) return ["Nothing answers", "<p>Start the page from this folder with <code>python3 -I server.py --live</code>.</p>"];
+    if (!st.live) return ["No radio on this server", "<p>This server plays the recording: open <code>/?fixture</code>. For a radio, start it with <code>python3 -I server.py --live</code>.</p>"];
+    if (st.monasd === "not installed") return ["monasd is not installed", "<p>Install it with <code>cargo install monasd --locked</code>, then run <code>python3 -I server.py --live</code> again.</p>"];
+    if (st.monasd === "stopped") return ["monasd stopped", `<p>It said: <q>${(st.last || "nothing").replace(/[<&]/g, "")}</q></p><p>The recording still plays: <code>/?fixture</code>.</p>`];
+    return ["monasd is not answering", "<p>It may still be starting. Give it a few seconds.</p>"];
+  }
+  const t = state.testimony;
+  if (t && t.absent && /no carrier chosen/.test(t.absent)) return ["Pick a station", "<p>Choose a pair above. A pair in one tuning lets the radio's own oscillator cancel between them.</p>"];
+  if (state.carriers.length && !state.newest) return ["Listening", "<p>The first window comes 10 s after the tuning, then one every 5 s.</p>"];
+  return null;
+}
+
+let readAt = 0;
+function words(ms, now) {
+  // The clock: the data's time, live or played.
+  const d = new Date(ms);
+  document.getElementById("clk").innerHTML = ms ? `${d.toISOString().slice(11, 16)}<small>:${d.toISOString().slice(17, 19)}</small>` : "--:--";
+  document.getElementById("clkl").innerHTML = FIXTURE
+    ? `UTC · ${d.toISOString().slice(0, 10)} · RECORDING ${SPEED}×` : `<i></i>UTC · LIVE`;
+  if (now - readAt < 250) return;
+  readAt = now;
+  const c0 = state.carriers[0], path = c0 && pathOf(c0);
+  let sun = "";
+  if (path && ms) {
+    const e = elevation(path.mid, ms), rising = elevation(path.mid, ms + 60000) > e;
+    sun = `sun over the ${c0.tx[0]} path's midpoint <b>${e < 0 ? "−" : "+"}${Math.abs(e).toFixed(1)}°</b>, ${rising ? "rising" : "setting"}`;
+  }
+  if (!RX) sun = "add <b>?at=</b> and your locator (JN97) to the address to draw your paths";
+  document.getElementById("sun").innerHTML = sun;
+  const st = document.getElementById("stale"), t = state.testimony;
+  const tags = [t && t.stale && "[STALE]", t && t.feed_loss && "[FEED LOSS]",
+                t && t.absent && !/no carrier chosen/.test(t.absent) && t.absent.split(":")[0].toUpperCase()].filter(Boolean);
+  st.style.display = tags.length ? "block" : "none"; st.textContent = tags.join(" ");
+  document.getElementById("note").textContent = FIXTURE ? (player.fx && player.fx.recorded ? `recorded ${player.fx.recorded}` : "") : state.note;
+  const card = cardFor(); showCard(card ? card[0] : "", card ? card[1] : "");
+  // The numbers: each carrier's last line, and how far it moved across the plot.
+  const ws = windowSeqs();
+  let html = "";
+  state.carriers.forEach((c, i) => {
+    const rows = [...state.rows[i].values()].filter(r => r.seq >= ws.oldest).sort((a, b) => a.seq - b.seq);
+    const m = rows.filter(r => r.v), last = m[m.length - 1];
+    const k = `<div class="k">${carrierName(c.hz)}</div>`;
+    if (!last) {
+      const why = c.refused || (rows.length ? rows[rows.length - 1].absent : "waiting for a window");
+      html += `<div class="car">${k}<div class="big">–</div><div class="unit"><b>no line</b><br>${String(why).split(":")[0]}</div></div>`;
+      return;
+    }
+    const moved = last.v.hz - m[0].v.hz, over = (last.seq - m[0].seq) * state.hop / 60;
+    html += `<div class="car">${k}<div class="big">${sign(last.v.hz, 3)}<small>Hz</small></div>
+      <div class="unit">±${(1000 * last.v.sigma_hz).toFixed(1)} mHz (1σ)${since(last.seq)}<br><b>moved ${sign(moved, 2)} Hz</b> in ${over.toFixed(0)} min</div></div>`;
+  });
+  if (state.carriers.length > 1) {
+    const p = diffPoints(state.carriers[1].hz).filter(q => q.seq >= ws.oldest), last = p[p.length - 1];
+    html += `<div class="car"><div class="k">THE DIFFERENTIAL</div>` + (last
+      ? `<div class="big">${sign(last.hz, 3)}<small>Hz</small></div><div class="unit">±${(1000 * last.sigma).toFixed(1)} mHz (1σ)${since(last.seq)}<br><b>oscillator cancelled</b></div>`
+      : `<div class="big">–</div><div class="unit"><b>none yet</b><br>needs a line on both</div>`) + `</div>`;
+  }
+  document.getElementById("read").innerHTML = html;
+  // Which preset is on.
+  for (const b of document.querySelectorAll("#stations .chip")) {
+    const p = PRESETS.find(x => x.id === b.dataset.id);
+    b.classList.toggle("on", p.carriers.length === state.carriers.length && p.carriers.every((hz, i) => state.carriers[i] && state.carriers[i].hz === hz));
+  }
+  for (const b of document.querySelectorAll("#spans .chip")) b.classList.toggle("on", +b.dataset.min === spanMin);
+}
+// When a value is not from the newest window, the time it is from.
+const since = seq => seq < state.newest - 1 ? ` · at ${hhmm(timeOf(seq))}` : "";
+// A signed value, without a sign where it rounds to zero: a sign there would
+// claim a direction the measurement does not have.
+function sign(v, places) { const r = Math.abs(v).toFixed(places); return (+r === 0 ? "" : v > 0 ? "+" : "−") + r; }
+
+function controls() {
+  const st = document.getElementById("stations"), sp = document.getElementById("spans");
+  for (const p of PRESETS) {
+    const b = document.createElement("button"); b.className = "chip"; b.textContent = p.label; b.dataset.id = p.id;
+    if (FIXTURE) { b.disabled = true; b.title = "a recording plays: its stations are fixed"; }
+    b.onclick = () => choose(p.id); st.appendChild(b);
+  }
+  const spans = FIXTURE ? [["ALL", 0], ...SPANS] : SPANS;
+  for (const [label, min] of spans) {
+    const b = document.createElement("button"); b.className = "chip"; b.textContent = label; b.dataset.min = min;
+    b.onclick = () => { spanMin = min; dirty = true; }; sp.appendChild(b);
+  }
+  addEventListener("keydown", e => { if (e.key === "h") document.body.classList.toggle("bare"); });
+}
+
+// ---- Every frame ----
+function frame() {
+  const now = performance.now();
+  if (FIXTURE) stepPlayback();
+  const ms = FIXTURE ? (player.fx ? Math.min(playMs(), player.t1) : 0) : Date.now();
+  if (geomDirty) aim();
+  if (ms && (!globeSun || Math.acos(clamp1(dot(globeSun, sunVec(ms)))) > 0.002)) renderGlobe(ms);
+  if (dirty) { renderPlot(); dirty = false; }
+  ctx.fillStyle = "#0B0C0B"; ctx.fillRect(0, 0, W, H);
+  ctx.drawImage(globe, 0, 0, W, H);
+  if (ms) drawGlobeFront(ms, now);
+  ctx.drawImage(plot, 0, 0, W, H);
+  if (ms) watchSun(ms, now);
+  // The newest measurement on each strip: the amber dot, breathing.
+  const br = 0.5 + 0.5 * Math.sin(now / 420);
+  for (const d of overlay.dots) {
+    ctx.fillStyle = rgba(VI, 0.18 * br); ctx.beginPath(); ctx.arc(d.X, d.Y, 10 * U, 0, 7); ctx.fill();
+    ctx.fillStyle = rgba(VI, 1); ctx.beginPath(); ctx.arc(d.X, d.Y, 3.6 * U, 0, 7); ctx.fill();
+  }
+  ctx.fillStyle = grain; ctx.fillRect(0, 0, W, H);
+  words(ms, now);
+  requestAnimationFrame(frame);
+}
+
+RX = (() => { const p = place(Q.get("at")); return p ? { ...p, city: (Q.get("city") || "").slice(0, 40) || null } : null; })();
+window.__iono = { state, diffPoints, take, choose, place, subsolar, elevation, crossings, windowSeqs, SUNLIT_F, step: stepPlayback };
+controls();
+addEventListener("resize", resize); resize();
+if (FIXTURE) loadFixture(); else { poll(); setInterval(poll, 2000); }
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

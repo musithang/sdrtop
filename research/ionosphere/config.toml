@@ -1,0 +1,22 @@
+# The radio for the ionosphere page: an Airspy HF+ Discovery at 768 kS/s,
+# tuned 50 kHz under RWM's 9996 kHz so that RWM and the 10 MHz carrier sit
+# in one capture, clear of its edges and of the DC at its centre. The page's
+# station buttons tune it elsewhere while it runs; this is where it starts.
+
+[radio]
+frequency_hz = 9946000
+gain = "ATT=0,LNA=0"
+sample_rate = 768000.0
+
+# The carriers the doppler lab watches: 0.1 Hz resolution (a 10 s window,
+# a row every 5 s) over ±25 Hz. The first is the one the others are
+# differenced against.
+[[doppler.carriers]]
+hz = 9996000
+resolution_hz = 0.1
+span_hz = 25.0
+
+[[doppler.carriers]]
+hz = 10000000
+resolution_hz = 0.1
+span_hz = 25.0
