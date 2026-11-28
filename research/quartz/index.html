@@ -454,30 +454,46 @@ const kindWords = k => ({ RPA: "rotating address", NRPA: "rotating address", pub
 
 // ---- Spotlight: hover wins, otherwise it walks the loudest ----
 let mouse = { x: -1, y: -1 }, hover = null, focus = null, walkAt = 0, walkI = 0, pinned = null;
+// Where a pointer is: on the plot, on the strip under it (which shares its x
+// axis, one axis, one scale), or elsewhere.
+const STRIP_TOP = 78, STRIP_H = 120;   // the strip's place under the plot, in units
+function region(x, y) {
+  if (!G || x < G.l || x > G.l + PW()) return null;
+  const B = H - G.b;
+  if (y >= G.t && y <= B) return "plot";
+  if (y >= B + STRIP_TOP * U && y <= B + (STRIP_TOP + STRIP_H) * U) return "strip";
+  return null;
+}
+
 let drag = null;
 addEventListener("click", () => {
   if (drag && drag.moved) { drag = null; return; }
   drag = null;
   pinned = hover ? (pinned === hover.address ? null : hover.address) : null;
 });
+addEventListener("mousedown", e => { drag = { x: e.clientX, y: e.clientY, where: region(e.clientX, e.clientY), moved: false }; });
+addEventListener("mouseup", () => { if (drag && !drag.moved) drag = null; });
 addEventListener("mousemove", e => {
   mouse.x = e.clientX; mouse.y = e.clientY;
-  // Dragging a zoomed plot moves it; the view follows the hand at once.
-  if (drag && zoomed) {
-    const du = (e.clientX - drag.x) / PW() * (f(target.x1) - f(target.x0));
+  // Dragging a zoomed view moves it, the strip along x alone; the view
+  // follows the hand at once.
+  if (!drag || !zoomed || !drag.where) return;
+  if (Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) > 4) drag.moved = true;
+  const du = (e.clientX - drag.x) / PW() * (f(target.x1) - f(target.x0));
+  target.x0 = fi(f(target.x0) - du); target.x1 = fi(f(target.x1) - du);
+  if (drag.where === "plot") {
     const dv = (e.clientY - drag.y) / (H - G.t - G.b) * (target.y1 - target.y0);
-    if (Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) > 4) drag.moved = true;
-    target.x0 = fi(f(target.x0) - du); target.x1 = fi(f(target.x1) - du);
-    target.y0 += dv; target.y1 += dv; Object.assign(view, target);
-    drag.x = e.clientX; drag.y = e.clientY;
+    target.y0 += dv; target.y1 += dv;
   }
+  Object.assign(view, target);
+  drag.x = e.clientX; drag.y = e.clientY;
 });
-addEventListener("mousedown", e => { drag = { x: e.clientX, y: e.clientY, moved: false }; });
-addEventListener("mouseup", () => { if (drag && !drag.moved) drag = null; });
-// The wheel zooms about the pointer, in the plot's own scale; out past the
-// whole room it hands the view back to the fit.
+// The wheel zooms about the pointer, in the plot's own scale: both axes on
+// the plot, x alone on the strip. Out past the whole room it hands the view
+// back to the fit.
 addEventListener("wheel", e => {
-  if (!G || e.clientX < G.l || e.clientX > G.l + PW() || e.clientY < G.t || e.clientY > H - G.b) return;
+  const where = region(e.clientX, e.clientY);
+  if (!where) return;
   e.preventDefault();
   const z = Math.exp(Math.max(-1, Math.min(1, e.deltaY * 0.0015)));
   // The first turn starts from what is on the screen, not from the fit the
@@ -486,15 +502,17 @@ addEventListener("wheel", e => {
   // The point under the pointer, read in the view being zoomed toward, so
   // that turns of the wheel in quick succession stay on it.
   const u = f(target.x0) + (e.clientX - G.l) / PW() * (f(target.x1) - f(target.x0));
-  const v = target.y0 + (H - G.b - e.clientY) / (H - G.t - G.b) * (target.y1 - target.y0);
   const u0 = u - (u - f(target.x0)) * z, u1 = u + (f(target.x1) - u) * z;
-  const v0 = v - (v - target.y0) * z, v1 = v + (target.y1 - v) * z;
+  let v0 = target.y0, v1 = target.y1;
+  if (where === "plot") {
+    const v = target.y0 + (H - G.b - e.clientY) / (H - G.t - G.b) * (target.y1 - target.y0);
+    v0 = v - (v - target.y0) * z; v1 = v + (target.y1 - v) * z;
+  }
   if (u1 - u0 < 0.01 || v1 - v0 < 0.0004) return;
-  zoomed = true;
-  Object.assign(target, { x0: fi(u0), x1: fi(u1), y0: v0, y1: v1 });
-  const was = { ...target }; zoomed = false; fit();
-  if (f(was.x1) - f(was.x0) >= f(target.x1) - f(target.x0)) return;
-  zoomed = true; Object.assign(target, was);
+  const want = { x0: fi(u0), x1: fi(u1), y0: v0, y1: v1 };
+  zoomed = false; fit();
+  if (f(want.x1) - f(want.x0) >= f(target.x1) - f(target.x0)) return;
+  zoomed = true; Object.assign(target, want);
 }, { passive: false });
 addEventListener("dblclick", () => { zoomed = false; drag = null; fit(); });
 addEventListener("mouseleave", () => { mouse.x = -1; });
@@ -559,7 +577,7 @@ function frame(t) {
     const dist = Math.hypot(mouse.x - d._px, mouse.y - d._py);
     if (mouse.x >= 0 && dist < 40 * U && dist < best) { best = dist; hover = d; }
   }
-  cv.style.cursor = hover ? "pointer" : drag && drag.moved ? "grabbing" : zoomed ? "grab" : "default";
+  cv.style.cursor = hover ? "pointer" : drag && drag.moved ? "grabbing" : zoomed && region(mouse.x, mouse.y) ? "grab" : "default";
   chooseFocus(now);
   // While a moment holds the stage, everything but its two addresses steps
   // back, and the new address is the one in focus.
@@ -801,7 +819,7 @@ function legend(R) {
 
 // ---- The quartz spectrum: each crystal a peak as wide as its uncertainty ----
 function spectrum(F, B, R) {
-  const top = B + 78 * U, hgt = 120 * U, base = top + hgt;
+  const top = B + STRIP_TOP * U, hgt = STRIP_H * U, base = top + hgt;
   ctx.font = fnt(17); ctx.textAlign = "left"; ctx.fillStyle = rgba(DIM, 1);
   ctx.fillText("EACH CRYSTAL A PEAK, AS WIDE AS ITS UNCERTAINTY", G.l, top - 12 * U);
   ctx.textAlign = "right"; ctx.fillText("PPM FROM THIS RECEIVER'S CLOCK →", R, top - 12 * U); ctx.textAlign = "left";

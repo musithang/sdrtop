@@ -387,6 +387,31 @@ if (q) {
   }
 }
 
+// 4e. The strip below the plot (818..938 at 1080) shares its x axis: the
+// wheel there zooms x alone, a drag there moves x alone, and a double click
+// hands the whole room back.
+if (q && q.view) {
+  let before = null, zoomed = null, dragged = null, back = null;
+  const span = v => v.x1 - v.x0, yspan = v => v.y1 - v.y0;
+  const at = (x, y) => ({ clientX: x, clientY: y, deltaY: -400, preventDefault() {} });
+  const probes = [
+    { at: 20000, fn: (Q, L) => { before = Q.view(); for (let i = 0; i < 4; i++) for (const f of L.wheel || []) f(at(960, 880)); } },
+    { at: 30000, fn: (Q, L) => { zoomed = Q.view();
+      for (const f of L.mousedown || []) f(at(900, 880)); for (const f of L.mousemove || []) f(at(1000, 840)); for (const f of L.mouseup || []) f(at(1000, 840)); } },
+    { at: 30500, fn: (Q, L) => { dragged = Q.view(); for (const f of L.dblclick || []) f({}); } },
+    { at: 44000, fn: Q => { back = Q.view(); } },
+  ];
+  await run({ search: `?fixture=${path.relative(base, path.resolve(fixturePath))}&speed=1`, fetchImpl: serveFixture, seconds: 45, during: probes });
+  if (!before || !zoomed || !dragged || !back) fail.push("the strip zoom scenario did not run");
+  else {
+    if (!(span(zoomed) < 0.6 * span(before))) fail.push(`the wheel over the strip did not zoom x: ${span(before).toFixed(2)} -> ${span(zoomed).toFixed(2)}`);
+    if (Math.abs(yspan(zoomed) - yspan(before)) > 0.1 * yspan(before)) fail.push(`the wheel over the strip moved y: ${yspan(before).toFixed(4)} -> ${yspan(zoomed).toFixed(4)}`);
+    if (!(Math.abs(dragged.x0 - zoomed.x0) > 1e-6)) fail.push("a drag over the strip did not move x");
+    if (Math.abs(dragged.y0 - zoomed.y0) > 1e-9) fail.push("a drag over the strip moved y");
+    if (!(span(back) > 0.8 * span(before))) fail.push("a double click did not hand back the whole room after the strip zoom");
+  }
+}
+
 // 5b. server.py up and monasd down: server.py answers 502 with an error body,
 // which is monasd not answering too, not an empty room.
 const proxyOnly = await run({ search: "", fetchImpl: async () => ({ ok: false, status: 502, json: async () => ({ error: "<urlopen error [Errno 111] Connection refused>" }) }), seconds: 6 });
