@@ -139,14 +139,16 @@ const FIXTURE = QS.has("fixture") ? (QS.get("fixture") || "fixture.json") : null
 const FIXTURE_OK = !FIXTURE || /^[\w.-]+(\/[\w.-]+)*$/.test(FIXTURE) && !FIXTURE.split("/").includes("..");
 const SPEED = Number(QS.get("speed")) || 1;
 let recording = null, recordingStart = 0, askT = 0;
-// An answer that is not one: server.py says 502 with an error when monasd
-// is not there, and that is no census.
+// An answer that is not one. server.py says 502 when nothing answers; any
+// other error is monasd's own, and is carried as it said it (e.said).
 async function answer(url) {
   const r = await fetch(url, { cache: "no-store" });
-  if (!r.ok) throw new Error(`${url}: ${r.status}`);
-  const j = await r.json();
-  if (j && j.error) throw new Error(`${url}: ${j.error}`);
-  return j;
+  let j = null;
+  try { j = await r.json(); } catch (e) {}
+  if (r.ok && !(j && j.error)) return j;
+  const e = new Error(`${url}: ${r.status}`);
+  if (!r.ok && r.status !== 502 && !FIXTURE) e.said = { code: r.status, words: (j && (j.reason || j.error)) || "" };
+  throw e;
 }
 async function ask(route) {
   if (!FIXTURE) { askT = performance.now() / 1000; return answer(route); }
@@ -181,53 +183,67 @@ const rotating = d => d.kind === "RPA" || d.kind === "NRPA";
 // addresses, which some devices change too.
 const changeable = d => rotating(d) || d.kind === "static";
 
+// One census at a time: a poll that finds the last one still out waits for
+// the next second, so an older answer never lands after a newer one.
+let polling = false;
 async function poll() {
-  try {
-    const d = await ask("/v1/net/census");
-    testimony = d.testimony || null;
-    const now = performance.now(), T = askT;
-    const answered = (d.devices || []).filter(x => x.crystal_offset_ppm && x.modulation_index);
-    for (const x of answered) {
-      const h = heard.get(x.address);
-      const at = T - x.last_seen_s, rs = h ? h.rs : [];
-      // The census's running means, one each time the packet count moved, for
-      // the windows the rule compares.
-      if (!rs.length || rs[rs.length - 1].n !== x.packets) rs.push({ at, n: x.packets, d: x });
-      while (rs.length > 2 && rs[1].at < T - MEMORY_S - WINDOW_S) rs.shift();
-      heard.set(x.address, { first: h ? h.first : T - x.first_seen_s, last: at, d: x, born: h && h.born, rs });
-    }
-    const inAnswer = new Set(answered.map(x => x.address));
-    const live = a => inAnswer.has(a) && T - heard.get(a).last <= SILENT_S;
-    const fresh = answered.filter(x => live(x.address));
-    gone = new Map();
-    for (const [a, h] of heard)
-      if (!live(a) && T - h.last <= MEMORY_S) gone.set(a, { ...h.d, goneAt: now - (T - h.last) * 1000 });
-    for (const x of fresh) {
-      const o = devices.find(q => q.address === x.address);
-      // A device that falls quiet and comes back keeps its first arrival, so
-      // a slow advertiser is not drawn arriving again at every packet.
-      const h = heard.get(x.address);
-      Object.assign(x, o ? { _born: o._born, _px: o._px, _py: o._py, _pulses: o._pulses }
-                         : { _born: h.born ?? (polls ? now : now - 5000), _px: null, _py: null, _pulses: [] });
-      h.born = x._born;
-      // One pulse a poll at most: news that it was heard, not a count.
-      if (o && x.packets > o.packets) x._pulses.push(now);
-      x._pulses = x._pulses.filter(t => now - t < 1400);
-    }
-    devices = fresh; polls++;
-    relink(T, now, live);
-    regroup(T, live);
-    fit(); meta();
-  } catch (e) {
-    if (!FIXTURE) {
-      // server.py knows whether it started monasd and how that went.
-      let st = {};
-      try { const r = await fetch("/quartz/status"); if (r.ok) st = (await r.json()) || {}; } catch (e2) {}
-      testimony = { down: st };
-    } else testimony = { absent: !FIXTURE_OK ? "This page plays recordings from its own folder only."
-      : "The recording could not be read." };
-    meta();
+  if (polling) return;
+  polling = true;
+  try { take(await ask("/v1/net/census")); }
+  catch (e) { await down(e); }
+  finally { polling = false; }
+}
+
+function take(d) {
+  testimony = d.testimony || null;
+  const now = performance.now(), T = askT;
+  const answered = (d.devices || []).filter(x => x.crystal_offset_ppm && x.modulation_index);
+  for (const x of answered) {
+    const h = heard.get(x.address);
+    const at = T - x.last_seen_s, rs = h ? h.rs : [];
+    // The census's running means, one each time the packet count moved, for
+    // the windows the rule compares.
+    if (!rs.length || rs[rs.length - 1].n !== x.packets) rs.push({ at, n: x.packets, d: x });
+    while (rs.length > 2 && rs[1].at < T - MEMORY_S - WINDOW_S) rs.shift();
+    heard.set(x.address, { first: h ? h.first : T - x.first_seen_s, last: at, d: x, born: h && h.born, rs });
   }
+  const inAnswer = new Set(answered.map(x => x.address));
+  const live = a => inAnswer.has(a) && T - heard.get(a).last <= SILENT_S;
+  const fresh = answered.filter(x => live(x.address));
+  gone = new Map();
+  for (const [a, h] of heard)
+    if (!live(a) && T - h.last <= MEMORY_S) gone.set(a, { ...h.d, goneAt: now - (T - h.last) * 1000 });
+  for (const x of fresh) {
+    const o = devices.find(q => q.address === x.address);
+    // A device that falls quiet and comes back keeps its first arrival, so
+    // a slow advertiser is not drawn arriving again at every packet.
+    const h = heard.get(x.address);
+    Object.assign(x, o ? { _born: o._born, _px: o._px, _py: o._py, _pulses: o._pulses }
+                       : { _born: h.born ?? (polls ? now : now - 5000), _px: null, _py: null, _pulses: [] });
+    h.born = x._born;
+    // One pulse a poll at most: news that it was heard, not a count.
+    if (o && x.packets > o.packets) x._pulses.push(now);
+    x._pulses = x._pulses.filter(t => now - t < 1400);
+  }
+  devices = fresh; polls++;
+  relink(T, now, live);
+  regroup(T, live);
+  fit(); meta();
+}
+
+// No census: a recording that cannot be played, monasd's own refusal, or
+// nobody answering, in which case server.py knows whether it started monasd
+// and how that went.
+async function down(e) {
+  if (FIXTURE) testimony = { absent: !FIXTURE_OK ? "This page plays recordings from its own folder only."
+    : "The recording could not be read." };
+  else if (e.said) testimony = { said: e.said };
+  else {
+    let st = {};
+    try { const r = await fetch("/quartz/status"); if (r.ok) st = (await r.json()) || {}; } catch (e2) {}
+    testimony = { down: st };
+  }
+  meta();
 }
 
 // How far apart two readings are, in combined sigma on both axes. A reading
@@ -292,6 +308,10 @@ function regroup(T, live) {
     if (g.length > 1) { for (const [m] of g) used.add(m); next.push(g.map(([m]) => m)); }
   }
   groups = next;
+  // A debut is remembered for a while, so a group that flickers is not named
+  // again each time; then forgotten.
+  const now = performance.now(), current = new Set(next.map(g => [...g].sort().join(" ")));
+  for (const [k, at] of groupDebut) if (!current.has(k) && now - at > MEMORY_S * 1000) groupDebut.delete(k);
 }
 
 function relink(T, now, live) {
@@ -357,6 +377,11 @@ function meta() {
 const REC = `<p>No radio at hand? <a href="?fixture&amp;speed=10">Watch the recording</a>.</p>`;
 const LIVE = "<code>python3 -I server.py --live</code>";
 function card(n) {
+  const s = testimony && testimony.said;
+  if (s) return { t: `monasd answered ${s.code}`,
+    b: `<p>${s.words ? `<q>${esc(s.words)}</q>` : "It gave no reason."}</p><p>` + (s.code === 404 ? "An older monasd? This page needs 0.8.2 or newer."
+      : s.code === 401 ? "It asks for a token, which it needs only when it listens beyond this machine."
+      : "The terminal where monasd runs has its log.") + "</p>" };
   const d = testimony && testimony.down;
   if (d) {
     if (d.monasd === "not installed") return { t: "monasd is not installed",

@@ -20,7 +20,9 @@ const fx = JSON.parse(fs.readFileSync(fixturePath, "utf8"));
 const fail = [];
 
 // Run the page's script in a fresh context for `seconds` of simulated time.
-function run({ search, fetchImpl, seconds, during = [] }) {
+// overlap: the page's timers are started and not waited for, as a browser
+// would, so a slow answer can be overtaken by the next poll.
+function run({ search, fetchImpl, seconds, during = [], overlap = false }) {
   // drawn: every text that reaches the screen; painted: the canvas's alone,
   // cut into frames at frameAt.
   const drawn = [], html = [], painted = [], frameAt = [];
@@ -76,7 +78,7 @@ function run({ search, fetchImpl, seconds, during = [] }) {
   const step = async () => {
     for (const t of timers) if (!t.done && now >= t.next) {
       if (t.once) t.done = true; else t.next += t.ms;
-      await t.fn();
+      if (overlap) t.fn(); else await t.fn();
     }
     const due = frames; frames = [];
     for (const f of due) { frameAt.push(painted.length); f(now); }
@@ -348,6 +350,36 @@ if (q) {
 // which is monasd not answering too, not an empty room.
 const proxyOnly = await run({ search: "", fetchImpl: async () => ({ ok: false, status: 502, json: async () => ({ error: "<urlopen error [Errno 111] Connection refused>" }) }), seconds: 6 });
 if (!proxyOnly.drawn.includes("Waiting for monasd")) fail.push("a 502 from server.py was not said as monasd not answering");
+
+// 5d. One census asked at a time: while an answer is outstanding the next poll
+// waits, so an older census can never land after a newer one.
+{
+  const held = [];
+  let asked = 0, before = -1;
+  const census = { testimony: { stale: false, feed_loss: false, absent: null }, devices: [] };
+  await run({ search: "", seconds: 7, overlap: true,
+    fetchImpl: async url => {
+      if (String(url).startsWith("/v1/net/census")) { asked++; return new Promise(res => held.push(() => res({ ok: true, status: 200, json: async () => census }))); }
+      if (String(url).startsWith("/v1/provenance")) return { ok: true, status: 200, json: async () => ({}) };
+      throw new Error("refused");
+    },
+    during: [{ at: 4900, fn: () => { before = asked; for (const f of held.splice(0)) f(); } }] });
+  if (before !== 1) fail.push(`${before} census requests went out while the first was unanswered`);
+  if (asked < 2) fail.push("after the first answer, the page stopped asking");
+}
+
+// 5f. An answer monasd itself gave, not server.py's 502, is shown in its words.
+{
+  const r = await run({ search: "", seconds: 4, fetchImpl: async url => {
+    if (String(url).startsWith("/v1/net/census")) return { ok: false, status: 404, json: async () => ({ reason: "no such route <b>x</b>" }) };
+    if (String(url).startsWith("/quartz/status")) return { ok: true, status: 200, json: async () => ({ live: true, monasd: "running" }) };
+    return { ok: true, status: 200, json: async () => ({}) };
+  } });
+  const body = r.html.join("\n");
+  if (!r.drawn.includes("monasd answered 404")) fail.push("a 404 from monasd was not titled as monasd's answer");
+  if (!body.includes("no such route &lt;b&gt;x&lt;/b&gt;")) fail.push("a 404 from monasd was not shown in its words");
+  if (/<b>x/.test(body)) fail.push("monasd's words reached the page as markup");
+}
 
 // 5c. ?fixture= plays files from the page's own folder only: anything with a
 // scheme or a host is refused, never fetched.
