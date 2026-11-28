@@ -7,7 +7,7 @@
 # anonymize.py on it before it goes anywhere.
 #
 #   python3 -I capture.py OUT.json MINUTES [PORT]      (PORT 7373 when left out)
-import json, sys, time, urllib.request
+import json, re, sys, time, urllib.request
 
 if len(sys.argv) not in (3, 4):
     sys.exit("usage: python3 -I capture.py OUT.json MINUTES [PORT]")
@@ -20,10 +20,19 @@ def ask(route):
         return json.loads(r.read())
 
 
-provenance = ask("/v1/provenance")
+# Where it will write, tried before a minute is spent: a path that cannot be
+# written would otherwise lose the whole capture at its end.
+try:
+    open(out, "w").close()
+except OSError as e:
+    sys.exit(f"cannot write {out}: {e.strerror}")
+try:
+    provenance = ask("/v1/provenance")
+except (OSError, ValueError):
+    sys.exit(f"monasd is not answering at {api}. Start it first: python3 -I server.py --live, in this folder.")
 reference = provenance.get("reference") or "not said"
 # The radio by its name only: its serial number names one unit.
-device = (provenance.get("device") or "").split("  serial")[0].strip() or None
+device = re.split(r"\s+serial\s", provenance.get("device") or "")[0].strip() or None
 # What was captured is written however the capture ends: at its time, at
 # Ctrl-C, or at an error, so a long capture is never lost at its last minute.
 polls, start = [], time.monotonic()

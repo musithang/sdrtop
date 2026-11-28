@@ -86,8 +86,8 @@ const freePort = () => new Promise(r => { const s = http.createServer(); s.liste
 const get = (port, p) => new Promise(r => http.get({ host: "127.0.0.1", port, path: p }, res => { let b = ""; res.on("data", d => (b += d)); res.on("end", () => { try { r(JSON.parse(b)); } catch { r(null); } }); }).on("error", () => r(null)));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // A server.py with PATH and the API it watches set, its stdout kept.
-const serve = async (args, binDir) => {
-  const port = await freePort(), api = await freePort();
+const serve = async (args, binDir, api) => {
+  const port = await freePort(); api = api || await freePort();
   const p = spawn(pythonBin, ["-I", path.join(here, "server.py"), String(port), ...args], {
     stdio: ["ignore", "pipe", "pipe"],
     env: { PATH: `${binDir}:/usr/bin:/bin`, QUARTZ_API: `http://127.0.0.1:${api}`, QUARTZ_FAKE: path.join(binDir, "seen") },
@@ -156,6 +156,60 @@ const fakeBin = (name, script) => { const d = fs.mkdtempSync(path.join(tmp, name
   });
   if (r.code === 0 || /Traceback/.test(r.out) || !r.out.includes(`server.py ${s.port + 1}`)) fail.push(`a taken port said: ${JSON.stringify(r.out.trim().split("\n").pop())}`);
   await s.stop();
+}
+
+// 6. capture.py with no monasd: a sentence saying what to start, no traceback.
+{
+  const dead = await freePort();
+  const r = await python([path.join(here, "capture.py"), path.join(tmp, "x.json"), "0.05", String(dead)]);
+  if (r.code === 0 || /Traceback/.test(r.err) || !/not answering/.test(r.err) || !/server\.py --live/.test(r.err))
+    fail.push(`capture.py with no monasd said: ${JSON.stringify(r.err.trim().split("\n").pop())}`);
+}
+// 7. capture.py with nowhere to write: said at the start, before a minute is spent.
+{
+  const stand = http.createServer((req, res) => res.end(JSON.stringify(req.url === "/v1/provenance" ? { reference: "x", device: "HackRF One" } : census())));
+  await new Promise(r => stand.listen(0, "127.0.0.1", r));
+  const t0 = Date.now();
+  const r = await python([path.join(here, "capture.py"), path.join(tmp, "no", "such", "dir.json"), "1", String(stand.address().port)]);
+  stand.close();
+  if (r.code === 0 || Date.now() - t0 > 5000 || /Traceback/.test(r.err)) fail.push(`capture.py with nowhere to write ran ${Date.now() - t0} ms and said: ${JSON.stringify(r.err.trim().split("\n").pop())}`);
+}
+// 8. capture.py cuts the serial off however it is spaced.
+{
+  const stand = http.createServer((req, res) => res.end(JSON.stringify(req.url === "/v1/provenance" ? { reference: "x", device: "HackRF One serial 0000000000000000deadbeef" } : census())));
+  await new Promise(r => stand.listen(0, "127.0.0.1", r));
+  const f = path.join(tmp, "one-space.json");
+  await python([path.join(here, "capture.py"), f, "0.02", String(stand.address().port)]);
+  stand.close();
+  const c = read(f);
+  if (!c || c.device !== "HackRF One") fail.push(`capture.py kept the radio as ${JSON.stringify(c && c.device)}`);
+}
+// 9. anonymize.py keeps only the testimony fields it knows: a new clock field
+// in monasd's testimony is not carried into a shared file.
+{
+  const rec = { reference: "x", polls: [{ t: 0, census: { testimony: { stale: false, feed_loss: true, absent: null, at_unix_ms: 1, since_unix_ms: 2, note: "x" }, devices: [] } }] };
+  fs.writeFileSync(path.join(tmp, "tm.json"), JSON.stringify(rec));
+  execFileSync("python3", ["-I", path.join(here, "anonymize.py"), path.join(tmp, "tm.json"), path.join(tmp, "tm-anon.json")]);
+  const keys = Object.keys(read(path.join(tmp, "tm-anon.json")).polls[0].census.testimony).sort().join(",");
+  if (keys !== "absent,feed_loss,stale") fail.push(`anonymize.py kept testimony fields ${keys}`);
+}
+// 10. server.py passes monasd's own answer on, its code and its words, and
+// says 502 only when nothing answers.
+{
+  const said = http.createServer((req, res) => { res.statusCode = 404; res.end(JSON.stringify({ reason: "no such route" })); });
+  await new Promise(r => said.listen(0, "127.0.0.1", r));
+  const s = await serve([], fakeBin("none"), said.address().port);
+  const r = await new Promise(res => http.get({ host: "127.0.0.1", port: s.port, path: "/v1/nothing" }, x => { let b = ""; x.on("data", d => (b += d)); x.on("end", () => res({ code: x.statusCode, b })); }));
+  if (r.code !== 404 || !r.b.includes("no such route")) fail.push(`server.py passed monasd's 404 on as ${r.code} ${r.b}`);
+  await s.stop(); said.close();
+}
+// 11. server.py --help says how to run it; a word it does not know is refused.
+{
+  // Each stopped after 3 s should it start serving instead.
+  const h = await new Promise(res => { const p = spawn(pythonBin, ["-I", path.join(here, "server.py"), "--help"]); let o = ""; p.stdout.on("data", d => (o += d)); p.on("exit", code => res({ code, o })); setTimeout(() => p.kill("SIGINT"), 3000); });
+  if (h.code !== 0 || !/--live/.test(h.o) || !/--device/.test(h.o)) fail.push(`server.py --help said ${JSON.stringify(h.o)}`);
+  const bad = await new Promise(res => { const p = spawn(pythonBin, ["-I", path.join(here, "server.py"), "--liev"]); let o = ""; p.stderr.on("data", d => (o += d)); p.on("exit", code => res({ code, o })); setTimeout(() => p.kill("SIGINT"), 3000); });
+  if (bad.code === 0 || bad.code === null || !/--liev/.test(bad.o)) fail.push(`server.py --liev was not refused: ${JSON.stringify(bad.o)}`);
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });
