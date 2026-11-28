@@ -108,8 +108,6 @@ const seen = new Map(), seenGroups = new Set();
 const outside = [];
 const sample = [];
 for (let at = 500; at <= span * 1000; at += 500) sample.push({ at, fn: Q => {
-  for (const d of Q ? Q.devices() : []) if (d._px != null && !(d._px >= 158 && d._px <= 1322 && d._py >= 278 && d._py <= 732))
-    outside.push(`${d.address} at ${Math.round(d._px)},${Math.round(d._py)} (${at} ms)`);
   for (const L of Q ? Q.links() : []) seen.set(`${L.from.address} -> ${L.to}`, L.k);
   for (const g of Q && Q.groups ? Q.groups() : []) seenGroups.add([...g].sort().join(" + "));
 } });
@@ -267,6 +265,49 @@ if (q) {
   if (worstNames > 5) fail.push(`a frame carried ${worstNames} names`);
   if (outside.length) fail.push(`points drawn off the plot: ${outside.slice(0, 3).join("; ")}${outside.length > 3 ? ` and ${outside.length - 3} more` : ""}`);
 }
+
+// 3d. A calm playback, at the speed a recording plays by default (5x): names
+// stay with their devices, a label's value is refreshed every 2 s, not every
+// poll, and a device pulses every 3 s at most, all in the viewer's time.
+const labelSets = [], valueAt = new Map(), fastValues = [], pulseAt = new Map(), fastPulses = [];
+const calm = [];
+for (let at = 500; at <= (span / 5 + 5) * 1000; at += 500) calm.push({ at, fn: Q => {
+  if (Q && Q.labels) {
+    const ls = Q.labels();
+    labelSets.push({ at, set: ls.map(l => l.address).sort().join(" ") });
+    // A label that went and came back is a new label.
+    for (const k of [...valueAt.keys()]) if (!ls.some(l => l.address === k)) valueAt.delete(k);
+    for (const l of ls) {
+      const v = valueAt.get(l.address);
+      if (v && v.text !== l.text) { if (at - v.at < 2000) fastValues.push(`${l.address} ${v.text} -> ${l.text} in ${at - v.at} ms`); valueAt.set(l.address, { text: l.text, at }); }
+      else if (!v) valueAt.set(l.address, { text: l.text, at });
+    }
+  }
+  for (const d of Q ? Q.devices() : []) for (const p of d._pulses || []) {
+    const seen = pulseAt.get(d.address) || new Set();
+    if (!seen.has(p)) {
+      const prev = Math.max(-Infinity, ...seen);
+      if (p - prev < 3000) fastPulses.push(`${d.address} pulsed ${Math.round(p - prev)} ms after the last`);
+      seen.add(p); pulseAt.set(d.address, seen);
+    }
+  }
+  for (const d of Q ? Q.devices() : []) if (d._px != null && !(d._px >= 158 && d._px <= 1322 && d._py >= 278 && d._py <= 732))
+    outside.push(`${d.address} at ${Math.round(d._px)},${Math.round(d._py)} (${at} ms)`);
+} });
+await run({ search: `?fixture=${path.relative(base, path.resolve(fixturePath))}`, fetchImpl: serveFixture, seconds: span / 5 + 5, during: calm });
+if (!q || !q.labels) fail.push("window.__quartz.labels is not there");
+else {
+  let changes = 0;
+  for (let i = 1; i < labelSets.length; i++) if (labelSets[i].set !== labelSets[i - 1].set) changes++;
+  const minutes = (span / 5) / 60;
+  // A moment names its new address (one every 20 s or so at 5x) and devices
+  // come and go; beyond that the names hold. Before: 28 a minute.
+  // Rated on a real recording only: the hand-made one packs a dozen swaps
+  // into 100 s on purpose.
+  if (span >= 300 && changes / minutes > 9) fail.push(`the labelled devices changed ${changes} times in ${minutes.toFixed(1)} minutes`);
+  if (fastValues.length) fail.push(`label values changed within 2 s ${fastValues.length} times: ${fastValues.slice(0, 2).join("; ")}`);
+}
+if (fastPulses.length) fail.push(`pulses closer than 3 s, ${fastPulses.length} times: ${fastPulses.slice(0, 2).join("; ")}`);
 
 // 4a. The parallel groups are exactly the rule's, and are said on the plot.
 if (q) {

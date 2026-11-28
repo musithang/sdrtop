@@ -168,7 +168,11 @@ async function ask(route) {
   return at.census;
 }
 // What a test reads; nothing on the page uses it.
-window.__quartz = { devices: () => devices, links: () => links, label: d => shortName(d), moment: () => activeMoment(performance.now()), sep: (a, b) => sep(a, b), groups: () => groups, view: () => ({ ...view }) };
+window.__quartz = { devices: () => devices, links: () => links, label: d => shortName(d), moment: () => activeMoment(performance.now()), sep: (a, b) => sep(a, b), groups: () => groups, view: () => ({ ...view }), labels: () => labelShown };
+// The labels drawn in the last frame, for the test; and what each labelled
+// device keeps: its place beside its point, its value and when that was drawn.
+let labelShown = [];
+const labelKeep = new Map();
 const view = { x0: -6, x1: 2, y0: 0.47, y1: 0.53 }, target = { ...view };
 
 // When each address was first and last heard, on the stream's clock (the
@@ -184,6 +188,12 @@ const SILENT_S = 20, SWAP_S = 30, MEMORY_S = 600, WINDOW_S = 60;
 // A window with fewer packets than this is no measurement: its sigma would be
 // wide enough to match anything.
 const MIN_PACKETS = 10;
+// How the page keeps still: a device pulses at most once in PULSE_MS, a
+// label's value is redrawn every VALUE_MS, and what comes or goes fades over
+// FADE_MS.
+const PULSE_MS = 3000, VALUE_MS = 2000, FADE_MS = 500;
+// Devices on their way out, drawn fading where they were.
+let leaving = [];
 const rotating = d => d.kind === "RPA" || d.kind === "NRPA";
 // Addresses a device can change: the rotating ones, and static random
 // addresses, which some devices change too.
@@ -224,13 +234,16 @@ function take(d) {
     // A device that falls quiet and comes back keeps its first arrival, so
     // a slow advertiser is not drawn arriving again at every packet.
     const h = heard.get(x.address);
-    Object.assign(x, o ? { _born: o._born, _px: o._px, _py: o._py, _pulses: o._pulses }
-                       : { _born: h.born ?? (polls ? now : now - 5000), _px: null, _py: null, _pulses: [] });
+    Object.assign(x, o ? { _born: o._born, _px: o._px, _py: o._py, _pulses: o._pulses, _pulsed: o._pulsed }
+                       : { _born: h.born ?? (polls ? now : now - 5000), _px: null, _py: null, _pulses: [], _pulsed: -Infinity });
     h.born = x._born;
-    // One pulse a poll at most: news that it was heard, not a count.
-    if (o && x.packets > o.packets) x._pulses.push(now);
+    // A pulse is news that it was heard, not a count: one in PULSE_MS at most,
+    // so a fast playback does not ripple the whole plot.
+    if (o && x.packets > o.packets && now - x._pulsed >= PULSE_MS) { x._pulses.push(now); x._pulsed = now; }
     x._pulses = x._pulses.filter(t => now - t < 1400);
   }
+  // A device that leaves fades out where it was, rather than vanishing.
+  for (const o of devices) if (o._px != null && !fresh.some(x => x.address === o.address)) leaving.push({ d: o, at: now });
   devices = fresh; polls++;
   relink(T, now, live);
   regroup(T, live);
@@ -615,10 +628,10 @@ function frame(t) {
     if (pts.length < 2) continue;
     const cx = pts.reduce((s, d) => s + d._px, 0) / pts.length, cy = pts.reduce((s, d) => s + d._py, 0) / pts.length;
     const r = Math.max(...pts.map(d => Math.hypot(d._px - cx, d._py - cy))) + 26 * U;
-    const a = M ? 0.15 : 0.7;
+    const key = [...g].sort().join(" "), debut = groupDebut.get(key) ?? (groupDebut.set(key, now), now);
+    const a = (M ? 0.15 : 0.7) * Math.min(1, (now - debut) / FADE_MS);
     ctx.strokeStyle = rgba(PH, a); ctx.setLineDash([4, 5]); ctx.lineWidth = 1.6;
     ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.stroke(); ctx.setLineDash([]);
-    const key = [...g].sort().join(" "), debut = groupDebut.get(key) ?? (groupDebut.set(key, now), now);
     if (M || spoken || !(g.includes(speaker) || now - debut < 8000)) continue;
     ctx.font = fnt(16, 500); ctx.textAlign = "left"; ctx.fillStyle = rgba(PH, 0.85);
     const text = `${pts.length} ADDRESSES, ONE QUARTZ?`, tw = ctx.measureText(text).width;
@@ -642,6 +655,13 @@ function frame(t) {
     }
   }
 
+  leaving = leaving.filter(l => now - l.at < FADE_MS);
+  for (const { d, at } of leaving) {
+    const a = (1 - (now - at) / FADE_MS) * (d._A ?? 1), dot = 5 * (d._s ?? U);
+    ctx.strokeStyle = ctx.fillStyle = rgba(PH, a); ctx.lineWidth = 2.4 * U;
+    ctx.beginPath(); ctx.arc(d._px, d._py, dot, 0, 7);
+    if (d.kind === "RPA" || d.kind === "NRPA") ctx.stroke(); else ctx.fill();
+  }
   const order = [...devices].sort((a, b) => b.last_seen_s - a.last_seen_s);
   for (const d of order) {
     const p = d.crystal_offset_ppm, h = d.modulation_index;
@@ -655,16 +675,13 @@ function frame(t) {
       d._py = Math.max(G.t + 16 * U, Math.min(B - 16 * U, d._py));
     }
     const X = d._px, Y = d._py, isF = d === F;
-    const born = Math.min(1, (now - d._born) / 1200);
+    const born = Math.min(1, (now - d._born) / FADE_MS);
+    // How present it is, before any stepping back for a moment: what decides
+    // whether it keeps a label, so a moment dims the names, not removes them.
+    d._present = Math.max(0.3, 1 - d.last_seen_s / 120) * born;
     const A = Math.max(0.3, 1 - d.last_seen_s / 120) * born * (F && !isF && !M ? 0.8 : 1) * back(d.address);
     const rx = Math.max(2, Math.abs(sx(p.value + 2 * p.sigma) - sx(p.value)));
     const ry = Math.max(2, Math.min(200 * U, Math.abs(sy(h.value + 2 * h.sigma) - sy(h.value))));
-    if (born < 1) {
-      const k = 1 - Math.pow(1 - born, 3);
-      ctx.strokeStyle = rgba(PH, 0.25 * (1 - born)); ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(G.l + (X - G.l) * k, Y); ctx.lineTo(X, Y);
-      ctx.moveTo(X, G.t + (Y - G.t) * k); ctx.lineTo(X, Y); ctx.stroke();
-    }
     if (isF) {
       const cg = ctx.createRadialGradient(X, Y, 0, X, Y, Math.max(rx, ry));
       cg.addColorStop(0, rgba(PH, 0.08)); cg.addColorStop(1, rgba(PH, 0));
@@ -679,7 +696,7 @@ function frame(t) {
       const sp = 0.66, e = 1 - Math.pow(1 - k, 2);
       ctx.lineCap = "butt"; ctx.lineWidth = 2.4 * U * (1 - k);
       for (const r of [dot + 8 * U + e * 30 * U]) {
-        ctx.strokeStyle = rgba(PH, 0.45 * (1 - k) * A * (M && !isF ? 0.3 : 1));
+        ctx.strokeStyle = rgba(PH, 0.3 * (1 - k) * A * (M && !isF ? 0.3 : 1));
         ctx.beginPath(); ctx.arc(X, Y, r, -sp, sp); ctx.stroke();
         ctx.beginPath(); ctx.arc(X, Y, r, Math.PI - sp, Math.PI + sp); ctx.stroke();
       }
@@ -695,30 +712,43 @@ function frame(t) {
     d._A = A; d._s = s;
   }
 
-  // Labels: one line, name and value, where they collide with nothing; the
-  // spotlight's first, then the freshest and loudest, at most ten.
+  // Labels: one line, name and value, where they collide with nothing, five
+  // at most. A label stays with its device, in its place, while the device
+  // is on the plot; its value is redrawn every VALUE_MS. What the viewer
+  // chose (pointed at, pinned, the moment's new address) is named first; a
+  // free label goes to the device with the most packets, which changes least.
   const boxes = devices.filter(d => d._px != null).map(d => ({ x: d._px - 16 * d._s, y: d._py - 16 * d._s, w: 32 * d._s, h: 32 * d._s }))
     .concat(taken, [legendBox(R)]);
   const free = (x, y, w, h) => x > G.l + 4 && x + w < R - 4 && y > G.t + 4 && y + h < B - 4 &&
     !boxes.some(b => x < b.x + b.w && x + w > b.x && y < b.y + b.h && y + h > b.y);
-  const lab = [...devices].filter(d => d._px != null && d._A > 0.35)
-    .sort((a, b) => (a === F ? -1 : b === F ? 1 : 0) || (a.last_seen_s - b.last_seen_s) || (b.packets - a.packets));
+  const chosen = d => (hover && d === hover) || d.address === pinned || (M && d.address === M.to);
+  // Placed in this order, five at most: what the viewer chose, what already has
+  // a label, then the most packets. A choice can take a kept label's place,
+  // once; it never makes names flap.
+  const lab = [...devices].filter(d => d._px != null && d._present > 0.35)
+    .sort((a, b) => (chosen(b) - chosen(a)) || (labelKeep.has(b.address) - labelKeep.has(a.address)) || (b.packets - a.packets));
+  const placed = new Set();
   let shown = 0;
+  labelShown = [];
   for (const d of lab) {
     if (shown >= 5) break;
     const name = shortName(d).toUpperCase().slice(0, 14), p = d.crystal_offset_ppm;
-    const val = ppm(p.value);
+    const keep = labelKeep.get(d.address);
+    const val = keep && now - keep.at < VALUE_MS ? keep.text : ppm(p.value);
     ctx.font = fnt(19, 500);
     const nw = ctx.measureText(name + "  ").width;
     ctx.font = fnt(19);
     const w = nw + ctx.measureText(val).width + 4 * U, hh = 26 * U;
-    let at = null;
-    for (const [dx, dy] of [[24, -34], [24, 10], [-24, -34], [-24, 10], [34, -58], [-34, -58], [34, 34], [-34, 34]]) {
+    let at = null, spot = null;
+    const spots = [[24, -34], [24, 10], [-24, -34], [-24, 10], [34, -58], [-34, -58], [34, 34], [-34, 34]];
+    // Its own place first, if it still has one.
+    for (const [dx, dy] of keep ? [keep.spot, ...spots] : spots) {
       const x = dx > 0 ? d._px + dx * U : d._px + dx * U - w, y = d._py + dy * U;
-      if (free(x, y, w, hh)) { at = [x, y]; break; }
+      if (free(x, y, w, hh)) { at = [x, y]; spot = [dx, dy]; break; }
     }
     if (!at) continue;
-    shown++;
+    shown++; placed.add(d.address); labelShown.push({ address: d.address, text: val });
+    labelKeep.set(d.address, { spot, text: val, at: keep && keep.text === val ? keep.at : now });
     boxes.push({ x: at[0] - 6 * U, y: at[1] - 6 * U, w: w + 12 * U, h: hh + 12 * U });
     const A = d._A, isF = d === F, right = at[0] > d._px;
     ctx.strokeStyle = rgba(PH, (isF ? 0.8 : 0.35) * A); ctx.lineWidth = 1.2;
@@ -727,6 +757,8 @@ function frame(t) {
     ctx.fillStyle = rgba(PH, (isF ? 1 : 0.9) * A); ctx.font = fnt(19, 500); ctx.fillText(name, at[0], at[1] + 19 * U);
     ctx.fillStyle = rgba(isF ? VI : PH, (isF ? 1 : 0.75) * A); ctx.font = fnt(19); ctx.fillText(val, at[0] + nw, at[1] + 19 * U);
   }
+  // A device that lost its label or left the plot frees its place.
+  for (const a of [...labelKeep.keys()]) if (!placed.has(a)) labelKeep.delete(a);
   ctx.restore();
   // With nothing on the plot the card speaks there, and the legend waits.
   if (devices.length) legend(R);
