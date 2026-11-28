@@ -103,7 +103,7 @@ const fakeBin = (name, script) => { const d = fs.mkdtempSync(path.join(tmp, name
 {
   const s = await serve([], fakeBin("none"));
   const st = await get(s.port, "/quartz/status");
-  if (!s.out().includes(`http://127.0.0.1:${s.port}/?fixture&speed=10`)) fail.push(`server.py did not print the recording's address: ${JSON.stringify(s.out())}`);
+  if (!s.out().includes(`http://127.0.0.1:${s.port}/?fixture&speed=5`)) fail.push(`server.py did not print the recording's address: ${JSON.stringify(s.out())}`);
   if (!s.out().includes("--live")) fail.push("server.py did not say how to go live");
   if (!st || st.live !== false) fail.push(`server.py without --live said ${JSON.stringify(st)}`);
   await s.stop();

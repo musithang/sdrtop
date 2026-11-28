@@ -113,7 +113,7 @@ for (let at = 500; at <= span * 1000; at += 500) sample.push({ at, fn: Q => {
   for (const L of Q ? Q.links() : []) seen.set(`${L.from.address} -> ${L.to}`, L.k);
   for (const g of Q && Q.groups ? Q.groups() : []) seenGroups.add([...g].sort().join(" + "));
 } });
-const played = await run({ search: `?fixture=${path.relative(base, path.resolve(fixturePath))}`, fetchImpl: serveFixture, seconds: span, during: sample });
+const played = await run({ search: `?fixture=${path.relative(base, path.resolve(fixturePath))}&speed=1`, fetchImpl: serveFixture, seconds: span, during: sample });
 
 // 1. Nothing personal reaches the screen.
 const devs = fx.polls.flatMap(p => p.census.devices || []);
@@ -314,7 +314,7 @@ if (counts.size && q && q.moment) {
       labelAfter = drawn.slice(mark).some(t => t === "NEW ADDRESS, SAME QUARTZ?" || /CRYSTALS MATCH$/.test(t));
     }
   } });
-  await run({ search: `?fixture=${path.relative(base, path.resolve(fixturePath))}`, fetchImpl: serveFixture, seconds: span, during: probe });
+  await run({ search: `?fixture=${path.relative(base, path.resolve(fixturePath))}&speed=1`, fetchImpl: serveFixture, seconds: span, during: probe });
   if (started < 0) fail.push("no moment began");
   else {
     if (ended) fail.push("pointing at another device did not end the moment");
@@ -336,7 +336,7 @@ if (q) {
       { at: 32000, fn: (Q, L, drawn) => { decimals = drawn.slice(mark).filter(t => /^[+−]?\d+\.\d+$/.test(t)).length; for (const f of L.dblclick || []) f({}); } },
       { at: 45000, fn: Q => { back = Q.view(); } },
     ];
-    await run({ search: `?fixture=${path.relative(base, path.resolve(fixturePath))}`, fetchImpl: serveFixture, seconds: 46, during: probes });
+    await run({ search: `?fixture=${path.relative(base, path.resolve(fixturePath))}&speed=1`, fetchImpl: serveFixture, seconds: 46, during: probes });
     if (!before || !zoomed || !back) fail.push("the zoom scenario did not run");
     else {
       if (!(span(zoomed) < 0.5 * span(before))) fail.push(`the wheel did not zoom: x span ${span(before).toFixed(2)} -> ${span(zoomed).toFixed(2)}`);
@@ -399,6 +399,12 @@ if (!proxyOnly.drawn.includes("Waiting for monasd")) fail.push("a 502 from serve
   await run({ search: "?fixture=zero.json&speed=-5", fetchImpl: serveRec, seconds: 46,
     during: [{ at: 45000, fn: Q => { n = Q.devices().length; } }] });
   if (n !== 2) fail.push(`speed=-5 played ${n} devices by 45 s, as if frozen at the start`);
+  // Left out, the speed is 5: the device that arrives 30 s into the
+  // recording is there 7 s in.
+  let m = null;
+  await run({ search: "?fixture=zero.json", fetchImpl: serveRec, seconds: 8,
+    during: [{ at: 7000, fn: Q => { m = Q.devices().length; } }] });
+  if (m !== 2) fail.push(`with no speed given, ${m} devices by 7 s: not five times faster`);
 }
 
 // 5c. ?fixture= plays files from the page's own folder only: anything with a
@@ -419,7 +425,7 @@ if (!dead.drawn.includes("Waiting for monasd")) fail.push("an unanswering monasd
 {
   const body = dead.html.join("\n");
   if (!body.includes("python3 -I server.py --live")) fail.push("waiting for monasd, the page did not give the command that starts it");
-  if (!body.includes('href="?fixture&amp;speed=10"')) fail.push("waiting for monasd, the page did not offer the recording");
+  if (!body.includes('href="?fixture&amp;speed=5"')) fail.push("waiting for monasd, the page did not offer the recording");
   if (dead.drawn.some(t => /…/.test(t))) fail.push("waiting for monasd, a placeholder (…) was shown");
   if (/>…</.test(fs.readFileSync(htmlPath, "utf8"))) fail.push("the page carries a placeholder (…) before anything is known");
   if (!dead.els.spot || !dead.els.spot.classList.has("is-empty")) fail.push("waiting for monasd, the spotlight panel was not left empty");

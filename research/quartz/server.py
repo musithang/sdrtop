@@ -104,7 +104,7 @@ class Monasd:
         say("", f"monasd stopped (exit {code}): {last or 'it said nothing'}")
         if "no radio" in last.lower():
             say(f"Plug the {self.radio} in, and run python3 -I server.py --live again.")
-        say(f"The recording still plays: http://127.0.0.1:{self.port}/?fixture&speed=10")
+        say(f"The recording still plays: http://127.0.0.1:{self.port}/?fixture&speed=5")
 
     def stop(self):
         self.stopping.set()
@@ -184,12 +184,12 @@ def main():
     if args.live:
         say("The flaw in the quartz, live", "",
             f"  Open:           {page}/",
-            f"  The recording:  {page}/?fixture&speed=10", "")
+            f"  The recording:  {page}/?fixture&speed=5", "")
         monasd.start()
         say("Ctrl-C stops it all.")
     else:
         say("The flaw in the quartz", "",
-            f"  The recording:  {page}/?fixture&speed=10",
+            f"  The recording:  {page}/?fixture&speed=5",
             "  Live:           python3 -I server.py --live, with a HackRF plugged in", "",
             "Ctrl-C stops it.")
     try:

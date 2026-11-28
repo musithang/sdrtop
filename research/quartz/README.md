@@ -51,9 +51,9 @@ cd research/quartz
 python3 -I server.py
 ```
 
-and open <http://127.0.0.1:7380/?fixture&speed=10> (it prints that too):
-fifteen minutes of my flat, anonymised, played back ten times faster. No
-radio, no monasd. Leave off `&speed=10` to watch it in real time.
+and open <http://127.0.0.1:7380/?fixture&speed=5> (it prints that too):
+fifteen minutes of my flat, anonymised, played back five times faster. No
+radio, no monasd. `&speed=1` plays it in real time.
 
 ## Try it with a radio
 

@@ -140,9 +140,10 @@ const FIXTURE = QS.has("fixture") ? (QS.get("fixture") || "fixture.json") : null
 // A recording is played from this page's own folder only: a path with a
 // scheme, a host or a way up would let a link feed it someone else's file.
 const FIXTURE_OK = !FIXTURE || /^[\w.-]+(\/[\w.-]+)*$/.test(FIXTURE) && !FIXTURE.split("/").includes("..");
-// A speed that is not a positive number plays at 1, rather than holding the
-// first poll forever.
-const SPEED = (s => (s > 0 && isFinite(s) ? s : 1))(Number(QS.get("speed")));
+// Five times faster unless &speed says otherwise: fifteen minutes in three. A
+// speed that is not a positive number plays at that too, rather than holding
+// the first poll forever.
+const SPEED = (s => (s > 0 && isFinite(s) ? s : 5))(Number(QS.get("speed")));
 let recording = null, recordingStart = 0, askT = 0;
 // An answer that is not one. server.py says 502 when nothing answers; any
 // other error is monasd's own, and is carried as it said it (e.said).
@@ -379,7 +380,7 @@ function meta() {
 }
 
 // When there is nothing to draw, what to do about it.
-const REC = `<p>No radio at hand? <a href="?fixture&amp;speed=10">Watch the recording</a>.</p>`;
+const REC = `<p>No radio at hand? <a href="?fixture&amp;speed=5">Watch the recording</a>.</p>`;
 const LIVE = "<code>python3 -I server.py --live</code>";
 function card(n) {
   const s = testimony && testimony.said;
