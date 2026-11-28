@@ -12,6 +12,10 @@ field falls back to a default rather than refusing to start.
 
 ## [Unreleased]
 
+### Fixed
+
+- The spectrum's noise floor leaves out the outer tenth of the span on each side, where the radio's anti-alias filter rolls off. On the HF+ at 1475 kS/s it read up to 50 dB low, and the level diagram showed 111 dB over the floor where 80 dB were there.
+
 ## [0.8.2] - 2026-11-28
 
 monasd can log the 2.4 GHz band unattended, and has two new lab modes, `lab_doppler` and `lab_floor`, each with its own API route. Config files carry over unchanged; two optional blocks are added.

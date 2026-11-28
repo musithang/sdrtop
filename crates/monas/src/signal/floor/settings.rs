@@ -25,8 +25,9 @@ pub const MAX_BINS: usize = 3_200_000;
 
 /// The share of the sampled band examined, centred: the outer tenth on each
 /// side is the radio's anti-alias filter rolling off, where the floor falls
-/// away and would read as structure.
-pub const USABLE_FRACTION: f64 = 0.8;
+/// away and would read as structure. The spectrum's floor leaves out the same
+/// edges, so it is one constant.
+pub use monas_spectrum::USABLE_FRACTION;
 
 /// The floor's block: about a kilohertz, and never fewer bins than this.
 pub const MIN_BLOCK: usize = 64;
@@ -179,12 +180,11 @@ pub fn derive(s: &FloorSetting, rate_hz: f64) -> Result<Derived, String> {
             grouped(MAX_BINS)
         ));
     }
-    let edge = ((1.0 - USABLE_FRACTION) / 2.0 * frame_len as f64).round() as usize;
     Ok(Derived {
         frame_len,
         bins: frame_len,
         bin_hz: rate_hz / frame_len as f64,
-        usable: edge..frame_len - edge,
+        usable: monas_spectrum::usable_span(frame_len),
         block: ((1000.0 / s.bin_hz).round() as usize).max(MIN_BLOCK),
     })
 }
