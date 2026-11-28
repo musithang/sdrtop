@@ -256,7 +256,7 @@ if (q) {
 // points (a swap, a match or a group) and at most five names; and no point is
 // drawn off the plot.
 {
-  const say = /^(NEW ADDRESS, SAME QUARTZ\?|\d+ CRYSTALS MATCH|\d+ ADDRESSES, ONE QUARTZ\?)$/, value = /^[+−]\d+\.\d{2}$/;
+  const say = /^(NEW ADDRESS, SAME QUARTZ\?|\d+ CRYSTALS MATCH|\d+ ADDRESSES, ONE QUARTZ\?)$/, value = /^[+−]?\d+\.\d{2}$/;
   let worstSay = 0, worstNames = 0;
   for (let i = 0; i + 1 < played.frameAt.length; i++) {
     const f = played.painted.slice(played.frameAt[i], played.frameAt[i + 1]);
@@ -379,6 +379,26 @@ if (!proxyOnly.drawn.includes("Waiting for monasd")) fail.push("a 502 from serve
   if (!r.drawn.includes("monasd answered 404")) fail.push("a 404 from monasd was not titled as monasd's answer");
   if (!body.includes("no such route &lt;b&gt;x&lt;/b&gt;")) fail.push("a 404 from monasd was not shown in its words");
   if (/<b>x/.test(body)) fail.push("monasd's words reached the page as markup");
+}
+
+// 5g. Small honesty: a value that rounds to zero is drawn 0.00, with no
+// sign it does not have; and a speed that is not a positive number plays at 1,
+// not frozen at the first poll.
+{
+  const dev = (address, ppm) => ({ address, kind: "static", company: "Acme", packets: 50,
+    crystal_offset_ppm: { value: ppm, sigma: 0.01 }, modulation_index: { value: 0.5, sigma: 0.0005 }, first_seen_s: 1, last_seen_s: 0 });
+  const polls = [];
+  for (let t = 0; t <= 60; t += 5) polls.push({ t, census: { testimony: { stale: false, feed_loss: false, absent: null },
+    devices: [dev("Acme #1", -0.001), ...(t >= 30 ? [dev("Acme #2", 3)] : [])] } });
+  const rec = { reference: "unreferenced", device: "HackRF One", polls };
+  const serveRec = async () => ({ ok: true, status: 200, json: async () => rec });
+  const z = await run({ search: "?fixture=zero.json", fetchImpl: serveRec, seconds: 20 });
+  if (!z.painted.includes("0.00")) fail.push("a value near zero was not labelled 0.00");
+  for (const t of z.drawn) if (/^[+−]0\.00$/.test(t)) { fail.push(`a value near zero was drawn ${t}`); break; }
+  let n = null;
+  await run({ search: "?fixture=zero.json&speed=-5", fetchImpl: serveRec, seconds: 46,
+    during: [{ at: 45000, fn: Q => { n = Q.devices().length; } }] });
+  if (n !== 2) fail.push(`speed=-5 played ${n} devices by 45 s, as if frozen at the start`);
 }
 
 // 5c. ?fixture= plays files from the page's own folder only: anything with a

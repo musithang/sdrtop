@@ -107,6 +107,9 @@ the distances between crystals are the measurement, where zero sits is not.</div
 
 <script>
 const PH = [230,226,214], HA = [107,112,104], DIM = [169,166,156], VI = [255,181,71];
+// An offset in ppm to two decimals, signed, except where it rounds to zero:
+// a sign there would claim a direction the measurement does not have.
+const ppm = v => { const r = Math.abs(v).toFixed(2); return (r === "0.00" ? "" : v > 0 ? "+" : "−") + r; };
 const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${Math.max(0, Math.min(1, a))})`;
 // Local fonts only: JetBrains Mono if installed, the system's monospace otherwise.
 const FONT = "'JetBrains Mono', ui-monospace, monospace";
@@ -137,7 +140,9 @@ const FIXTURE = QS.has("fixture") ? (QS.get("fixture") || "fixture.json") : null
 // A recording is played from this page's own folder only: a path with a
 // scheme, a host or a way up would let a link feed it someone else's file.
 const FIXTURE_OK = !FIXTURE || /^[\w.-]+(\/[\w.-]+)*$/.test(FIXTURE) && !FIXTURE.split("/").includes("..");
-const SPEED = Number(QS.get("speed")) || 1;
+// A speed that is not a positive number plays at 1, rather than holding the
+// first poll forever.
+const SPEED = (s => (s > 0 && isFinite(s) ? s : 1))(Number(QS.get("speed")));
 let recording = null, recordingStart = 0, askT = 0;
 // An answer that is not one. server.py says 502 when nothing answers; any
 // other error is monasd's own, and is carried as it said it (e.said).
@@ -701,7 +706,7 @@ function frame(t) {
   for (const d of lab) {
     if (shown >= 5) break;
     const name = shortName(d).toUpperCase().slice(0, 14), p = d.crystal_offset_ppm;
-    const val = (p.value > 0 ? "+" : "−") + Math.abs(p.value).toFixed(2);
+    const val = ppm(p.value);
     ctx.font = fnt(19, 500);
     const nw = ctx.measureText(name + "  ").width;
     ctx.font = fnt(19);
@@ -830,7 +835,7 @@ function spotlight(F) {
     document.getElementById("sp-name").textContent = shortName(F);
     document.getElementById("sp-kind").textContent = kindWords(F.kind);
   }
-  document.getElementById("sp-big").textContent = (p.value > 0 ? "+" : "−") + Math.abs(p.value).toFixed(2);
+  document.getElementById("sp-big").textContent = ppm(p.value);
   document.getElementById("sp-unit").innerHTML = `ppm, <b>±${(2 * p.sigma).toFixed(2)}</b> (2σ)`;
   const Wg = 880, Hg = 280; gc.clearRect(0, 0, Wg, Hg);
   const others = devices.filter(d => d !== F).map(d => ({ d, s: sep(F, d) })).sort((a, b) => a.s - b.s);
