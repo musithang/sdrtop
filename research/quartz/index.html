@@ -66,6 +66,14 @@
   .empty a, .empty q { color: var(--foszfor); }
   .spot.is-empty { visibility: hidden; }
   #prov { display: none; }
+  /* A recording's speed, and where its playback stands: for a recording only. */
+  .play { position: fixed; bottom: calc(var(--u) * 40); right: calc(var(--u) * 300); display: none; flex-direction: column;
+          gap: calc(var(--u) * 10); color: #A9A69C; font-size: calc(var(--u) * 16); letter-spacing: 0.1em; }
+  .play .row { display: flex; align-items: center; gap: calc(var(--u) * 14); }
+  .play b { color: var(--foszfor); font-weight: 500; letter-spacing: 0.04em; }
+  .play input { -webkit-appearance: none; appearance: none; width: calc(var(--u) * 200); height: 2px; background: var(--hamu); outline: none; cursor: pointer; }
+  .play input::-webkit-slider-thumb { -webkit-appearance: none; width: calc(var(--u) * 14); height: calc(var(--u) * 14); border-radius: 50%; background: var(--foszfor); }
+  .play input::-moz-range-thumb { width: calc(var(--u) * 14); height: calc(var(--u) * 14); border: none; border-radius: 50%; background: var(--foszfor); }
 </style>
 </head>
 <body>
@@ -102,6 +110,10 @@ the distances between crystals are the measurement, where zero sits is not.</div
 <div class="powered">
   <img src="mark.svg" alt="monas">
   <div><div class="t">POWERED BY</div><div class="w">monasd</div></div>
+</div>
+<div class="play" id="play">
+  <div class="row">RECORDING <b id="playhead">00:00 / 00:00</b></div>
+  <div class="row"><input type="range" id="speed" min="0" max="4" step="1" aria-label="playback speed"><b id="speed-v"></b></div>
 </div>
 <div class="empty" id="empty"><div class="card"><div class="t" id="em-t"></div><div class="b" id="em-b"></div></div></div>
 
@@ -142,8 +154,9 @@ const FIXTURE = QS.has("fixture") ? (QS.get("fixture") || "fixture.json") : null
 const FIXTURE_OK = !FIXTURE || /^[\w.-]+(\/[\w.-]+)*$/.test(FIXTURE) && !FIXTURE.split("/").includes("..");
 // Five times faster unless &speed says otherwise: fifteen minutes in three. A
 // speed that is not a positive number plays at that too, rather than holding
-// the first poll forever.
-const SPEED = (s => (s > 0 && isFinite(s) ? s : 5))(Number(QS.get("speed")));
+// the first poll forever. The slider offers SPEEDS.
+const SPEEDS = [1, 2, 5, 10, 20];
+let speed = (s => (s > 0 && isFinite(s) ? s : 5))(Number(QS.get("speed")));
 let recording = null, recordingStart = 0, askT = 0;
 // An answer that is not one. server.py says 502 when nothing answers; any
 // other error is monasd's own, and is carried as it said it (e.said).
@@ -161,14 +174,35 @@ async function ask(route) {
   if (!FIXTURE_OK) throw new Error("refused");
   if (!recording) { recording = await answer(FIXTURE); recordingStart = performance.now(); }
   if (route === "/v1/provenance") return { reference: recording.reference, device: recording.device };
-  const t = (performance.now() - recordingStart) / 1000 * SPEED;
+  const t = playhead();
   let at = recording.polls[0];
   for (const p of recording.polls) { if (p.t <= t) at = p; else break; }
   askT = at.t;
   return at.census;
 }
+// Where the playback stands, in the recording's seconds.
+const playhead = () => (recording ? (performance.now() - recordingStart) / 1000 * speed : 0);
+const clock = s => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+function showPlayhead() {
+  const end = recording.polls[recording.polls.length - 1].t;
+  document.getElementById("playhead").textContent = `${clock(Math.min(playhead(), end))} / ${clock(end)}`;
+}
+// The slider, for a recording only. A new speed keeps the playback where it
+// is: the start is moved so that the playhead stays put.
+{
+  const slider = document.getElementById("speed"), said = document.getElementById("speed-v");
+  document.getElementById("play").style.display = FIXTURE ? "flex" : "none";
+  slider.value = String(SPEEDS.reduce((b, s, i) => (Math.abs(Math.log(s / speed)) < Math.abs(Math.log(SPEEDS[b] / speed)) ? i : b), 0));
+  said.textContent = `${speed}×`;
+  slider.addEventListener("input", () => {
+    const t = playhead();
+    speed = SPEEDS[Number(slider.value)] || 5;
+    if (recording) recordingStart = performance.now() - t * 1000 / speed;
+    said.textContent = `${speed}×`;
+  });
+}
 // What a test reads; nothing on the page uses it.
-window.__quartz = { devices: () => devices, links: () => links, label: d => shortName(d), moment: () => activeMoment(performance.now()), sep: (a, b) => sep(a, b), groups: () => groups, view: () => ({ ...view }), labels: () => labelShown };
+window.__quartz = { devices: () => devices, links: () => links, label: d => shortName(d), moment: () => activeMoment(performance.now()), sep: (a, b) => sep(a, b), groups: () => groups, view: () => ({ ...view }), labels: () => labelShown, playhead };
 // The labels drawn in the last frame, for the test; and what each labelled
 // device keeps: its place beside its point, its value and when that was drawn.
 let labelShown = [];
@@ -245,6 +279,7 @@ function take(d) {
   // A device that leaves fades out where it was, rather than vanishing.
   for (const o of devices) if (o._px != null && !fresh.some(x => x.address === o.address)) leaving.push({ d: o, at: now });
   devices = fresh; polls++;
+  if (FIXTURE) showPlayhead();
   relink(T, now, live);
   regroup(T, live);
   fit(); meta();

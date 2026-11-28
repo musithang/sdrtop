@@ -42,7 +42,9 @@ function run({ search, fetchImpl, seconds, during = [], overlap = false }) {
   });
   const element = () => {
     const cls = new Set();
-    const e = { style: { setProperty() {} }, getContext: () => ctx, width: 0, height: 0,
+    const on = {};
+    const e = { style: { setProperty() {} }, getContext: () => ctx, width: 0, height: 0, value: "",
+      addEventListener: (type, fn) => (on[type] ??= []).push(fn), fire: type => (on[type] || []).forEach(fn => fn({ target: e })),
       classList: { toggle: (c, on) => (on ?? !cls.has(c)) ? cls.add(c) : cls.delete(c), add: c => cls.add(c), remove: c => cls.delete(c), has: c => cls.has(c) } };
     let text = "", inner = "";
     Object.defineProperty(e, "textContent", { get: () => text, set: v => { text = String(v); drawn.push(text); } });
@@ -88,7 +90,7 @@ function run({ search, fetchImpl, seconds, during = [], overlap = false }) {
     await new Promise(r => setImmediate(r));
     while (now < seconds * 1000) {
       now += 250;
-      for (const d of during) if (!d.done && now >= d.at) { d.done = true; d.fn(context.__quartz, listeners, drawn); }
+      for (const d of during) if (!d.done && now >= d.at) { d.done = true; d.fn(context.__quartz, listeners, drawn, els); }
       await step();
     }
     frameAt.push(painted.length);
@@ -410,6 +412,30 @@ if (q && q.view) {
     if (Math.abs(dragged.y0 - zoomed.y0) > 1e-9) fail.push("a drag over the strip moved y");
     if (!(span(back) > 0.8 * span(before))) fail.push("a double click did not hand back the whole room after the strip zoom");
   }
+}
+
+// 4f. A recording has a speed slider and says where it stands; live there is
+// none. Changing speed keeps the playback where it is.
+{
+  let p1 = null, p2 = null, p3 = null, shown = null, said = null;
+  const ph = Q => (Q && Q.playhead ? Q.playhead() : null);
+  const r = await run({ search: `?fixture=${path.relative(base, path.resolve(fixturePath))}&speed=1`, fetchImpl: serveFixture, seconds: 15,
+    during: [
+      { at: 10000, fn: Q => { p1 = ph(Q); } },
+      { at: 10250, fn: (Q, L, d, els) => { shown = els.play && els.play.style.display; const sl = els.speed;
+        if (sl) { sl.value = "4"; sl.fire("input"); } p2 = ph(Q); said = els["speed-v"] && els["speed-v"].textContent; } },
+      { at: 12250, fn: Q => { p3 = ph(Q); } },
+    ] });
+  if (p1 === null || !isFinite(p1)) fail.push("window.__quartz.playhead is not there");
+  else {
+    if (Math.abs(p2 - p1) > 1) fail.push(`a speed change moved the playback from ${p1.toFixed(1)} s to ${p2.toFixed(1)} s`);
+    if (!(p3 - p2 > 30 && p3 - p2 < 50)) fail.push(`at 20x, 2 s moved the playback ${(p3 - p2).toFixed(1)} s`);
+    if (said !== "20×") fail.push(`the slider at its top said ${JSON.stringify(said)}`);
+    if (shown === "none") fail.push("a recording showed no speed slider");
+    if (!r.els.playhead || !/^\d\d:\d\d \/ \d\d:\d\d$/.test(r.els.playhead.textContent)) fail.push(`the playhead read ${JSON.stringify(r.els.playhead.textContent)}`);
+  }
+  const live = await run({ search: "", fetchImpl: async () => { throw new Error("refused"); }, seconds: 2 });
+  if (live.els.play && live.els.play.style.display !== "none") fail.push("live, a speed slider was shown");
 }
 
 // 5b. server.py up and monasd down: server.py answers 502 with an error body,
