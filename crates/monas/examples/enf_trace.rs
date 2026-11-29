@@ -3,7 +3,7 @@
 
 //! Extract the electrical network frequency trace from one PCM WAV channel.
 
-use anyhow::{anyhow, bail, ensure, Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use monas::signal::doppler::{track::RealTracker, CarrierSetting};
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
@@ -21,6 +21,10 @@ const GRID_SEARCH_HZ: f64 = 0.25;
 /// The span beyond the search band, on each side, that only measures the
 /// noise floor: five resolution bins.
 const NOISE_MARGIN_HZ: f64 = 1.25;
+/// Widenings of that margin tried in turn when a real input's mirrored tone
+/// would fold onto the line. The span sets the decimation, so a slightly
+/// wider one moves the averaging rate off an exact multiple of the image.
+const MARGIN_WIDENINGS_HZ: [f64; 4] = [0.0, 0.25, 0.5, 0.75];
 
 struct WaveData {
     rate_hz: u32,
@@ -120,6 +124,24 @@ fn tone_setting(nominal_hz: u64, harmonic: u64) -> Result<(CarrierSetting, f64)>
     Ok((setting, search_hz))
 }
 
+/// A tracker for one harmonic at the file's rate, with the narrowest noise
+/// margin whose decimation keeps the mirrored tone out of the span.
+fn tracker_for(nominal_hz: u64, harmonic: u64, rate_hz: f64) -> Result<RealTracker> {
+    let (setting, search_hz) = tone_setting(nominal_hz, harmonic)?;
+    let mut refusal = String::new();
+    for widening in MARGIN_WIDENINGS_HZ {
+        let widened = CarrierSetting {
+            span_hz: setting.span_hz + widening,
+            ..setting
+        };
+        match RealTracker::new(widened, rate_hz).and_then(|t| t.search_within(search_hz)) {
+            Ok(tracker) => return Ok(tracker),
+            Err(why) => refusal = why,
+        }
+    }
+    bail!(refusal)
+}
+
 fn extract(
     reader: &mut (impl Read + Seek),
     channel: u16,
@@ -127,16 +149,14 @@ fn extract(
     nominal_hz: u64,
     out: &mut impl Write,
 ) -> Result<()> {
-    let (setting, search_hz) = tone_setting(nominal_hz, harmonic)?;
+    tone_setting(nominal_hz, harmonic)?;
     let wave = WaveData::locate(reader)?;
     ensure!(
         (1..=wave.channels).contains(&channel),
         "channel must be between 1 and {}",
         wave.channels
     );
-    let mut tracker = RealTracker::new(setting, f64::from(wave.rate_hz))
-        .and_then(|tracker| tracker.search_within(search_hz))
-        .map_err(|why| anyhow!(why))?;
+    let mut tracker = tracker_for(nominal_hz, harmonic, f64::from(wave.rate_hz))?;
 
     let frame_bytes = usize::from(wave.channels) * 2;
     let channel_byte = usize::from(channel - 1) * 2;
@@ -292,6 +312,41 @@ mod tests {
         for hz in readings {
             let hz = hz.expect("the grid line is read");
             assert!((hz - 50.02).abs() < 0.005, "{hz} Hz");
+        }
+    }
+
+    #[test]
+    fn every_harmonic_is_followed_at_common_audio_rates() {
+        for rate in [8_000, 16_000, 44_100, 48_000] {
+            let quiet: Vec<i16> = (0..10 * rate).map(|i| (i % 7) as i16 - 3).collect();
+            for nominal in [50, 60] {
+                for harmonic in 1..=MAX_HARMONIC {
+                    let mut out = Vec::new();
+                    let result = extract(&mut wav(rate, &quiet), 1, harmonic, nominal, &mut out);
+                    assert!(
+                        result.is_ok(),
+                        "{rate} S/s, {nominal} Hz grid, harmonic {harmonic}: {result:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_sixty_hertz_fundamental_is_read_at_44_1_khz() {
+        let rate = 44_100;
+        let samples: Vec<i16> = (0..12 * rate)
+            .map(|sample| {
+                let t = f64::from(sample) / f64::from(rate);
+                (4_000.0 * (TAU * 60.02 * t).sin()).round() as i16
+            })
+            .collect();
+        let mut out = Vec::new();
+        extract(&mut wav(rate, &samples), 1, 1, 60, &mut out).unwrap();
+        let readings = readings(&out);
+        assert!(!readings.is_empty());
+        for hz in readings {
+            assert!((hz.unwrap() - 60.02).abs() < 0.001);
         }
     }
 
