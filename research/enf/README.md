@@ -16,3 +16,14 @@ python3 -I research/enf/fixtures.py "$work/freiburg.json" "$work/fixtures"
 Use `--offset-s` to choose another start within the covered interval. The generated WAVs carry no date metadata. For a blind test, give the matcher only the WAV and reference CSV, then score it against `ground-truth.json`.
 
 For a real recording, the [ENF-WHU dataset](https://github.com/ghua-ac/ENF-WHU-Dataset#about) provides [microphone sample 001](https://raw.githubusercontent.com/ghua-ac/ENF-WHU-Dataset/master/ENF-WHU-Dataset/H1/001.wav) and its [separate mains recording](https://raw.githubusercontent.com/ghua-ac/ENF-WHU-Dataset/master/ENF-WHU-Dataset/H1_ref/001_ref.wav). Use them as a pair. They are from Wuhan, with relative timing as described by the dataset authors.
+
+## Extract the frequency trace
+
+```sh
+cargo run -p monas --locked --example enf_trace -- "$work/fixtures/drifting.wav" 1 2 \
+  > "$work/drifting-trace.csv"
+```
+
+The example reads little-endian RIFF WAV with signed 16-bit PCM (format tag 1). Select the channel by its one-based index and choose harmonic `1` for 50 Hz or `2` for 100 Hz. Around that line it uses four-second Hann windows with a nominal two-second hop.
+
+In the output, `elapsed_s` is the measurement window's center on the file's sample clock, with the filter timing accounted for. `frequency_hz` and `tone_sigma_hz` are scaled to the 50 Hz fundamental. The sigma describes the estimator's tone-in-noise model. Sample clock error and uncertainty in a later timestamp match require separate measurements. When the estimator refuses a line, the frequency and sigma fields are empty and `reason` gives the cause. Individual detections are candidate lines, including occasional peaks caused by noise.

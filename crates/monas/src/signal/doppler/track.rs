@@ -69,11 +69,10 @@ pub const BLEND_DB: f64 = 25.0;
 /// broadcaster's carrier is above the floor here back under it.
 pub const STOPBAND_DB: f64 = 60.0;
 
-/// The strongest line in a row's span: its offset from the carrier's nominal
-/// frequency as received through our oscillator, Hz, and the standard
-/// uncertainty of that offset (the Cramér–Rao bound at the row's own SNR,
-/// which the chain meets, measured). It is the strongest line in the span, which is the carrier only when
-/// nothing louder is inside it.
+/// The strongest line in a window's span, measured on the input sample clock.
+/// `hz` is the offset from the nominal frequency. `sigma_hz` is its standard
+/// uncertainty under the tone-in-noise model, from the Cramér–Rao bound at the
+/// measured SNR. The line identifies the carrier when it dominates the span.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Line {
     pub hz: f64,
@@ -134,6 +133,10 @@ impl Tracker {
     pub fn new(s: CarrierSetting, input_rate_hz: f64, centre_hz: u64) -> Result<Tracker, String> {
         let d = derive(&s, input_rate_hz)?;
         let offset = placement(&s, centre_hz, input_rate_hz)?;
+        Ok(Self::with_offset(s, d, input_rate_hz, offset))
+    }
+
+    fn with_offset(s: CarrierSetting, d: Derived, input_rate_hz: f64, offset: f64) -> Self {
         let (average, last) = if d.factor >= 2 * LAST_STAGE {
             (d.factor / LAST_STAGE, LAST_STAGE)
         } else {
@@ -149,7 +152,7 @@ impl Tracker {
         let hann = (0..n)
             .map(|i| (0.5 - 0.5 * (TAU * i as f64 / n as f64).cos()) as f32)
             .collect();
-        Ok(Tracker {
+        Self {
             setting: s,
             d,
             phasor: Complex::new(1.0, 0.0),
@@ -169,7 +172,7 @@ impl Tracker {
             next_boundary: 0,
             hann,
             fft: FftPlanner::<f32>::new().plan_fft_forward(n * PAD),
-        })
+        }
     }
 
     /// The setting followed.
@@ -191,6 +194,15 @@ impl Tracker {
     /// when the feed lost samples just before it. Returns the rows of every
     /// window that ended inside it.
     pub fn push(&mut self, block: &[Complex<f32>], first_pair: u64, gap_before: bool) -> Vec<Row> {
+        self.push_samples(block.iter().copied(), first_pair, gap_before)
+    }
+
+    fn push_samples(
+        &mut self,
+        block: impl ExactSizeIterator<Item = Complex<f32>>,
+        first_pair: u64,
+        gap_before: bool,
+    ) -> Vec<Row> {
         match self.next_pair {
             None => {
                 self.epoch_pair = first_pair;
@@ -368,6 +380,74 @@ impl Tracker {
             snr_db,
             feed_loss,
         }
+    }
+}
+
+/// One line reading from a contiguous, real-valued input stream.
+pub struct TimedLine {
+    /// Time of the centre of the Hann window, relative to sample zero.
+    pub elapsed_s: f64,
+    /// Offset from the nominal frequency or why the window has no reading.
+    pub line: Result<Line, String>,
+}
+
+/// Follow a narrowband tone in contiguous real samples without RF tuning.
+pub struct RealTracker {
+    tracker: Tracker,
+    rate_hz: f64,
+}
+
+impl RealTracker {
+    /// Watch `setting.hz` in a real stream where the whole span lies between
+    /// DC and Nyquist and the negative-frequency image stays out of the span.
+    pub fn new(setting: CarrierSetting, rate_hz: f64) -> Result<Self, String> {
+        if !rate_hz.is_finite() || rate_hz <= 0.0 {
+            return Err("the stream must have a positive, finite sample rate".to_string());
+        }
+        let derived = derive(&setting, rate_hz)?;
+        let nominal = setting.hz as f64;
+        if nominal - setting.span_hz <= 0.0 || nominal + setting.span_hz >= rate_hz / 2.0 {
+            return Err("the tone's span must lie between DC and Nyquist".to_string());
+        }
+        if derived.bins < 3 || derived.window < 4 {
+            return Err("the tone's span and resolution do not hold a measurement window".into());
+        }
+        let tracker = Tracker::with_offset(setting, derived, rate_hz, nominal);
+        let average_rate = rate_hz / tracker.average as f64;
+        let half_rate = average_rate / 2.0;
+        let folded_image = (2.0 * nominal + half_rate).rem_euclid(average_rate) - half_rate;
+        if folded_image.abs() <= 2.0 * setting.span_hz {
+            return Err("the real input's mirrored tone folds into the measurement span".into());
+        }
+        Ok(Self { tracker, rate_hz })
+    }
+
+    /// Feed consecutive finite samples, starting with sample zero. A new
+    /// stream starts with a new tracker.
+    pub fn push(&mut self, samples: &[f32]) -> Vec<TimedLine> {
+        let first_sample = self.tracker.next_pair.unwrap_or(0);
+        let rows = self.tracker.push_samples(
+            samples.iter().map(|&real| Complex::new(real, 0.0)),
+            first_sample,
+            false,
+        );
+        let d = self.tracker.d;
+        let average = self.tracker.average as f64;
+        // The valid FIR places its first output at the centre of its taps.
+        // Add the centre of the first averaging block in input samples.
+        let first_output = self.tracker.filter.delay() * average + (average - 1.0) / 2.0;
+        rows.into_iter()
+            .map(|row| {
+                // With no gaps, the boundary belongs to the first narrow
+                // sample at or past it. The periodic Hann is centred at N/2.
+                let last = (row.end_pair - 1) / d.factor as u64;
+                let centre = last as f64 + 1.0 - d.window as f64 / 2.0;
+                TimedLine {
+                    elapsed_s: (first_output + centre * d.factor as f64) / self.rate_hz,
+                    line: row.line,
+                }
+            })
+            .collect()
     }
 }
 
@@ -594,6 +674,38 @@ mod tests {
                 r.seq,
                 line(r).hz,
                 ramp(centre_t)
+            );
+        }
+    }
+
+    #[test]
+    fn real_audio_frequency_is_dated_at_the_window_centre() {
+        let rate = 8_000.0;
+        let setting = CarrierSetting {
+            hz: 100,
+            span_hz: 1.5,
+            resolution_hz: 0.25,
+        };
+        let mut tracker = RealTracker::new(setting, rate).unwrap();
+        let ramp_hz_per_s = 0.08;
+        let samples: Vec<_> = (0..18 * rate as usize)
+            .map(|sample| {
+                let t = sample as f64 / rate;
+                (TAU * (100.0 * t + ramp_hz_per_s * t * t / 2.0)).cos() as f32
+            })
+            .collect();
+        let rows: Vec<_> = samples
+            .chunks(1231)
+            .flat_map(|part| tracker.push(part))
+            .collect();
+        assert!(rows.len() >= 5);
+        for row in rows {
+            let line = row.line.unwrap();
+            assert!(
+                (line.hz - ramp_hz_per_s * row.elapsed_s).abs() < 0.002,
+                "{} Hz at {} s",
+                line.hz,
+                row.elapsed_s
             );
         }
     }
