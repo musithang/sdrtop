@@ -5,7 +5,7 @@ import math
 import random
 import unittest
 
-from optical import measure, regular_clock
+from optical import choose_readout, measure, regular_clock
 
 
 class OpticalTest(unittest.TestCase):
@@ -72,6 +72,22 @@ class OpticalTest(unittest.TestCase):
         timestamps = self.scene()[0]
         with self.assertRaisesRegex(ValueError, "regular"):
             regular_clock(timestamps, 1 / 90000)
+
+    def test_the_readout_that_best_explains_the_row_pattern_is_chosen(self):
+        timestamps, frames, height, readout, exposure, nominal = self.scene()
+        chosen, explained = choose_readout(frames, height, 2 * nominal, 0.010, 0.030)
+        self.assertAlmostEqual(chosen, readout, delta=0.0005)
+        self.assertGreater(explained, 0.5)
+
+    def test_a_best_readout_at_the_edge_of_the_search_is_refused(self):
+        timestamps, frames, height, readout, exposure, nominal = self.scene()
+        with self.assertRaisesRegex(ValueError, "edge"):
+            choose_readout(frames, height, 2 * nominal, 0.010, 0.016)
+
+    def test_rows_without_flicker_give_no_readout(self):
+        timestamps, frames, height, readout, exposure, nominal = self.scene(flicker=False)
+        with self.assertRaisesRegex(ValueError, "flicker"):
+            choose_readout(frames, height, 2 * nominal, 0.010, 0.030)
 
 
 if __name__ == "__main__":

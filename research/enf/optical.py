@@ -25,6 +25,10 @@ MAX_FLICKER_OFFSET_HZ = 1.5
 # A least-squares line through timestamps rounded to the time base stays
 # within about half a tick of them. Allow a little more for the fit itself.
 CLOCK_TOLERANCE_TICKS = 0.6
+READOUT_STEP_S = 0.00025
+# Below this share of the varying row brightness the rows hold no flicker
+# pattern to time, and the best readout is only the best fit to noise.
+MIN_EXPLAINED_SHARE = 0.05
 
 
 def read_rows(path):
@@ -91,8 +95,8 @@ def regular_clock(timestamps, tick):
     return clock
 
 
-def frame_phases(timestamps, rows, height, readout_s, exposure_s, flicker_hz):
-    bands = len(rows[0])
+def row_basis(bands, height, readout_s, flicker_hz):
+    """The flicker's cosine and sine across the row bands, without their mean."""
     # Model each band at the centre of the sensor rows that contributed to it.
     centres = [((i + 0.5) * height / bands - height / 2) / (height - 1) for i in range(bands)]
     angles = [math.tau * flicker_hz * readout_s * pos for pos in centres]
@@ -108,11 +112,69 @@ def frame_phases(timestamps, rows, height, readout_s, exposure_s, flicker_hz):
     determinant = cc * ss - cs * cs
     if determinant <= 1e-4 * (cc + ss)**2:
         raise ValueError("readout is too short to resolve the flicker phase across rows")
-    background = [statistics.fmean(values) for values in zip(*rows)]
+    return cosines, sines, cc, ss, cs, determinant
 
+
+def centered_frames(rows):
+    background = [statistics.fmean(values) for values in zip(*rows)]
+    return [[value - base for value, base in zip(frame, background)] for frame in rows]
+
+
+def explained_share(centered, height, readout_s, flicker_hz):
+    """The share of the row bands' varying brightness the flicker model explains."""
+    cosines, sines, cc, ss, cs, determinant = row_basis(len(centered[0]), height, readout_s, flicker_hz)
+    explained = total = 0.0
+    for frame in centered:
+        yc = sum(value * c for value, c in zip(frame, cosines))
+        ys = sum(value * s for value, s in zip(frame, sines))
+        a = (yc * ss - ys * cs) / determinant
+        b = (ys * cc - yc * cs) / determinant
+        explained += a * yc + b * ys
+        total += sum(value * value for value in frame)
+    return explained / total if total else 0.0
+
+
+def choose_readout(rows, height, flicker_hz, low_s, high_s):
+    """Find the readout whose flicker pattern best explains the rows.
+
+    The right readout puts the stripes of one flicker cycle where the sensor
+    recorded them, so the fitted pattern explains the most of the brightness
+    that varies from frame to frame. Readouts are tried on a fine grid and a
+    parabola through the best three places the maximum. A maximum at either
+    end of the range is refused, because the best readout may lie beyond it.
+    """
+    centered = centered_frames(rows)
+    steps = round((high_s - low_s) / READOUT_STEP_S)
+    scores = {}
+    for step in range(steps + 1):
+        try:
+            scores[step] = explained_share(centered, height, low_s + step * READOUT_STEP_S, flicker_hz)
+        except ValueError:
+            continue
+    if not scores:
+        raise ValueError("no readout in the search range resolves the flicker phase")
+    best = max(scores, key=scores.get)
+    if best - 1 not in scores or best + 1 not in scores:
+        raise ValueError(
+            f"the best readout, {(low_s + best * READOUT_STEP_S) * 1000:.2f} ms, is at the edge "
+            "of the search range; widen it"
+        )
+    if scores[best] < MIN_EXPLAINED_SHARE:
+        raise ValueError(
+            f"no flicker pattern in the rows: the best readout explains {scores[best]:.1%} "
+            f"of their varying brightness, under {MIN_EXPLAINED_SHARE:.0%}"
+        )
+    left, middle, right = scores[best - 1], scores[best], scores[best + 1]
+    curvature = left - 2 * middle + right
+    offset = 0.5 * (left - right) / curvature if curvature < 0 else 0.0
+    readout = low_s + (best + offset) * READOUT_STEP_S
+    return readout, explained_share(centered, height, readout, flicker_hz)
+
+
+def frame_phases(timestamps, rows, height, readout_s, exposure_s, flicker_hz):
+    cosines, sines, cc, ss, cs, determinant = row_basis(len(rows[0]), height, readout_s, flicker_hz)
     phases = []
-    for timestamp, frame in zip(timestamps, rows):
-        centered = [value - base for value, base in zip(frame, background)]
+    for timestamp, centered in zip(timestamps, centered_frames(rows)):
         yc = sum(value * c for value, c in zip(centered, cosines))
         ys = sum(value * s for value, s in zip(centered, sines))
         phasor = complex((yc * ss - ys * cs) / determinant, (yc * cs - ys * cc) / determinant)
@@ -172,7 +234,12 @@ def measure(timestamps, rows, height, readout_s, exposure_s, nominal_hz):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("video", type=Path, help="local video in native top-to-bottom sensor orientation")
-    parser.add_argument("--readout-ms", type=float, required=True, help="time between the first and last image row")
+    readout = parser.add_mutually_exclusive_group(required=True)
+    readout.add_argument("--readout-ms", type=float, help="time between the first and last image row")
+    readout.add_argument(
+        "--readout-search-ms", type=float, nargs=2, metavar=("MIN", "MAX"),
+        help="choose the readout in this range that best explains the row pattern",
+    )
     parser.add_argument("--exposure-ms", type=float, required=True, help="fixed exposure duration per row")
     parser.add_argument("--nominal-hz", type=int, choices=(50, 60), default=50)
     parser.add_argument(
@@ -180,9 +247,11 @@ def main():
         help="fit the regular frame clock behind rounded timestamps, or use them as stored",
     )
     args = parser.parse_args()
-    for value in (args.readout_ms, args.exposure_ms):
-        if not math.isfinite(value) or value <= 0:
-            parser.error("readout and exposure must be positive finite times")
+    times = [args.exposure_ms, *(args.readout_search_ms or [args.readout_ms])]
+    if not all(math.isfinite(value) and value > 0 for value in times):
+        parser.error("readout and exposure must be positive finite times")
+    if args.readout_search_ms and args.readout_search_ms[0] >= args.readout_search_ms[1]:
+        parser.error("the readout search needs MIN below MAX")
     try:
         path = args.video.resolve(strict=True)
         if not path.is_file():
@@ -190,10 +259,15 @@ def main():
         timestamps, rows, height, tick = read_rows(path)
         if args.frame_clock == "regular":
             timestamps = regular_clock(timestamps, tick)
-        trace = measure(
-            timestamps, rows, height, args.readout_ms / 1000, args.exposure_ms / 1000,
-            args.nominal_hz,
-        )
+        readout_s = args.readout_ms / 1000 if args.readout_ms else None
+        if readout_s is None:
+            low, high = (value / 1000 for value in args.readout_search_ms)
+            readout_s, explained = choose_readout(rows, height, 2 * args.nominal_hz, low, high)
+            print(
+                f"readout {readout_s * 1000:.2f} ms explains {explained:.1%} of the varying row brightness",
+                file=sys.stderr,
+            )
+        trace = measure(timestamps, rows, height, readout_s, args.exposure_ms / 1000, args.nominal_hz)
         writer = csv.writer(sys.stdout, lineterminator="\n")
         writer.writerow(("elapsed_s", "frequency_hz", "tone_sigma_hz", "reason"))
         for seconds, hz, reason in trace:
