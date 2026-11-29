@@ -5,7 +5,7 @@
 
 import argparse
 import csv
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 import json
 import math
@@ -24,6 +24,7 @@ MIN_TRACE_SPAN_S = 170.0
 MAX_CENTERED_RMS_HZ = 0.0025
 PEAK_SEPARATION_S = 15
 MAX_CANDIDATES = 5
+REFINE_STEP_S = 0.05
 
 
 def read_series(path, time_columns, parse_time):
@@ -65,16 +66,18 @@ def smooth_reference(series):
 
 @dataclass(frozen=True)
 class Candidate:
-    start_s: int
+    start_s: float
     correlation: float
     paired_readings: int
     centered_rms_hz: float
 
     def as_result(self, time_base):
-        time = {"start_elapsed_s": self.start_s}
+        start = round(self.start_s, 3)
+        time = {"start_elapsed_s": start}
         if time_base == "utc":
-            stamp = datetime.fromtimestamp(self.start_s, timezone.utc)
-            time = {"start_unix_s": self.start_s, "start_utc": stamp.isoformat().replace("+00:00", "Z")}
+            stamp = datetime.fromtimestamp(start, timezone.utc)
+            text = stamp.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+            time = {"start_unix_s": start, "start_utc": text}
         return {
             **time,
             "correlation": self.correlation,
@@ -113,6 +116,43 @@ def score_candidate(start, trace, reference, minimum_pairs):
     correlation = min(1.0, max(-1.0, xy / math.sqrt(xx * yy)))
     rms = math.sqrt(max(0.0, (xx + yy - 2 * xy) / n))
     return Candidate(start, correlation, n, rms)
+
+
+def prepare(valid, shift=0.0):
+    # Split each reading time, moved by `shift`, into a whole second and a fraction.
+    return [
+        (whole := math.floor(time + shift), time + shift - whole, hz - 50.0)
+        for time, hz in valid
+    ]
+
+
+def refine_start(peak, valid, grid, minimum_pairs, first_start, last_start):
+    """Find the best start within one second of a whole-second peak."""
+    scored = {}
+    steps = round(1 / REFINE_STEP_S)
+    for step in range(-steps, steps + 1):
+        start = peak.start_s + step * REFINE_STEP_S
+        if not first_start <= start <= last_start:
+            continue
+        whole = math.floor(start)
+        candidate = score_candidate(whole, prepare(valid, start - whole), grid, minimum_pairs)
+        if candidate is not None:
+            scored[step] = replace(candidate, start_s=start)
+    if not scored:
+        return peak
+    best = max(scored, key=lambda step: scored[step].correlation)
+    if best - 1 not in scored or best + 1 not in scored:
+        return scored[best]
+    # A parabola through the best step and its neighbours places the maximum.
+    left, middle, right = (scored[best + k].correlation for k in (-1, 0, 1))
+    curvature = left - 2 * middle + right
+    offset = 0.5 * (left - right) / curvature if curvature < 0 else 0.0
+    start = scored[best].start_s + offset * REFINE_STEP_S
+    whole = math.floor(start)
+    candidate = score_candidate(whole, prepare(valid, start - whole), grid, minimum_pairs)
+    if candidate is None or candidate.correlation < middle:
+        return scored[best]
+    return replace(candidate, start_s=start)
 
 
 def distinct_candidates(scores):
@@ -158,23 +198,32 @@ def assess(trace, reference, first_start, last_start, time_base):
         return {**result, "reason": "insufficient_variation"}
 
     minimum_pairs = max(MIN_READINGS, math.ceil(MIN_REFERENCE_OVERLAP * len(valid)))
-    prepared = [(whole := math.floor(time), time - whole, hz - 50.0) for time, hz in valid]
+    prepared = prepare(valid)
     grid = smooth_reference(reference)
     scores = {}
     for start in range(first_start, last_start + 1):
         candidate = score_candidate(start, prepared, grid, minimum_pairs)
         if candidate is not None:
             scores[start] = candidate
-    peaks = distinct_candidates(scores)
+    # Rank the whole-second peaks again after placing each between seconds.
+    whole_peaks = distinct_candidates(scores)
+    refined = sorted(
+        (
+            (refine_start(peak, valid, grid, minimum_pairs, first_start, last_start), peak)
+            for peak in whole_peaks
+        ),
+        key=lambda pair: -pair[0].correlation,
+    )
+    peaks = [peak for peak, _ in refined]
     result["candidates"] = [candidate.as_result(time_base) for candidate in peaks]
     if not peaks:
         return {**result, "reason": "no_comparable_reference"}
     if span < MIN_TRACE_SPAN_S:
         return {**result, "reason": "insufficient_duration"}
-    best = peaks[0]
+    best, whole_best = refined[0]
     if best.correlation < MIN_CORRELATION:
         return {**result, "reason": "weak_match"}
-    if best.start_s - 1 not in scores or best.start_s + 1 not in scores:
+    if whole_best.start_s - 1 not in scores or whole_best.start_s + 1 not in scores:
         return {**result, "reason": "match_at_search_edge"}
     if len(peaks) > 1 and best.correlation - peaks[1].correlation < MIN_SCORE_GAP:
         return {**result, "reason": "ambiguous_match"}

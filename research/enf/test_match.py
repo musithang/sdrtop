@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 MusiThang <viktor.laszlo92@protonmail.com>
 
+import math
 import random
 import unittest
 
@@ -29,6 +30,25 @@ class MatchTest(unittest.TestCase):
         self.assertEqual(result["estimate"]["start_elapsed_s"], self.start)
         self.assertNotIn("start_utc", result["estimate"])
         self.assertAlmostEqual(result["estimate"]["centered_rms_hz"], 0.0)
+
+    def fractional_trace(self, start):
+        grid = smooth_reference(self.reference)
+
+        def at(time):
+            whole = math.floor(time)
+            return grid[whole] + (time - whole) * (grid[whole + 1] - grid[whole])
+
+        return [(t + 0.25, at(start + t + 0.25) - 0.004) for t in range(5, 195, 2)]
+
+    def test_a_start_between_whole_seconds_is_recovered(self):
+        result = assess(self.fractional_trace(235.4), self.reference, 1, 600, "relative")
+        self.assertEqual(result["status"], "candidate")
+        self.assertAlmostEqual(result["estimate"]["start_elapsed_s"], 235.4, delta=0.01)
+        self.assertAlmostEqual(result["estimate"]["centered_rms_hz"], 0.0, delta=1e-5)
+
+    def test_a_utc_estimate_keeps_its_fraction_of_a_second(self):
+        result = assess(self.fractional_trace(235.4), self.reference, 1, 600, "utc")
+        self.assertEqual(result["estimate"]["start_utc"], "1970-01-01T00:03:55.400Z")
 
     def test_repeated_reference_pattern_remains_ambiguous(self):
         shift = 950
