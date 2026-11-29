@@ -5,7 +5,7 @@ import math
 import random
 import unittest
 
-from match import assess, parse_bound, smooth_reference
+from match import assess, parse_bound, smooth_reference, trace_noise
 
 
 class MatchTest(unittest.TestCase):
@@ -69,9 +69,51 @@ class MatchTest(unittest.TestCase):
 
         rescaled = [(t, 50 + 2 * (hz - 50)) for t, hz in self.trace]
         result = assess(rescaled, self.reference, 1, 600, "relative")
-        self.assertEqual(result["reason"], "large_residual")
+        self.assertEqual(result["reason"], "gain_mismatch")
         self.assertEqual(result["candidates"][0]["start_elapsed_s"], self.start)
+        self.assertAlmostEqual(result["candidates"][0]["gain"], 2.0, places=3)
         self.assertIsNone(result["estimate"])
+
+    def test_a_residual_within_the_trace_noise_is_a_candidate(self):
+        noise = random.Random(7)
+        noisy = [(t, hz + noise.gauss(0, 0.003)) for t, hz in self.trace]
+        result = assess(noisy, self.reference, 1, 600, "relative")
+        self.assertGreater(result["estimate"]["centered_rms_hz"], 0.0025)
+        self.assertEqual(result["status"], "candidate")
+        self.assertAlmostEqual(result["estimate"]["start_elapsed_s"], self.start, delta=0.5)
+
+    def test_a_residual_far_above_the_trace_noise_remains_indeterminate(self):
+        noise = random.Random(8)
+        # A mean-reverting walk: grid-like drift without a repeating pattern.
+        smooth, deviation = {}, 0.0
+        for t in range(1, 781):
+            deviation = 0.995 * deviation + noise.gauss(0, 0.002)
+            smooth[t] = 50 + deviation
+
+        def grid_hz(time):
+            whole = math.floor(time)
+            return smooth[whole] + (time - whole) * (smooth[whole + 1] - smooth[whole])
+
+        reference = sorted(smooth.items())
+        # A slow square wave the reference does not contain, on a smooth trace.
+        trace = [
+            (t + 0.25, grid_hz(235 + t + 0.25) + (0.004 if t % 20 < 10 else -0.004) + noise.gauss(0, 0.0002))
+            for t in range(5, 195, 2)
+        ]
+        result = assess(trace, reference, 1, 600, "relative")
+        self.assertGreater(result["candidates"][0]["centered_rms_hz"], 1.5 * result["trace_noise_hz"])
+        self.assertEqual(result["reason"], "large_residual")
+        self.assertIsNone(result["estimate"])
+
+    def test_trace_noise_is_measured_on_an_uneven_hop(self):
+        noise = random.Random(9)
+        times, time = [], 3.0
+        while time < 400:
+            times.append(time)
+            time += 1.888 if len(times) % 2 else 2.112
+        trace = [(t, 50 + 0.0001 * t + noise.gauss(0, 0.005)) for t in times]
+        self.assertAlmostEqual(trace_noise(trace), 0.005, delta=0.0008)
+        self.assertIsNone(trace_noise(trace[:5]))
 
     def test_excluded_start_and_truncated_peak_remain_indeterminate(self):
         wrong = assess(self.trace, self.reference, 455, 600, "relative")

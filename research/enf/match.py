@@ -21,7 +21,15 @@ MIN_REFERENCE_OVERLAP = 0.8
 MIN_CORRELATION = 0.85
 MIN_SCORE_GAP = 0.05
 MIN_TRACE_SPAN_S = 170.0
-MAX_CENTERED_RMS_HZ = 0.0025
+# The residual may reach this multiple of the trace's own noise, and never
+# needs to be below the floor.
+RESIDUAL_FLOOR_HZ = 0.0025
+MAX_RESIDUAL_OVER_NOISE = 1.5
+MIN_NOISE_TRIPLETS = 8
+NEIGHBOUR_LIMIT_S = 2.5
+# The trace's deviations over the reference's, fitted at the candidate.
+MIN_GAIN = 0.8
+MAX_GAIN = 1.25
 PEAK_SEPARATION_S = 15
 MAX_CANDIDATES = 5
 REFINE_STEP_S = 0.05
@@ -70,6 +78,7 @@ class Candidate:
     correlation: float
     paired_readings: int
     centered_rms_hz: float
+    gain: float
 
     def as_result(self, time_base):
         start = round(self.start_s, 3)
@@ -83,6 +92,7 @@ class Candidate:
             "correlation": self.correlation,
             "paired_readings": self.paired_readings,
             "centered_rms_hz": self.centered_rms_hz,
+            "gain": self.gain,
         }
 
 
@@ -115,7 +125,27 @@ def score_candidate(start, trace, reference, minimum_pairs):
         return None
     correlation = min(1.0, max(-1.0, xy / math.sqrt(xx * yy)))
     rms = math.sqrt(max(0.0, (xx + yy - 2 * xy) / n))
-    return Candidate(start, correlation, n, rms)
+    return Candidate(start, correlation, n, rms, xy / yy)
+
+
+def trace_noise(valid):
+    """Estimate the trace's own white noise without the reference.
+
+    Each reading is compared with the line through its neighbours, which the
+    slow grid frequency follows closely over a few seconds. The error is
+    scaled to the noise of one reading. Returns None with too few neighbours.
+    """
+    errors = []
+    for (t0, x0), (t1, x1), (t2, x2) in zip(valid, valid[1:], valid[2:]):
+        left, right = t1 - t0, t2 - t1
+        if left > NEIGHBOUR_LIMIT_S or right > NEIGHBOUR_LIMIT_S:
+            continue
+        predicted = (right * x0 + left * x2) / (left + right)
+        scale = math.sqrt(1 + (left * left + right * right) / (left + right) ** 2)
+        errors.append((x1 - predicted) / scale)
+    if len(errors) < MIN_NOISE_TRIPLETS:
+        return None
+    return math.sqrt(statistics.fmean(e * e for e in errors))
 
 
 def prepare(valid, shift=0.0):
@@ -186,6 +216,7 @@ def assess(trace, reference, first_start, last_start, time_base):
         "trace_readings": len(valid),
         "trace_span_s": span,
         "trace_spread_hz": spread,
+        "trace_noise_hz": None,
         "estimate": None,
         "candidates": [],
     }
@@ -197,6 +228,8 @@ def assess(trace, reference, first_start, last_start, time_base):
     if spread < MIN_SPREAD_HZ:
         return {**result, "reason": "insufficient_variation"}
 
+    noise = trace_noise(valid)
+    result["trace_noise_hz"] = noise
     minimum_pairs = max(MIN_READINGS, math.ceil(MIN_REFERENCE_OVERLAP * len(valid)))
     prepared = prepare(valid)
     grid = smooth_reference(reference)
@@ -227,7 +260,12 @@ def assess(trace, reference, first_start, last_start, time_base):
         return {**result, "reason": "match_at_search_edge"}
     if len(peaks) > 1 and best.correlation - peaks[1].correlation < MIN_SCORE_GAP:
         return {**result, "reason": "ambiguous_match"}
-    if best.centered_rms_hz > MAX_CENTERED_RMS_HZ:
+    if not MIN_GAIN <= best.gain <= MAX_GAIN:
+        return {**result, "reason": "gain_mismatch"}
+    allowed = RESIDUAL_FLOOR_HZ
+    if noise is not None:
+        allowed = max(allowed, MAX_RESIDUAL_OVER_NOISE * noise)
+    if best.centered_rms_hz > allowed:
         return {**result, "reason": "large_residual"}
     return {**result, "status": "candidate", "reason": None, "estimate": result["candidates"][0]}
 
