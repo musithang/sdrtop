@@ -5,7 +5,7 @@ import math
 import random
 import unittest
 
-from optical import measure
+from optical import measure, regular_clock
 
 
 class OpticalTest(unittest.TestCase):
@@ -51,6 +51,27 @@ class OpticalTest(unittest.TestCase):
         self.assertTrue(any(hz is not None for time, hz, _ in trace if time >= 8))
         with self.assertRaisesRegex(ValueError, "shortest frame interval"):
             list(measure(timestamps, frames, height, 0.040, exposure, nominal))
+
+    def test_rounded_timestamps_are_replaced_by_the_regular_frame_clock(self):
+        period = 0.03333117
+        frames = [k for k in range(3705) if k not in (900, 901, 2000)]
+        actual = [0.0123 + k * period for k in frames]
+        quantum = 1 / 600
+        stamps = [round(t / quantum) * quantum for t in actual]
+        origin = stamps[0]
+        clock = regular_clock([t - origin for t in stamps], quantum)
+        self.assertEqual(len(clock), len(frames))
+        # The fit is a line, so its error against the true clock is a fixed
+        # phase and a part-per-million rate, not the rounding's sawtooth.
+        fitted_period = (clock[-1] - clock[0]) / (frames[-1] - frames[0])
+        self.assertAlmostEqual(fitted_period / period, 1, delta=5e-6)
+        for fitted, true in zip(clock, actual):
+            self.assertAlmostEqual(fitted, true - origin, delta=2e-4)
+
+    def test_frame_times_that_really_vary_are_not_regularised(self):
+        timestamps = self.scene()[0]
+        with self.assertRaisesRegex(ValueError, "regular"):
+            regular_clock(timestamps, 1 / 90000)
 
 
 if __name__ == "__main__":

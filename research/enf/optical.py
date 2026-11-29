@@ -7,6 +7,7 @@ import argparse
 from bisect import bisect_left
 import cmath
 import csv
+from fractions import Fraction
 import json
 import math
 from pathlib import Path
@@ -21,13 +22,17 @@ HOP_S = 2
 MIN_CONTRAST = 1.5  # 8-bit luminance levels
 MAX_PHASE_RESIDUAL = 0.35  # radians
 MAX_FLICKER_OFFSET_HZ = 1.5
+# A least-squares line through timestamps rounded to the time base stays
+# within about half a tick of them. Allow a little more for the fit itself.
+CLOCK_TOLERANCE_TICKS = 0.6
 
 
 def read_rows(path):
     probe = subprocess.run([
         "ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "v:0",
         "-show_frames", "-show_streams", "-show_entries",
-        "frame=best_effort_timestamp_time,width,height:stream=width,height", "-of", "json", path,
+        "frame=best_effort_timestamp_time,width,height:stream=width,height,time_base", "-of", "json",
+        path,
     ], check=True, stdout=subprocess.PIPE)
     info = json.loads(probe.stdout)
     streams = info.get("streams", [])
@@ -36,6 +41,7 @@ def read_rows(path):
         raise ValueError("a video with timestamped frames is required")
     width = streams[0]["width"]
     height = streams[0]["height"]
+    tick = float(Fraction(streams[0]["time_base"]))
     if height < 8 or any((f["width"], f["height"]) != (width, height) for f in frames):
         raise ValueError("video must have a fixed frame size and at least eight image rows")
     timestamps = [float(f["best_effort_timestamp_time"]) for f in frames]
@@ -52,7 +58,37 @@ def read_rows(path):
     if len(pixels) != len(timestamps) * bands:
         raise ValueError("decoded frames do not match the timestamp count")
     rows = [pixels[i:i + bands] for i in range(0, len(pixels), bands)]
-    return [t - start for t in timestamps], rows, height
+    return [t - start for t in timestamps], rows, height, tick
+
+
+def regular_clock(timestamps, tick):
+    """Replace timestamps rounded to the time base with the frame clock behind them.
+
+    A camera's frames follow its sensor clock, but a container stores each
+    time rounded to its time base. At 1/600 s that rounding moves a frame by
+    up to 0.83 ms, a fifth of a 120 Hz flicker cycle. Frames are numbered by
+    the median interval, so a dropped frame keeps its place, and a straight
+    line is fitted through them. Times that depart from the line by more than
+    rounding explains are refused rather than smoothed.
+    """
+    gaps = [b - a for a, b in zip(timestamps, timestamps[1:])]
+    period = statistics.median(gaps)
+    index = [0]
+    for gap in gaps:
+        index.append(index[-1] + max(1, round(gap / period)))
+    index_mean = statistics.fmean(index)
+    time_mean = statistics.fmean(timestamps)
+    slope = sum((k - index_mean) * (t - time_mean) for k, t in zip(index, timestamps)) / sum(
+        (k - index_mean) ** 2 for k in index
+    )
+    clock = [time_mean + slope * (k - index_mean) for k in index]
+    worst = max(abs(t - c) for t, c in zip(timestamps, clock))
+    if worst > CLOCK_TOLERANCE_TICKS * tick:
+        raise ValueError(
+            f"frame times depart up to {worst * 1000:.3f} ms from a regular clock, more than "
+            f"rounding to the {tick * 1000:.3f} ms time base explains; use --frame-clock pts"
+        )
+    return clock
 
 
 def frame_phases(timestamps, rows, height, readout_s, exposure_s, flicker_hz):
@@ -139,6 +175,10 @@ def main():
     parser.add_argument("--readout-ms", type=float, required=True, help="time between the first and last image row")
     parser.add_argument("--exposure-ms", type=float, required=True, help="fixed exposure duration per row")
     parser.add_argument("--nominal-hz", type=int, choices=(50, 60), default=50)
+    parser.add_argument(
+        "--frame-clock", choices=("regular", "pts"), default="regular",
+        help="fit the regular frame clock behind rounded timestamps, or use them as stored",
+    )
     args = parser.parse_args()
     for value in (args.readout_ms, args.exposure_ms):
         if not math.isfinite(value) or value <= 0:
@@ -147,7 +187,9 @@ def main():
         path = args.video.resolve(strict=True)
         if not path.is_file():
             raise ValueError("video must be a local file")
-        timestamps, rows, height = read_rows(path)
+        timestamps, rows, height, tick = read_rows(path)
+        if args.frame_clock == "regular":
+            timestamps = regular_clock(timestamps, tick)
         trace = measure(
             timestamps, rows, height, args.readout_ms / 1000, args.exposure_ms / 1000,
             args.nominal_hz,
