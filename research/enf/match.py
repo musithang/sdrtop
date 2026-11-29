@@ -1,0 +1,225 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 MusiThang <viktor.laszlo92@protonmail.com>
+
+"""Search a one-second grid reference for an extracted ENF trace."""
+
+import argparse
+import csv
+from dataclasses import dataclass
+from datetime import datetime, timezone
+import json
+import math
+from pathlib import Path
+import statistics
+
+
+# Experimental screening for this research workflow, not calibrated confidence.
+MIN_READINGS = 24
+MIN_TRACE_COVERAGE = 0.25
+MIN_SPREAD_HZ = 0.002
+MIN_REFERENCE_OVERLAP = 0.8
+MIN_CORRELATION = 0.85
+MIN_SCORE_GAP = 0.05
+MIN_TRACE_SPAN_S = 170.0
+MAX_CENTERED_RMS_HZ = 0.0025
+PEAK_SEPARATION_S = 15
+MAX_CANDIDATES = 5
+
+
+def read_series(path, time_columns, parse_time):
+    with path.open(encoding="utf-8", newline="") as stream:
+        reader = csv.DictReader(stream, strict=True)
+        fields = set(reader.fieldnames or ())
+        time_fields = fields.intersection(time_columns)
+        if len(time_fields) != 1 or "frequency_hz" not in fields:
+            raise ValueError(f"{path}: expected {' or '.join(time_columns)} and frequency_hz")
+        time_column = time_fields.pop()
+        series = []
+        for row in reader:
+            try:
+                time = parse_time(row[time_column])
+                value = row["frequency_hz"].strip()
+                hz = float(value) if value else None
+                if not math.isfinite(time) or (series and time <= series[-1][0]):
+                    raise ValueError("sample times must be finite and strictly increasing")
+                if hz is not None and (not math.isfinite(hz) or hz <= 0):
+                    raise ValueError("frequency must be positive and finite or empty")
+            except (AttributeError, OverflowError, TypeError, ValueError) as error:
+                raise ValueError(f"{path}:{reader.line_num}: {error}") from error
+            series.append((time, hz))
+    if not series:
+        raise ValueError(f"{path}: no samples")
+    return time_column, series
+
+
+def smooth_reference(series):
+    # The nonzero Hann weights on a four-second window sampled once per second.
+    # Missing neighbours leave a gap rather than smoothing across it.
+    readings = {time: hz for time, hz in series if hz is not None}
+    return {
+        time: (readings[time - 1] + 2 * hz + readings[time + 1]) / 4
+        for time, hz in readings.items()
+        if time - 1 in readings and time + 1 in readings
+    }
+
+
+@dataclass(frozen=True)
+class Candidate:
+    start_s: int
+    correlation: float
+    paired_readings: int
+    centered_rms_hz: float
+
+    def as_result(self, time_base):
+        time = {"start_elapsed_s": self.start_s}
+        if time_base == "utc":
+            stamp = datetime.fromtimestamp(self.start_s, timezone.utc)
+            time = {"start_unix_s": self.start_s, "start_utc": stamp.isoformat().replace("+00:00", "Z")}
+        return {
+            **time,
+            "correlation": self.correlation,
+            "paired_readings": self.paired_readings,
+            "centered_rms_hz": self.centered_rms_hz,
+        }
+
+
+def score_candidate(start, trace, reference, minimum_pairs):
+    n = 0
+    sum_x = sum_y = sum_xx = sum_yy = sum_xy = 0.0
+    for whole, fraction, x in trace:
+        second = start + whole
+        first = reference.get(second)
+        if first is None:
+            continue
+        y = first - 50.0
+        if fraction:
+            last = reference.get(second + 1)
+            if last is None:
+                continue
+            y += fraction * (last - first)
+        n += 1
+        sum_x += x
+        sum_y += y
+        sum_xx += x * x
+        sum_yy += y * y
+        sum_xy += x * y
+    if n < minimum_pairs:
+        return None
+    xx = sum_xx - sum_x * sum_x / n
+    yy = sum_yy - sum_y * sum_y / n
+    xy = sum_xy - sum_x * sum_y / n
+    if xx <= 0 or yy < n * MIN_SPREAD_HZ**2:
+        return None
+    correlation = min(1.0, max(-1.0, xy / math.sqrt(xx * yy)))
+    rms = math.sqrt(max(0.0, (xx + yy - 2 * xy) / n))
+    return Candidate(start, correlation, n, rms)
+
+
+def distinct_candidates(scores):
+    peaks = (
+        candidate
+        for time, candidate in scores.items()
+        if all(
+            peer is None or candidate.correlation >= peer.correlation
+            for peer in (scores.get(time - 1), scores.get(time + 1))
+        )
+    )
+    selected = []
+    for peak in sorted(peaks, key=lambda candidate: -candidate.correlation):
+        if all(abs(peak.start_s - peer.start_s) >= PEAK_SEPARATION_S for peer in selected):
+            selected.append(peak)
+            if len(selected) == MAX_CANDIDATES:
+                break
+    return selected
+
+
+def assess(trace, reference, first_start, last_start, time_base):
+    valid = [(time, hz) for time, hz in trace if hz is not None]
+    spread = statistics.pstdev(hz for _, hz in valid) if len(valid) > 1 else None
+    span = valid[-1][0] - valid[0][0] if valid else None
+    result = {
+        "status": "indeterminate",
+        "time_base": time_base,
+        "search_start_s": first_start,
+        "search_end_s": last_start,
+        "trace_windows": len(trace),
+        "trace_readings": len(valid),
+        "trace_span_s": span,
+        "trace_spread_hz": spread,
+        "estimate": None,
+        "candidates": [],
+    }
+    if first_start > last_start:
+        return {**result, "search_start_s": None, "search_end_s": None, "reason": "no_reference_coverage"}
+    minimum = max(MIN_READINGS, math.ceil(MIN_TRACE_COVERAGE * len(trace)))
+    if len(valid) < minimum:
+        return {**result, "reason": "insufficient_trace"}
+    if spread < MIN_SPREAD_HZ:
+        return {**result, "reason": "insufficient_variation"}
+
+    minimum_pairs = max(MIN_READINGS, math.ceil(MIN_REFERENCE_OVERLAP * len(valid)))
+    prepared = [(whole := math.floor(time), time - whole, hz - 50.0) for time, hz in valid]
+    grid = smooth_reference(reference)
+    scores = {}
+    for start in range(first_start, last_start + 1):
+        candidate = score_candidate(start, prepared, grid, minimum_pairs)
+        if candidate is not None:
+            scores[start] = candidate
+    peaks = distinct_candidates(scores)
+    result["candidates"] = [candidate.as_result(time_base) for candidate in peaks]
+    if not peaks:
+        return {**result, "reason": "no_comparable_reference"}
+    if span < MIN_TRACE_SPAN_S:
+        return {**result, "reason": "insufficient_duration"}
+    best = peaks[0]
+    if best.correlation < MIN_CORRELATION:
+        return {**result, "reason": "weak_match"}
+    if best.start_s - 1 not in scores or best.start_s + 1 not in scores:
+        return {**result, "reason": "match_at_search_edge"}
+    if len(peaks) > 1 and best.correlation - peaks[1].correlation < MIN_SCORE_GAP:
+        return {**result, "reason": "ambiguous_match"}
+    if best.centered_rms_hz > MAX_CENTERED_RMS_HZ:
+        return {**result, "reason": "large_residual"}
+    return {**result, "status": "candidate", "reason": None, "estimate": result["candidates"][0]}
+
+
+def parse_bound(value, time_base):
+    try:
+        return int(value)
+    except ValueError:
+        if time_base != "utc":
+            raise ValueError("relative search bounds must be whole seconds") from None
+        stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if stamp.utcoffset() is None or stamp.microsecond:
+            raise ValueError("use whole Unix seconds or an ISO time with an explicit zone")
+        return int(stamp.timestamp())
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("trace", type=Path, help="CSV from enf_trace")
+    parser.add_argument("reference", type=Path, help="CSV with unix_s or elapsed_s and frequency_hz")
+    parser.add_argument("--start", help="first start time to search, inclusive")
+    parser.add_argument("--end", help="last start time to search, inclusive")
+    args = parser.parse_args()
+
+    try:
+        _, trace = read_series(args.trace, ("elapsed_s",), float)
+        if trace[0][0] < 0:
+            raise ValueError("trace elapsed time must be nonnegative")
+        clock, reference = read_series(args.reference, ("unix_s", "elapsed_s"), int)
+        time_base = "utc" if clock == "unix_s" else "relative"
+        begin = reference[0][0]
+        end = reference[-1][0] - math.ceil(trace[-1][0])
+        start_bound = parse_bound(args.start, time_base) if args.start is not None else begin
+        end_bound = parse_bound(args.end, time_base) if args.end is not None else reference[-1][0]
+        if args.start is not None and args.end is not None and start_bound > end_bound:
+            raise ValueError("search start must not be after search end")
+        report = assess(trace, reference, max(begin, start_bound), min(end, end_bound), time_base)
+        print(json.dumps(report, indent=2, allow_nan=False))
+    except (csv.Error, OSError, OverflowError, ValueError) as error:
+        parser.exit(1, f"{error}\n")
+
+
+if __name__ == "__main__":
+    main()

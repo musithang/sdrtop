@@ -27,3 +27,18 @@ cargo run -p monas --locked --example enf_trace -- "$work/fixtures/drifting.wav"
 The example reads little-endian RIFF WAV with signed 16-bit PCM (format tag 1). Select the channel by its one-based index and choose harmonic `1` for 50 Hz or `2` for 100 Hz. Around that line it uses four-second Hann windows with a nominal two-second hop.
 
 In the output, `elapsed_s` is the measurement window's center on the file's sample clock, with the filter timing accounted for. `frequency_hz` and `tone_sigma_hz` are scaled to the 50 Hz fundamental. The sigma describes the estimator's tone-in-noise model. Sample clock error and uncertainty in a later timestamp match require separate measurements. When the estimator refuses a line, the frequency and sigma fields are empty and `reason` gives the cause. Individual detections are candidate lines, including occasional peaks caused by noise.
+
+## Search a reference interval
+
+```sh
+python3 -I research/enf/match.py "$work/drifting-trace.csv" "$work/fixtures/reference.csv" \
+  --start 2026-11-09T19:00:00Z --end 2026-11-09T20:00:00Z
+```
+
+The optional bounds select inclusive start times to search. Use Unix seconds or ISO timestamps with an explicit time zone. For a reference with a known relative clock, supply `elapsed_s,frequency_hz` at one-second intervals and use relative seconds for the bounds. The result then reports offsets on that reference clock. Use a reference from the same synchronous grid as the recording.
+
+The search applies a four-second discrete Hann smooth to the one-second reference and interpolates it at each reported audio window center. Gaps leave missing pairs. It ranks whole-second starts by Pearson correlation and reports up to five peaks at least 15 seconds apart. `centered_rms_hz` measures the residual after removing the average frequency offset.
+
+The JSON result has an `estimate` when the best peak passes the experimental criteria. It needs at least 24 readings covering at least a quarter of the trace windows, 170 seconds between the first and last usable readings, and 80% reference overlap on usable readings. It also needs at least 2 mHz of variation in each series by standard deviation, correlation of at least 0.85, centered RMS error at most 2.5 mHz, a lead of at least 0.05 over any distinct runner-up, and scored neighbors on both sides. An `indeterminate` result has `estimate: null` and explains the reason. The scores measure agreement within the searched interval. Field accuracy still needs validation against real recordings with independently measured UTC start times.
+
+Run the matching tests with `python3 -B -m unittest discover -s research/enf`.
