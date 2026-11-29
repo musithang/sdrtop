@@ -5,7 +5,7 @@ import math
 import random
 import unittest
 
-from match import assess, parse_bound, smooth_reference, trace_noise
+from match import assess, parse_bound, reference_at, reference_readings, trace_noise
 
 
 class MatchTest(unittest.TestCase):
@@ -13,14 +13,9 @@ class MatchTest(unittest.TestCase):
         noise = random.Random(100)
         self.reference = [(t, 50 + noise.uniform(-0.05, 0.05)) for t in range(1, 781)]
         start = 235
-        raw = dict(self.reference)
-
-        def at(second):
-            return (raw[second - 1] + 2 * raw[second] + raw[second + 1]) / 4
-
+        readings = reference_readings(self.reference)
         self.trace = [
-            (t + 0.25, 0.75 * at(start + t) + 0.25 * at(start + t + 1) + 0.006)
-            for t in range(5, 195, 2)
+            (t + 0.25, reference_at(start + t + 0.25, readings) + 0.006) for t in range(5, 195, 2)
         ]
         self.start = start
 
@@ -32,13 +27,20 @@ class MatchTest(unittest.TestCase):
         self.assertAlmostEqual(result["estimate"]["centered_rms_hz"], 0.0)
 
     def fractional_trace(self, start):
-        grid = smooth_reference(self.reference)
+        readings = reference_readings(self.reference)
+        return [(t + 0.25, reference_at(start + t + 0.25, readings) - 0.004) for t in range(5, 195, 2)]
 
-        def at(time):
-            whole = math.floor(time)
-            return grid[whole] + (time - whole) * (grid[whole + 1] - grid[whole])
-
-        return [(t + 0.25, at(start + t + 0.25) - 0.004) for t in range(5, 195, 2)]
+    def test_the_reference_model_smooths_alike_at_every_phase(self):
+        # A reading between two reference seconds must see the same smoothing
+        # as one on a second, or the match shifts with the reading's phase.
+        impulse = reference_readings([(t, 1.0 if t == 0 else 0.0) for t in range(-8, 9)])
+        widths = []
+        for phase in (0.0, 0.25, 0.4375, 0.5, 0.75):
+            weights = [(phase + k, reference_at(phase + k, impulse)) for k in range(-4, 5)]
+            total = sum(w for _, w in weights)
+            centre = sum(d * w for d, w in weights) / total
+            widths.append(sum(w * (d - centre) ** 2 for d, w in weights) / total)
+        self.assertLess(max(widths) / min(widths), 1.15, widths)
 
     def test_a_start_between_whole_seconds_is_recovered(self):
         result = assess(self.fractional_trace(235.4), self.reference, 1, 600, "relative")
@@ -148,11 +150,11 @@ class MatchTest(unittest.TestCase):
 
     def test_reference_gaps_and_empty_search_window_supply_no_evidence(self):
         gapped = [(t, hz) for t, hz in self.reference if not 200 <= t <= 430]
-        grid = smooth_reference(gapped)
-        self.assertIn(198, grid)
-        self.assertNotIn(199, grid)
-        self.assertNotIn(431, grid)
-        self.assertIn(432, grid)
+        readings = reference_readings(gapped)
+        self.assertIsNotNone(reference_at(198.0, readings))
+        self.assertIsNone(reference_at(198.5, readings))
+        self.assertIsNone(reference_at(431.5, readings))
+        self.assertIsNotNone(reference_at(432.0, readings))
         result = assess(self.trace, gapped, 230, 240, "relative")
         self.assertEqual(result["reason"], "no_comparable_reference")
         result = assess(self.trace, gapped, 240, 230, "relative")

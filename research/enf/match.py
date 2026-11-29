@@ -7,6 +7,7 @@ import argparse
 import csv
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
+from functools import lru_cache
 import json
 import math
 from pathlib import Path
@@ -32,6 +33,8 @@ NEIGHBOUR_LIMIT_S = 2.5
 MIN_GAIN = 0.8
 MAX_GAIN = 1.25
 PEAK_SEPARATION_S = 15
+# The window each trace reading is measured over, in seconds.
+TRACE_WINDOW_S = 4
 MAX_CANDIDATES = 5
 REFINE_STEP_S = 0.05
 # The start's uncertainty comes from traces rebuilt from the match with its
@@ -70,15 +73,44 @@ def read_series(path, time_columns, parse_time):
     return time_column, series
 
 
-def smooth_reference(series):
-    # The nonzero Hann weights on a four-second window sampled once per second.
-    # Missing neighbours leave a gap rather than smoothing across it.
-    readings = {time: hz for time, hz in series if hz is not None}
-    return {
-        time: (readings[time - 1] + 2 * hz + readings[time + 1]) / 4
-        for time, hz in readings.items()
-        if time - 1 in readings and time + 1 in readings
-    }
+def reference_readings(series):
+    return {time: hz for time, hz in series if hz is not None}
+
+
+def hann_taps(fraction):
+    """Weights of the reference seconds around a reading `fraction` past a second.
+
+    The extractors measure each reading over a four-second Hann window, so the
+    reference is averaged the same way, centred on the reading's own time.
+    Interpolating a once-smoothed reference instead smoothed a reading between
+    two seconds half again as much as one on a second, which moved the match
+    with the readings' phase by up to a fifth of a second.
+    """
+    # A microsecond is far finer than any reading's timing, and lets the
+    # weights be shared between the many starts a search scores.
+    return _hann_taps(round(fraction, 6))
+
+
+@lru_cache(maxsize=65536)
+def _hann_taps(fraction):
+    taps = []
+    for offset in range(-TRACE_WINDOW_S // 2, TRACE_WINDOW_S // 2 + 1):
+        distance = offset - fraction
+        if abs(distance) < TRACE_WINDOW_S / 2:
+            taps.append((offset, math.cos(math.pi * distance / TRACE_WINDOW_S) ** 2))
+    total = sum(weight for _, weight in taps)
+    return tuple((offset, weight / total) for offset, weight in taps)
+
+
+def reference_value(second, taps, readings):
+    """The Hann-weighted reference, or None when a second it needs is missing."""
+    value = 0.0
+    for offset, weight in taps:
+        hz = readings.get(second + offset)
+        if hz is None:
+            return None
+        value += weight * hz
+    return value
 
 
 @dataclass(frozen=True)
@@ -108,17 +140,11 @@ class Candidate:
 def score_candidate(start, trace, reference, minimum_pairs):
     n = 0
     sum_x = sum_y = sum_xx = sum_yy = sum_xy = 0.0
-    for whole, fraction, x in trace:
-        second = start + whole
-        first = reference.get(second)
-        if first is None:
+    for whole, taps, x in trace:
+        hz = reference_value(start + whole, taps, reference)
+        if hz is None:
             continue
-        y = first - 50.0
-        if fraction:
-            last = reference.get(second + 1)
-            if last is None:
-                continue
-            y += fraction * (last - first)
+        y = hz - 50.0
         n += 1
         sum_x += x
         sum_y += y
@@ -158,9 +184,10 @@ def trace_noise(valid):
 
 
 def prepare(valid, shift=0.0):
-    # Split each reading time, moved by `shift`, into a whole second and a fraction.
+    # Split each reading time, moved by `shift`, into a whole second and the
+    # reference weights around it.
     return [
-        (whole := math.floor(time + shift), time + shift - whole, hz - 50.0)
+        (whole := math.floor(time + shift), hann_taps(time + shift - whole), hz - 50.0)
         for time, hz in valid
     ]
 
@@ -200,12 +227,9 @@ def score_at(start, valid, grid, minimum_pairs):
     return None if candidate is None else replace(candidate, start_s=start)
 
 
-def reference_at(time, grid):
+def reference_at(time, readings):
     whole = math.floor(time)
-    first, last = grid.get(whole), grid.get(whole + 1)
-    if first is None or last is None:
-        return None
-    return first + (time - whole) * (last - first)
+    return reference_value(whole, hann_taps(time - whole), readings)
 
 
 def local_best(trace, around, grid, minimum_pairs):
@@ -313,7 +337,7 @@ def assess(trace, reference, first_start, last_start, time_base):
     result["trace_noise_hz"] = noise
     minimum_pairs = max(MIN_READINGS, math.ceil(MIN_REFERENCE_OVERLAP * len(valid)))
     prepared = prepare(valid)
-    grid = smooth_reference(reference)
+    grid = reference_readings(reference)
     scores = {}
     for start in range(first_start, last_start + 1):
         candidate = score_candidate(start, prepared, grid, minimum_pairs)
