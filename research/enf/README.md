@@ -24,7 +24,9 @@ cargo run -p monas --locked --example enf_trace -- "$work/fixtures/drifting.wav"
   > "$work/drifting-trace.csv"
 ```
 
-The example reads little-endian RIFF WAV with signed 16-bit PCM (format tag 1). Select the channel by its one-based index and choose harmonic `1` for 50 Hz or `2` for 100 Hz. Around that line it uses four-second Hann windows with a nominal two-second hop.
+The example reads little-endian RIFF WAV with signed 16-bit PCM (format tag 1). Select the channel by its one-based index and a mains harmonic from `1` to `8`. Add `--nominal-hz 60` for a 60 Hz grid. Around that line it uses four-second Hann windows with a nominal two-second hop. It reports a line only within ±0.25 Hz of nominal in grid terms, which is ±1 Hz at the fourth harmonic. Another 1.25 Hz on each side sets the noise floor. An induction motor's line a few percent below the mains therefore cannot stand in for the grid. The example refuses a harmonic whose mirrored image would fold into the span at the file's sample rate, such as the eighth at 8 kHz.
+
+A microphone often carries the grid most clearly at a higher harmonic. Compare the coverage of several harmonics before choosing one. In ENF-WHU `001.wav` the fundamental shows only a 48.71 Hz motor line, with its own harmonics at 97.4 and 146.1 Hz, while the fourth harmonic gives 137 readings in 238 windows.
 
 In the output, `elapsed_s` is the measurement window's center on the file's sample clock, with the filter timing accounted for. `frequency_hz` and `tone_sigma_hz` are scaled to the 50 Hz fundamental. The sigma describes the estimator's tone-in-noise model. Sample clock error and uncertainty in a later timestamp match require separate measurements. When the estimator refuses a line, the frequency and sigma fields are empty and `reason` gives the cause. Individual detections are candidate lines, including occasional peaks caused by noise.
 

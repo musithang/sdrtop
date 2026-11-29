@@ -106,6 +106,9 @@ pub struct Row {
 pub struct Tracker {
     setting: CarrierSetting,
     d: Derived,
+    /// The half-width around the carrier where a line may be reported. The
+    /// rest of the span only measures the noise.
+    search_hz: f64,
     /// The mixer's phasor, and what it turns by each pair: a rotation per
     /// sample instead of a sine and a cosine, renormalised every block.
     phasor: Complex<f64>,
@@ -155,6 +158,7 @@ impl Tracker {
         Self {
             setting: s,
             d,
+            search_hz: s.span_hz,
             phasor: Complex::new(1.0, 0.0),
             turn: Complex::from_polar(1.0, -TAU * offset / input_rate_hz),
             step: -TAU * offset / input_rate_hz,
@@ -344,15 +348,33 @@ impl Tracker {
             .collect();
         let feed_loss = self.ring.iter().any(|s| s.1);
 
-        let (peak_i, &(peak_f, peak_p)) = span_bins
-            .iter()
-            .enumerate()
-            .max_by(|a, b| a.1 .1.total_cmp(&b.1 .1))
-            .expect("a span holds bins");
-        let threshold = noise * (span_bins.len() as f64 / FALSE_ALARM).ln();
+        let searched = |f: f64| f.abs() < self.search_hz;
+        // A peak is a local maximum of the span, so the skirt of a louder
+        // line just outside the search band is not taken for a line inside it.
+        let peaked = |i: usize| {
+            let p = span_bins[i].1;
+            (i == 0 || p >= span_bins[i - 1].1)
+                && span_bins.get(i + 1).is_none_or(|next| p >= next.1)
+        };
+        let strongest = |only_peaks: bool| {
+            span_bins
+                .iter()
+                .enumerate()
+                .filter(|&(i, &(f, _))| searched(f) && (!only_peaks || peaked(i)))
+                .max_by(|a, b| a.1 .1.total_cmp(&b.1 .1))
+        };
+        let in_band = strongest(true);
+        let (peak_i, &(peak_f, peak_p)) = in_band
+            .or_else(|| strongest(false))
+            .expect("a search band holds bins");
+        // The false-alarm rate counts the bins a line may be reported from.
+        let trials = span_bins.iter().filter(|&&(f, _)| searched(f)).count();
+        let threshold = noise * (trials as f64 / FALSE_ALARM).ln();
         let db = |p: f64| 10.0 * (p / noise).log10();
         let snr_db = Some(db(peak_p));
-        let line = if peak_p < threshold {
+        let line = if in_band.is_none() {
+            Err("no line in the search band: it holds only the skirt of a line outside it".into())
+        } else if peak_p < threshold {
             Err(format!(
                 "no line above the noise: the strongest stands {:.1} dB over it, under the {:.1} dB a line needs",
                 db(peak_p),
@@ -420,6 +442,23 @@ impl RealTracker {
             return Err("the real input's mirrored tone folds into the measurement span".into());
         }
         Ok(Self { tracker, rate_hz })
+    }
+
+    /// Report only lines within `search_hz` of the nominal frequency. The
+    /// whole span still sets the noise floor, so a louder line outside the
+    /// search band neither hides nor replaces the tone.
+    pub fn search_within(mut self, search_hz: f64) -> Result<Self, String> {
+        let (span, res) = (
+            self.tracker.setting.span_hz,
+            self.tracker.setting.resolution_hz,
+        );
+        if !search_hz.is_finite() || search_hz < res || search_hz > span {
+            return Err(format!(
+                "the search band must be between one resolution bin ({res} Hz) and the span ({span} Hz)"
+            ));
+        }
+        self.tracker.search_hz = search_hz;
+        Ok(self)
     }
 
     /// Feed consecutive finite samples, starting with sample zero. A new
@@ -708,6 +747,52 @@ mod tests {
                 row.elapsed_s
             );
         }
+    }
+
+    #[test]
+    fn a_louder_line_outside_the_search_band_is_not_reported() {
+        let rate = 8_000.0;
+        let setting = CarrierSetting {
+            hz: 200,
+            span_hz: 2.25,
+            resolution_hz: 0.25,
+        };
+        let mut tracker = RealTracker::new(setting, rate)
+            .unwrap()
+            .search_within(1.0)
+            .unwrap();
+        let mut seed = 0x5EA2C4;
+        let hiss = noise(20 * rate as usize, 0.05, &mut seed);
+        let samples: Vec<_> = hiss
+            .iter()
+            .enumerate()
+            .map(|(sample, n)| {
+                let t = sample as f64 / rate;
+                let motor = (TAU * 198.7 * t).cos();
+                let mains = 0.05 * (TAU * 200.03 * t).cos();
+                (motor + mains) as f32 + n.re
+            })
+            .collect();
+        let rows: Vec<_> = samples
+            .chunks(1231)
+            .flat_map(|part| tracker.push(part))
+            .collect();
+        assert!(rows.len() >= 5);
+        for row in rows {
+            let line = row.line.unwrap();
+            assert!((line.hz - 0.03).abs() < 0.01, "{} Hz", line.hz);
+        }
+    }
+
+    #[test]
+    fn a_search_band_wider_than_the_span_is_refused() {
+        let setting = CarrierSetting {
+            hz: 200,
+            span_hz: 2.25,
+            resolution_hz: 0.25,
+        };
+        let tracker = RealTracker::new(setting, 8_000.0).unwrap();
+        assert!(tracker.search_within(2.5).is_err());
     }
 
     #[test]

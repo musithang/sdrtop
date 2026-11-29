@@ -9,9 +9,18 @@ use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
-const USAGE: &str = "cargo run -p monas --example enf_trace -- FILE.wav CHANNEL HARMONIC\n\
-                    CHANNEL is one-based. HARMONIC is 1 or 2 for a nominal 50 Hz grid.";
-const NOMINAL_HZ: u64 = 50;
+const USAGE: &str =
+    "cargo run -p monas --example enf_trace -- FILE.wav CHANNEL HARMONIC [--nominal-hz 50|60]\n\
+     CHANNEL is one-based. HARMONIC is 1 to 8. The grid is 50 Hz unless given.";
+/// The highest mains harmonic followed.
+const MAX_HARMONIC: u64 = 8;
+/// How far from nominal, in grid Hz, a reading may lie. A synchronous grid
+/// in normal operation stays well inside it. A motor's slip line, a few
+/// percent below the mains, stays outside it.
+const GRID_SEARCH_HZ: f64 = 0.25;
+/// The span beyond the search band, on each side, that only measures the
+/// noise floor: five resolution bins.
+const NOISE_MARGIN_HZ: f64 = 1.25;
 
 struct WaveData {
     rate_hz: u32,
@@ -91,26 +100,43 @@ fn le_u32(bytes: &[u8]) -> u32 {
     u32::from_le_bytes(bytes.try_into().expect("32-bit field"))
 }
 
+/// The tracker setting for one mains harmonic and the half-width, in Hz at
+/// that harmonic, where its line may be reported.
+fn tone_setting(nominal_hz: u64, harmonic: u64) -> Result<(CarrierSetting, f64)> {
+    ensure!(
+        nominal_hz == 50 || nominal_hz == 60,
+        "nominal grid frequency must be 50 or 60 Hz"
+    );
+    ensure!(
+        (1..=MAX_HARMONIC).contains(&harmonic),
+        "harmonic must be between 1 and {MAX_HARMONIC}"
+    );
+    let search_hz = GRID_SEARCH_HZ * harmonic as f64;
+    let setting = CarrierSetting {
+        hz: nominal_hz * harmonic,
+        span_hz: search_hz + NOISE_MARGIN_HZ,
+        resolution_hz: 0.25,
+    };
+    Ok((setting, search_hz))
+}
+
 fn extract(
     reader: &mut (impl Read + Seek),
     channel: u16,
     harmonic: u64,
+    nominal_hz: u64,
     out: &mut impl Write,
 ) -> Result<()> {
-    ensure!((1..=2).contains(&harmonic), "harmonic must be 1 or 2");
+    let (setting, search_hz) = tone_setting(nominal_hz, harmonic)?;
     let wave = WaveData::locate(reader)?;
     ensure!(
         (1..=wave.channels).contains(&channel),
         "channel must be between 1 and {}",
         wave.channels
     );
-    let setting = CarrierSetting {
-        hz: NOMINAL_HZ * harmonic,
-        span_hz: 1.5,
-        resolution_hz: 0.25,
-    };
-    let mut tracker =
-        RealTracker::new(setting, f64::from(wave.rate_hz)).map_err(|why| anyhow!(why))?;
+    let mut tracker = RealTracker::new(setting, f64::from(wave.rate_hz))
+        .and_then(|tracker| tracker.search_within(search_hz))
+        .map_err(|why| anyhow!(why))?;
 
     let frame_bytes = usize::from(wave.channels) * 2;
     let channel_byte = usize::from(channel - 1) * 2;
@@ -137,7 +163,7 @@ fn extract(
                 Ok(line) => writeln!(
                     out,
                     "{elapsed:.9},{:.9},{:.6e},",
-                    NOMINAL_HZ as f64 + line.hz / harmonic as f64,
+                    nominal_hz as f64 + line.hz / harmonic as f64,
                     line.sigma_hz / harmonic as f64
                 )?,
                 Err(reason) => writeln!(out, "{elapsed:.9},,,\"{}\"", reason.replace('"', "\"\""))?,
@@ -158,8 +184,20 @@ fn main() -> Result<()> {
         println!("{USAGE}");
         return Ok(());
     }
-    let [path, channel, harmonic] = args.as_slice() else {
-        bail!("{USAGE}");
+    let (path, channel, harmonic, nominal) = match args.as_slice() {
+        [path, channel, harmonic] => (path, channel, harmonic, None),
+        [path, channel, harmonic, flag, nominal] if flag == "--nominal-hz" => {
+            (path, channel, harmonic, Some(nominal))
+        }
+        _ => bail!("{USAGE}"),
+    };
+    let nominal = match nominal {
+        Some(value) => value
+            .to_str()
+            .context("invalid nominal frequency")?
+            .parse()
+            .context("invalid nominal frequency")?,
+        None => 50,
     };
     let channel = channel
         .to_str()
@@ -175,7 +213,101 @@ fn main() -> Result<()> {
     let mut wav =
         BufReader::new(File::open(path).with_context(|| format!("opening {}", path.display()))?);
     let mut out = BufWriter::new(io::stdout().lock());
-    extract(&mut wav, channel, harmonic, &mut out)?;
+    extract(&mut wav, channel, harmonic, nominal, &mut out)?;
     out.flush()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::f64::consts::TAU;
+    use std::io::Cursor;
+
+    fn wav(rate_hz: u32, samples: &[i16]) -> Cursor<Vec<u8>> {
+        let data_bytes = (samples.len() * 2) as u32;
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"RIFF");
+        bytes.extend_from_slice(&(36 + data_bytes).to_le_bytes());
+        bytes.extend_from_slice(b"WAVEfmt ");
+        bytes.extend_from_slice(&16u32.to_le_bytes());
+        bytes.extend_from_slice(&1u16.to_le_bytes());
+        bytes.extend_from_slice(&1u16.to_le_bytes());
+        bytes.extend_from_slice(&rate_hz.to_le_bytes());
+        bytes.extend_from_slice(&(rate_hz * 2).to_le_bytes());
+        bytes.extend_from_slice(&2u16.to_le_bytes());
+        bytes.extend_from_slice(&16u16.to_le_bytes());
+        bytes.extend_from_slice(b"data");
+        bytes.extend_from_slice(&data_bytes.to_le_bytes());
+        for sample in samples {
+            bytes.extend_from_slice(&sample.to_le_bytes());
+        }
+        Cursor::new(bytes)
+    }
+
+    fn readings(csv: &[u8]) -> Vec<Option<f64>> {
+        String::from_utf8(csv.to_vec())
+            .unwrap()
+            .lines()
+            .skip(1)
+            .map(|line| line.split(',').nth(1).unwrap().parse().ok())
+            .collect()
+    }
+
+    #[test]
+    fn the_search_band_scales_with_the_harmonic() {
+        let (setting, search_hz) = tone_setting(50, 4).unwrap();
+        assert_eq!(setting.hz, 200);
+        assert_eq!(search_hz, 1.0);
+        assert!(setting.span_hz > search_hz);
+    }
+
+    #[test]
+    fn a_sixty_hertz_grid_uses_its_own_harmonics() {
+        assert_eq!(tone_setting(60, 3).unwrap().0.hz, 180);
+    }
+
+    #[test]
+    fn unsupported_grids_and_harmonics_are_refused() {
+        assert!(tone_setting(55, 1).is_err());
+        assert!(tone_setting(50, 0).is_err());
+        assert!(tone_setting(50, 9).is_err());
+    }
+
+    #[test]
+    fn a_motor_line_near_the_fundamental_is_not_read_as_the_grid() {
+        let rate = 8_000;
+        let samples: Vec<i16> = (0..30 * rate)
+            .map(|sample| {
+                let t = f64::from(sample) / f64::from(rate);
+                let motor = 8_000.0 * (TAU * 48.71 * t).sin();
+                let mains = 2_000.0 * (TAU * 50.02 * t).sin();
+                (motor + mains).round() as i16
+            })
+            .collect();
+        let mut out = Vec::new();
+        extract(&mut wav(rate, &samples), 1, 1, 50, &mut out).unwrap();
+        let readings = readings(&out);
+        assert!(readings.len() >= 10);
+        for hz in readings {
+            let hz = hz.expect("the grid line is read");
+            assert!((hz - 50.02).abs() < 0.005, "{hz} Hz");
+        }
+    }
+
+    #[test]
+    fn the_fourth_harmonic_is_reported_in_grid_hertz() {
+        let rate = 8_000;
+        let samples: Vec<i16> = (0..20 * rate)
+            .map(|sample| {
+                let t = f64::from(sample) / f64::from(rate);
+                (4_000.0 * (TAU * 4.0 * 49.97 * t).sin()).round() as i16
+            })
+            .collect();
+        let mut out = Vec::new();
+        extract(&mut wav(rate, &samples), 1, 4, 50, &mut out).unwrap();
+        for hz in readings(&out) {
+            assert!((hz.unwrap() - 49.97).abs() < 0.001);
+        }
+    }
 }
