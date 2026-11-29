@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 import json
 import math
 from pathlib import Path
+import random
 import statistics
 
 
@@ -33,6 +34,14 @@ MAX_GAIN = 1.25
 PEAK_SEPARATION_S = 15
 MAX_CANDIDATES = 5
 REFINE_STEP_S = 0.05
+# The start's uncertainty comes from traces rebuilt from the match with its
+# own residuals, drawn in blocks so the overlap of neighbouring windows
+# keeps its correlation, and searched again near the estimate.
+UNCERTAINTY_REPLICATES = 100
+UNCERTAINTY_BLOCK = 5
+UNCERTAINTY_SPAN_S = 5
+UNCERTAINTY_STEP_S = 0.1
+UNCERTAINTY_SEED = 0x454E46
 
 
 def read_series(path, time_columns, parse_time):
@@ -185,6 +194,78 @@ def refine_start(peak, valid, grid, minimum_pairs, first_start, last_start):
     return replace(candidate, start_s=start)
 
 
+def score_at(start, valid, grid, minimum_pairs):
+    whole = math.floor(start)
+    candidate = score_candidate(whole, prepare(valid, start - whole), grid, minimum_pairs)
+    return None if candidate is None else replace(candidate, start_s=start)
+
+
+def reference_at(time, grid):
+    whole = math.floor(time)
+    first, last = grid.get(whole), grid.get(whole + 1)
+    if first is None or last is None:
+        return None
+    return first + (time - whole) * (last - first)
+
+
+def local_best(trace, around, grid, minimum_pairs):
+    """The best start within the uncertainty span of `around`, or None at its edge."""
+    coarse = {}
+    for step in range(-UNCERTAINTY_SPAN_S, UNCERTAINTY_SPAN_S + 1):
+        candidate = score_at(around + step, trace, grid, minimum_pairs)
+        if candidate is not None:
+            coarse[step] = candidate.correlation
+    if not coarse:
+        return None
+    top = max(coarse, key=coarse.get)
+    if top - 1 not in coarse or top + 1 not in coarse:
+        return None
+    fine = {}
+    steps = round(1 / UNCERTAINTY_STEP_S)
+    for step in range(-steps, steps + 1):
+        candidate = score_at(around + top + step * UNCERTAINTY_STEP_S, trace, grid, minimum_pairs)
+        if candidate is not None:
+            fine[step] = candidate.correlation
+    best = max(fine, key=fine.get)
+    offset = 0.0
+    if best - 1 in fine and best + 1 in fine:
+        left, middle, right = fine[best - 1], fine[best], fine[best + 1]
+        curvature = left - 2 * middle + right
+        offset = 0.5 * (left - right) / curvature if curvature < 0 else 0.0
+    return around + top + (best + offset) * UNCERTAINTY_STEP_S
+
+
+def start_uncertainty(best, valid, grid, minimum_pairs):
+    """The standard deviation of the start over traces rebuilt from the match.
+
+    Each rebuilt trace is the reference at the estimate, scaled by the fitted
+    gain, plus the match's own residuals drawn again in blocks. This covers
+    the trace's noise and the shape of the reference near the match. It does
+    not cover a bias shared by every replicate, such as the reference's
+    timestamp convention. Returns None when a replicate's best start leaves
+    the span searched, because the uncertainty is then wider than that span.
+    """
+    paired = [(t, hz, y) for t, hz in valid if (y := reference_at(best.start_s + t, grid)) is not None]
+    x_mean = statistics.fmean(hz for _, hz, _ in paired)
+    y_mean = statistics.fmean(y for *_, y in paired)
+    fitted = [x_mean + best.gain * (y - y_mean) for *_, y in paired]
+    residuals = [hz - f for (_, hz, _), f in zip(paired, fitted)]
+    block = min(UNCERTAINTY_BLOCK, len(residuals))
+    draw = random.Random(UNCERTAINTY_SEED)
+    starts = []
+    for _ in range(UNCERTAINTY_REPLICATES):
+        noise = []
+        while len(noise) < len(residuals):
+            first = draw.randrange(len(residuals) - block + 1)
+            noise.extend(residuals[first : first + block])
+        trace = [(t, f + e) for (t, _, _), f, e in zip(paired, fitted, noise)]
+        start = local_best(trace, best.start_s, grid, minimum_pairs)
+        if start is None:
+            return None
+        starts.append(start)
+    return statistics.pstdev(starts)
+
+
 def distinct_candidates(scores):
     peaks = (
         candidate
@@ -267,7 +348,9 @@ def assess(trace, reference, first_start, last_start, time_base):
         allowed = max(allowed, MAX_RESIDUAL_OVER_NOISE * noise)
     if best.centered_rms_hz > allowed:
         return {**result, "reason": "large_residual"}
-    return {**result, "status": "candidate", "reason": None, "estimate": result["candidates"][0]}
+    sigma = start_uncertainty(best, valid, grid, minimum_pairs)
+    estimate = {**result["candidates"][0], "start_sigma_s": sigma}
+    return {**result, "status": "candidate", "reason": None, "estimate": estimate}
 
 
 def parse_bound(value, time_base):

@@ -105,6 +105,21 @@ class MatchTest(unittest.TestCase):
         self.assertEqual(result["reason"], "large_residual")
         self.assertIsNone(result["estimate"])
 
+    def test_a_clean_match_has_a_small_start_uncertainty(self):
+        result = assess(self.fractional_trace(235.4), self.reference, 1, 600, "relative")
+        self.assertLess(result["estimate"]["start_sigma_s"], 0.02)
+
+    def test_a_noisy_match_has_a_wider_uncertainty_that_covers_the_start(self):
+        sigmas = []
+        for noise_hz in (0.003, 0.006):
+            noise = random.Random(17)
+            noisy = [(t, hz + noise.gauss(0, noise_hz)) for t, hz in self.fractional_trace(235.4)]
+            estimate = assess(noisy, self.reference, 1, 600, "relative")["estimate"]
+            self.assertLess(abs(estimate["start_elapsed_s"] - 235.4), 3 * estimate["start_sigma_s"])
+            sigmas.append(estimate["start_sigma_s"])
+        self.assertGreater(sigmas[0], 0.0)
+        self.assertGreater(sigmas[1], 1.5 * sigmas[0])
+
     def test_trace_noise_is_measured_on_an_uneven_hop(self):
         noise = random.Random(9)
         times, time = [], 3.0
