@@ -63,6 +63,35 @@ class MatchTest(unittest.TestCase):
             {self.start, self.start + shift},
         )
 
+    def test_two_distinct_peaks_ten_seconds_apart_remain_ambiguous(self):
+        shape = [0, .008, .016, .012, .006, .001, -.008, -.014, -.012, -.007]
+        reference = [(t, 50 + shape[t % len(shape)]) for t in range(500)]
+        grid = reference_readings(reference)
+        trace = [(t + 0.25, reference_at(235.4 + t + 0.25, grid)) for t in range(5, 195, 2)]
+
+        result = assess(trace, reference, 233, 248, "relative")
+
+        self.assertEqual(result["reason"], "ambiguous_match")
+        self.assertIsNone(result["estimate"])
+        self.assertEqual(
+            {peak["start_elapsed_s"] for peak in result["candidates"][:2]},
+            {235.4, 245.4},
+        )
+
+    def test_identical_shapes_from_different_nominal_grids_are_refused(self):
+        other_grid = [(t, hz + 10) for t, hz in self.reference]
+        result = assess(self.trace, other_grid, 1, 600, "relative")
+        self.assertEqual(result["reason"], "nominal_grid_mismatch")
+        self.assertIsNone(result["estimate"])
+        self.assertEqual(result["candidates"], [])
+
+    def test_a_sixty_hertz_trace_can_match_its_own_grid(self):
+        trace = [(t, hz + 10) for t, hz in self.trace]
+        reference = [(t, hz + 10) for t, hz in self.reference]
+        result = assess(trace, reference, 1, 600, "relative")
+        self.assertEqual(result["status"], "candidate")
+        self.assertEqual(result["estimate"]["start_elapsed_s"], self.start)
+
     def test_short_or_rescaled_perfect_correlation_is_only_a_candidate(self):
         short = assess(self.trace[:55], self.reference, 1, 600, "relative")
         self.assertEqual(short["reason"], "insufficient_duration")

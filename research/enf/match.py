@@ -32,7 +32,7 @@ NEIGHBOUR_LIMIT_S = 2.5
 # The trace's deviations over the reference's, fitted at the candidate.
 MIN_GAIN = 0.8
 MAX_GAIN = 1.25
-PEAK_SEPARATION_S = 15
+GRID_MIDPOINT_HZ = (50.0 + 60.0) / 2.0
 # The window each trace reading is measured over, in seconds.
 TRACE_WINDOW_S = 4
 MAX_CANDIDATES = 5
@@ -299,13 +299,7 @@ def distinct_candidates(scores):
             for peer in (scores.get(time - 1), scores.get(time + 1))
         )
     )
-    selected = []
-    for peak in sorted(peaks, key=lambda candidate: -candidate.correlation):
-        if all(abs(peak.start_s - peer.start_s) >= PEAK_SEPARATION_S for peer in selected):
-            selected.append(peak)
-            if len(selected) == MAX_CANDIDATES:
-                break
-    return selected
+    return sorted(peaks, key=lambda candidate: -candidate.correlation)[:MAX_CANDIDATES]
 
 
 def assess(trace, reference, first_start, last_start, time_base):
@@ -333,11 +327,17 @@ def assess(trace, reference, first_start, last_start, time_base):
     if spread < MIN_SPREAD_HZ:
         return {**result, "reason": "insufficient_variation"}
 
+    grid = reference_readings(reference)
+    if grid:
+        trace_hz = statistics.median(hz for _, hz in valid)
+        reference_hz = statistics.median(grid.values())
+        if (trace_hz < GRID_MIDPOINT_HZ) != (reference_hz < GRID_MIDPOINT_HZ):
+            return {**result, "reason": "nominal_grid_mismatch"}
+
     noise = trace_noise(valid)
     result["trace_noise_hz"] = noise
     minimum_pairs = max(MIN_READINGS, math.ceil(MIN_REFERENCE_OVERLAP * len(valid)))
     prepared = prepare(valid)
-    grid = reference_readings(reference)
     scores = {}
     for start in range(first_start, last_start + 1):
         candidate = score_candidate(start, prepared, grid, minimum_pairs)
@@ -345,13 +345,19 @@ def assess(trace, reference, first_start, last_start, time_base):
             scores[start] = candidate
     # Rank the whole-second peaks again after placing each between seconds.
     whole_peaks = distinct_candidates(scores)
-    refined = sorted(
+    ranked = sorted(
         (
             (refine_start(peak, valid, grid, minimum_pairs, first_start, last_start), peak)
             for peak in whole_peaks
         ),
         key=lambda pair: -pair[0].correlation,
     )
+    # Adjacent coarse bins can refine to one maximum. Separate maxima remain
+    # competitors even when they are only a few seconds apart.
+    refined = []
+    for peak, whole_peak in ranked:
+        if all(abs(peak.start_s - peer.start_s) >= REFINE_STEP_S for peer, _ in refined):
+            refined.append((peak, whole_peak))
     peaks = [peak for peak, _ in refined]
     result["candidates"] = [candidate.as_result(time_base) for candidate in peaks]
     if not peaks:

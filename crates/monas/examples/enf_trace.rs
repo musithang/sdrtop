@@ -316,6 +316,38 @@ mod tests {
     }
 
     #[test]
+    fn refining_an_inside_bin_does_not_report_an_outside_tone() {
+        let rate = 400;
+        let samples: Vec<i16> = (0..12 * rate)
+            .map(|sample| {
+                let t = f64::from(sample) / f64::from(rate);
+                (12_000.0 * (TAU * 50.26 * t).sin()).round() as i16
+            })
+            .collect();
+        let mut out = Vec::new();
+        extract(&mut wav(rate, &samples), 1, 1, 50, &mut out).unwrap();
+        let readings = readings(&out);
+        assert!(!readings.is_empty());
+        assert!(readings.iter().all(Option::is_none), "{readings:?}");
+    }
+
+    #[test]
+    fn a_strong_outside_tones_sidelobe_is_not_read_as_the_grid() {
+        let rate = 8_000;
+        let samples: Vec<i16> = (0..12 * rate)
+            .map(|sample| {
+                let t = f64::from(sample) / f64::from(rate);
+                (12_000.0 * (TAU * 150.753 * t).sin()).round() as i16
+            })
+            .collect();
+        let mut out = Vec::new();
+        extract(&mut wav(rate, &samples), 1, 3, 50, &mut out).unwrap();
+        let readings = readings(&out);
+        assert!(!readings.is_empty());
+        assert!(readings.iter().all(Option::is_none), "{readings:?}");
+    }
+
+    #[test]
     fn every_harmonic_is_followed_at_common_audio_rates() {
         for rate in [8_000, 16_000, 44_100, 48_000] {
             let quiet: Vec<i16> = (0..10 * rate).map(|i| (i % 7) as i16 - 3).collect();

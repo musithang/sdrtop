@@ -65,6 +65,10 @@ pub const BLEND_WIDTH: f64 = 2.6;
 /// How far below the line a second maximum still makes it a blend: 25 dB.
 pub const BLEND_DB: f64 = 25.0;
 
+/// A periodic Hann's largest sidelobe is about 31.5 dB below its main lobe.
+/// Allow for the padded bins missing the exact top of a strong outside line.
+const OUTSIDE_SIDELOBE_POWER: f64 = 0.001;
+
 /// The anti-alias filter's stopband: 60 dB puts a neighbour as loud as a
 /// broadcaster's carrier is above the floor here back under it.
 pub const STOPBAND_DB: f64 = 60.0;
@@ -372,6 +376,11 @@ impl Tracker {
         let threshold = noise * (trials as f64 / FALSE_ALARM).ln();
         let db = |p: f64| 10.0 * (p / noise).log10();
         let snr_db = Some(db(peak_p));
+        let narrowed = self.search_hz < span;
+        let possible_sidelobe = narrowed
+            && span_bins
+                .iter()
+                .any(|&(f, p)| !searched(f) && peak_p < OUTSIDE_SIDELOBE_POWER * p);
         let line = if in_band.is_none() {
             Err("no line in the search band: it holds only the skirt of a line outside it".into())
         } else if peak_p < threshold {
@@ -380,16 +389,22 @@ impl Tracker {
                 db(peak_p),
                 db(threshold)
             ))
+        } else if possible_sidelobe {
+            Err("the line could be a sidelobe of a stronger line outside the search band".into())
         } else if let Some(why) = blend(&span_bins, peak_i, threshold, res) {
             Err(why)
         } else {
             let f = refine(&samples, rate, peak_f, rate / m as f64);
-            let snr = 1.5 * (peak_p - noise).max(f64::MIN_POSITIVE) / (n as f64 * noise);
-            let sigma = (HANN_VARIANCE * crlb_frequency(snr, n)).sqrt() * rate;
-            Ok(Line {
-                hz: f,
-                sigma_hz: sigma,
-            })
+            if narrowed && f.abs() > self.search_hz {
+                Err("the refined line is outside the search band".into())
+            } else {
+                let snr = 1.5 * (peak_p - noise).max(f64::MIN_POSITIVE) / (n as f64 * noise);
+                let sigma = (HANN_VARIANCE * crlb_frequency(snr, n)).sqrt() * rate;
+                Ok(Line {
+                    hz: f,
+                    sigma_hz: sigma,
+                })
+            }
         };
         Row {
             seq: end_pair / self.d.hop_pairs,
@@ -445,8 +460,8 @@ impl RealTracker {
     }
 
     /// Report only lines within `search_hz` of the nominal frequency. The
-    /// whole span still sets the noise floor, so a louder line outside the
-    /// search band neither hides nor replaces the tone.
+    /// whole span sets the noise floor and supplies stronger neighbors for
+    /// the sidelobe check.
     pub fn search_within(mut self, search_hz: f64) -> Result<Self, String> {
         let (span, res) = (
             self.tracker.setting.span_hz,
