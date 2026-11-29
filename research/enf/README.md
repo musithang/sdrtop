@@ -1,4 +1,4 @@
-# ENF audio fixtures
+# ENF recording analysis
 
 Generate three five-minute mono PCM WAVs for offline Monas development. The files share a seeded noise sequence. `drifting.wav` adds a tone near 100 Hz whose frequency is twice the measured grid frequency. `steady.wav` adds a fixed 100 Hz tone. `noise.wav` contains the background alone.
 
@@ -41,4 +41,29 @@ The search applies a four-second discrete Hann smooth to the one-second referenc
 
 The JSON result has an `estimate` when the best peak passes the experimental criteria. It needs at least 24 readings covering at least a quarter of the trace windows, 170 seconds between the first and last usable readings, and 80% reference overlap on usable readings. It also needs at least 2 mHz of variation in each series by standard deviation, correlation of at least 0.85, centered RMS error at most 2.5 mHz, a lead of at least 0.05 over any distinct runner-up, and scored neighbors on both sides. An `indeterminate` result has `estimate: null` and explains the reason. The scores measure agreement within the searched interval. Field accuracy still needs validation against real recordings with independently measured UTC start times.
 
-Run the matching tests with `python3 -B -m unittest discover -s research/enf`.
+## Measure video flicker
+
+The optical experiment uses FFmpeg and ffprobe. Generate the test clips from the same Freiburg fixture.
+
+```sh
+python3 -I research/enf/video_fixture.py "$work/fixtures" "$work/video"
+python3 -I research/enf/optical.py "$work/video/stationary.nut" --readout-ms 20 --exposure-ms 2 \
+  > "$work/video/optical-trace.csv"
+python3 -I research/enf/match.py "$work/video/optical-trace.csv" "$work/fixtures/reference.csv"
+```
+
+The prototype expects a stationary, uniformly lit subject and the file's native top-to-bottom scan direction. Supply the measured time between the first and last row and the fixed exposure duration. Each frame timestamp stands for the start of the first row's exposure. The script uses the actual frame timestamps, removes the static brightness of each row band, then follows the phase of the flicker near twice the nominal grid frequency. `--nominal-hz` selects a 50 Hz or 60 Hz grid. The output uses the same CSV fields as the audio extractor, with `tone_sigma_hz` empty until an optical uncertainty model has been validated. [Rolling-shutter timing method](https://www.mast.umd.edu/files/paper_ENF/conf_paper11_ICIP14.pdf)
+
+The generated `daylight.nut` uses a changing overall brightness with no mains flicker. Use `--exposure-ms 2` for it and `--exposure-ms 10` for `long-exposure.nut`. The latter models a 100 Hz light whose flicker largely cancels during one exposure. Both controls should leave the frequency fields empty.
+
+For a video with sound on a 50 Hz grid, extract its first audio track to WAV and use the same audio pipeline.
+
+```sh
+ffmpeg -nostdin -v error -n -i "$work/video/stationary.nut" -map 0:a:0 -c:a pcm_s16le "$work/video/audio.wav"
+cargo run -p monas --locked --example enf_trace -- "$work/video/audio.wav" 1 2 \
+  > "$work/video/audio-trace.csv"
+```
+
+Run the audio and image traces against the reference independently. Comparison against a camera recording requires camera timing and an independent reference for that recording.
+
+Run the research tests with `python3 -B -m unittest discover -s research/enf`.
