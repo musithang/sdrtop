@@ -1,0 +1,1353 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (C) 2026 MusiThang <viktor.laszlo92@protonmail.com> -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monas · The hum as a clock</title>
+<link rel="icon" href="favicon.svg">
+<style>
+  :root { --ejfel: #0B0C0B; --foszfor: #E6E2D6; --vivo: #FFB547; --hamu: #6B7068; --racs: #232623; --dim: #A9A69C; --panel: #0E100E; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { background: var(--ejfel); color: var(--foszfor); }
+  body { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 15px; line-height: 1.6; min-height: 100vh; }
+  main { max-width: 1240px; margin: 0 auto; padding: 64px 40px 40px; }
+  b { font-weight: 400; color: var(--foszfor); }
+  button { font: inherit; }
+
+  header { display: flex; justify-content: space-between; align-items: flex-start; gap: 40px; margin-bottom: 56px; }
+  header h1 { font-weight: 500; font-size: 52px; letter-spacing: -0.015em; line-height: 1.05; }
+  header p { margin-top: 16px; color: var(--dim); font-size: 19px; max-width: 760px; line-height: 1.5; }
+  .powered { display: flex; align-items: center; gap: 14px; padding: 10px 18px 10px 14px; border: 1px solid var(--racs); border-radius: 6px; flex: none; }
+  .powered img { height: 34px; display: block; }
+  .powered .t { font-size: 11px; color: var(--dim); letter-spacing: 0.18em; }
+  .powered .w { font-size: 20px; font-weight: 500; }
+
+  section { border-top: 1px solid var(--racs); padding: 36px 0 44px; }
+  section[hidden] { display: none; }
+  .step { display: grid; grid-template-columns: 220px 1fr; gap: 32px; }
+  .label .n { font-size: 13px; letter-spacing: 0.18em; color: var(--hamu); }
+  .label h2 { font-weight: 500; font-size: 22px; line-height: 1.25; margin-top: 6px; }
+  .label p { color: var(--dim); font-size: 13.5px; margin-top: 12px; line-height: 1.6; }
+  .body { min-width: 0; }
+
+  .drops { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .drop { position: relative; border: 1px dashed var(--hamu); border-radius: 6px; padding: 26px 26px 24px; cursor: pointer; transition: border-color .15s, background .15s; }
+  .drop:hover, .drop.over { border-color: var(--foszfor); background: #111311; }
+  .drop.done { border-style: solid; border-color: var(--racs); }
+  .drop .k { font-size: 12px; letter-spacing: 0.16em; color: var(--hamu); }
+  .drop .v { font-size: 18px; margin-top: 8px; word-break: break-all; }
+  .drop .s { color: var(--dim); font-size: 13px; margin-top: 8px; }
+  .drop input { display: none; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin-top: 18px; }
+  .chip { font: inherit; font-size: 13px; letter-spacing: 0.04em; color: var(--dim); background: transparent; cursor: pointer;
+          border: 1px solid var(--racs); border-radius: 4px; padding: 6px 12px; white-space: nowrap; }
+  .chip:hover { color: var(--foszfor); border-color: var(--hamu); }
+  .chip.on { color: var(--foszfor); border-color: var(--foszfor); }
+  .chip:disabled { opacity: 0.4; cursor: default; }
+  .note { color: var(--dim); font-size: 13.5px; }
+  .status { color: var(--dim); font-size: 13.5px; min-height: 1.6em; margin-top: 14px; }
+  .status .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--vivo); margin-right: 10px; vertical-align: 1px; animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: 0.2; } }
+  .error { color: var(--foszfor); border-left: 2px solid var(--foszfor); padding-left: 12px; }
+
+  .player { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 24px; margin-top: 22px; align-items: start; }
+  .player[hidden] { display: none; }
+  .player.solo { grid-template-columns: 1fr; }
+  .player video, .player audio { width: 100%; display: block; background: #000; border: 1px solid var(--racs); border-radius: 4px; }
+  .player audio { background: transparent; border: none; }
+  dl.facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; font-size: 13.5px; }
+  dl.facts dt { color: var(--hamu); }
+  dl.facts dd { color: var(--foszfor); }
+  dl.facts dd small { color: var(--dim); }
+
+  .chart { position: relative; width: 100%; }
+  .chart canvas { display: block; width: 100%; }
+  .chart canvas.over { position: absolute; inset: 0; pointer-events: none; }
+  .caption { color: var(--dim); font-size: 12.5px; margin-top: 10px; min-height: 1.5em; }
+
+  .strips { display: grid; gap: 18px 22px; }
+  .strip { cursor: pointer; border: 1px solid transparent; border-radius: 4px; padding: 6px 8px 4px; transition: border-color .15s; }
+  .strip:hover { border-color: var(--racs); }
+  .strip.on { border-color: var(--hamu); }
+  .strip .h { display: flex; justify-content: space-between; font-size: 12px; color: var(--dim); margin-bottom: 4px; }
+  .strip .h b { letter-spacing: 0.06em; }
+  .strip.on .h b::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--foszfor); margin-right: 8px; vertical-align: 2px; }
+  .colhead { font-size: 12px; letter-spacing: 0.16em; color: var(--hamu); }
+
+  .verdict { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px; }
+  .big { font-size: 56px; font-weight: 300; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; }
+  .big small { font-size: 22px; color: var(--dim); letter-spacing: 0; margin-left: 10px; }
+  .sub { color: var(--dim); margin-top: 14px; font-size: 14px; max-width: 520px; }
+  .badge { display: inline-block; font-size: 12px; letter-spacing: 0.16em; border: 1px solid var(--hamu); color: var(--dim); border-radius: 3px; padding: 3px 9px; margin-bottom: 18px; }
+  .badge.ok { border-color: var(--foszfor); color: var(--foszfor); }
+  table.checks { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  table.checks td { padding: 7px 0; border-bottom: 1px solid var(--racs); vertical-align: top; }
+  table.checks td:first-child { width: 22px; }
+  table.checks td.v { text-align: right; white-space: nowrap; padding-left: 16px; }
+  table.checks td.l { color: var(--hamu); text-align: right; white-space: nowrap; padding-left: 16px; width: 1%; }
+  table.checks .fail td { color: var(--foszfor); }
+  table.checks .pass td:not(.l) { color: var(--dim); }
+  .mark { display: inline-block; width: 9px; height: 9px; border-radius: 50%; border: 1px solid var(--hamu); }
+  .fail .mark { background: var(--foszfor); border-color: var(--foszfor); }
+  .actions { margin-top: 26px; display: flex; gap: 10px; flex-wrap: wrap; }
+
+  footer { border-top: 1px solid var(--racs); padding: 28px 0 0; color: var(--hamu); font-size: 12.5px; display: flex; justify-content: space-between; gap: 32px; }
+  footer p { max-width: 760px; }
+
+  @media (max-width: 900px) {
+    main { padding: 40px 18px; }
+    header { flex-direction: column; }
+    header h1 { font-size: 38px; }
+    .step, .drops, .player, .verdict { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div>
+    <h1>The hum as a clock</h1>
+    <p>Anything recorded near the mains carries the grid's frequency, and the grid never holds it still. Line the wander up against
+      a log of the grid and it says <b>when the recording was made</b>, to about a second.</p>
+  </div>
+  <div class="powered"><img src="mark.svg" alt="monas"><div><div class="t">POWERED BY</div><div class="w">monas</div></div></div>
+</header>
+
+<section id="s-load">
+  <div class="step">
+    <div class="label"><div class="n">01</div><h2>A recording and the grid</h2>
+      <p>Drop a video or a sound file, and the grid's frequency for the hours it could have been made in. Both stay in this browser.</p></div>
+    <div class="body">
+      <div class="drops">
+        <label class="drop" id="drop-media"><input type="file" id="in-media" accept="audio/*,video/*,.wav,.mp3,.m4a,.aac,.mp4,.mov,.mkv,.webm,.ogg,.flac">
+          <div class="k">RECORDING</div><div class="v" id="media-name">Video or sound</div>
+          <div class="s" id="media-note">mp4, mov, wav, m4a, aac, mp3. The sound is what gets measured.</div></label>
+        <label class="drop" id="drop-ref"><input type="file" id="in-ref" accept=".json,.csv,application/json,text/csv">
+          <div class="k">THE GRID</div><div class="v" id="ref-name">A day of grid frequency</div>
+          <div class="s" id="ref-note">Energy-Charts' JSON as downloaded, or a CSV of <b>unix_s,frequency_hz</b>.</div></label>
+      </div>
+      <div class="row">
+        <button class="chip" id="demo">Try the demo</button>
+        <span class="note">An hour of the Freiburg grid, and five minutes of a made-up room that hums at 100 and 200 Hz beside a motor.</span>
+      </div>
+      <div class="row">
+        <span class="note">Grid</span><button class="chip on" data-nominal="50">50 Hz</button><button class="chip" data-nominal="60">60 Hz</button>
+        <span class="note" style="margin-left:14px">Search</span><button class="chip on" data-range="all">the whole reference</button>
+        <button class="chip" data-range="near" id="range-near" disabled>near the file's own time</button>
+      </div>
+      <div class="status" id="status"></div>
+      <div class="player" id="player" hidden><div id="media-box"></div><dl class="facts" id="facts"></dl></div>
+    </div>
+  </div>
+</section>
+
+<section id="s-spectrum" hidden>
+  <div class="step">
+    <div class="label"><div class="n">02</div><h2>Where the grid hums</h2>
+      <p>The whole recording's spectrum. The grid sits at whole multiples of its frequency. Only a line inside a shaded band can be the grid.
+        A motor turns a few percent slower than the mains, so its lines fall just outside.</p></div>
+    <div class="body"><div class="chart"><canvas id="c-spectrum"></canvas></div><div class="caption" id="cap-spectrum"></div></div>
+  </div>
+</section>
+
+<section id="s-strips" hidden>
+  <div class="step">
+    <div class="label"><div class="n">03</div><h2>Following each line</h2>
+      <p>Every harmonic of every channel, four seconds at a time. Dots are readings and ticks are windows with no line, with the reason below.
+        Click a strip to use it or leave it out.</p></div>
+    <div class="body"><div class="strips" id="strips"></div><div class="caption" id="cap-strips"></div></div>
+  </div>
+</section>
+
+<section id="s-trace" hidden>
+  <div class="step">
+    <div class="label"><div class="n">04</div><h2>One trace</h2>
+      <p>The chosen strips, averaged window by window. A harmonic's error shrinks by its order, so each reading counts by its own precision.</p></div>
+    <div class="body"><div class="chart"><canvas id="c-trace"></canvas><canvas class="over" id="o-trace"></canvas></div><div class="caption" id="cap-trace"></div></div>
+  </div>
+</section>
+
+<section id="s-search" hidden>
+  <div class="step">
+    <div class="label"><div class="n">05</div><h2>Searching the reference</h2>
+      <p>The trace slid along the grid's log one second at a time, and how well it fits at each start. A real match stands clear of everything else.</p></div>
+    <div class="body"><div class="chart"><canvas id="c-search"></canvas></div><div class="caption" id="cap-search"></div></div>
+  </div>
+</section>
+
+<section id="s-fit" hidden>
+  <div class="step">
+    <div class="label"><div class="n">06</div><h2>Side by side</h2>
+      <p>The trace on the grid at the best start, each centred on its own mean. Below, what is left between them.</p></div>
+    <div class="body"><div class="chart"><canvas id="c-fit"></canvas><canvas class="over" id="o-fit"></canvas></div><div class="caption" id="cap-fit"></div></div>
+  </div>
+</section>
+
+<section id="s-verdict" hidden>
+  <div class="step">
+    <div class="label"><div class="n">07</div><h2>When it began</h2>
+      <p>The start of the recording's sound on the reference's clock, and every rule it had to pass. When one fails, there is no estimate.</p></div>
+    <div class="body">
+      <div class="verdict"><div id="verdict"></div><table class="checks" id="checks"></table></div>
+      <div class="actions"><button class="chip" id="save-trace">Save the trace (CSV)</button><button class="chip" id="save-report">Save the report (JSON)</button></div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <p>Your files stay in this browser: nothing is uploaded and nothing is kept. The demo's reference is the grid frequency Fraunhofer ISE measured in
+    Freiburg on 9 November 2026 from 19:00 to 20:00 UTC, from Energy-Charts.info, under CC BY 4.0.</p>
+  <p>The method is in METHOD.md beside this page.</p>
+</footer>
+</main>
+
+<!-- The demo's reference: grid frequency measured by Fraunhofer ISE in Freiburg, from Energy-Charts.info,
+     CC BY 4.0. First line: the first Unix second, its frequency in 0.1 mHz, and the count. Then the change
+     from each second to the next, in 0.1 mHz. -->
+<script type="text/plain" id="demo-reference">
+1794250800 499878 3601
+-11,-19,-20,-21,-10,10,33,-48,-46,-19,-9,-6,-16,-6,23,-1,-19,-12,17,-15,-31,-4,-20,-20,-12,-13,-16,-7,-14,-13,-9,-4,-7,-8,-16,-12,-7,1,-3,-17,-15,-5,-7,-17,-11,3,-5,2,-6,-2,2,5,-8,2,-9,14,4,-8,-4,-4,-3,3,13,11,5,9,14,4,2,4,-3,2,4,-7,-12,-13,-12,-11,-4,2,5,3,-4,-8,-11,-2,0,-2,-5,-3,-9,-11,-1,-3,17,12,3,-1,-2,22,18,10,9,14,8,19,11,2,-1,1,8,0,-19,-17,-14,4,11,10,10,1,10,4,6,7,-1,-4,0,0,0,-6,-16,-24,-18,0,-5,-2,0,1,-4,7,10,-2,-2,0,-5,-1,-9,-8,1,15,9,3,-4,-18,-23,-2,-7,-10,-6,-1,-13,11,1,8,8,-1,2,12,2,11,6,6,9,12,26,21,21,10,12,22,-3,-14,-4,-1,3,5,-15,-5,-7,2,5,-2,-9,-11,-11,0,-2,9,14,9,2,1,8,0,-6,-11,-2,-4,-3,-12,1,-8,1,3,1,7,8,9,-2,-2,6,16,17,7,12,0,-9,-9,2,-5,-3,2,0,6,-1,-6,0,-1,1,14,9,6,7,11,11,-2,-8,-16,-11,-15,0,-7,-15,-32,-18,0,-6,0,-21,-4,1,15,3,-9,-12,8,10,8,2,15,1,-4,0,4,-7,-12,-8,5,1,5,4,-7,3,-8,-4,7,3,7,-1,-4,0,16,19,14,2,7,3,16,20,18,8,4,16,20,10,2,-3,-7,-8,-5,-1,0,-8,-1,-4,-7,-3,0,-6,3,3,-6,-12,3,13,14,1,2,-9,4,8,8,19,19,5,-2,8,5,7,-8,3,12,10,-3,-6,3,-5,-3,-6,8,0,2,0,1,-1,12,14,3,-4,-4,-3,9,11,-4,-6,-5,7,19,8,-7,-3,14,15,14,-13,-9,-18,-14,-8,0,-7,-16,-3,-2,-4,8,8,-4,-8,-2,-2,-7,-5,-7,-7,3,6,1,6,11,7,7,8,7,4,15,23,12,14,10,-5,10,10,2,-7,-4,12,2,-18,-13,-13,-3,7,-4,-14,-1,11,18,11,-1,1,7,-6,-12,-1,-8,-6,-18,-12,-6,-11,-7,0,8,3,2,-6,-5,-7,4,1,6,1,14,11,11,1,3,10,6,9,-2,6,2,19,11,18,9,8,1,2,15,11,14,4,-6,-11,-11,-14,-21,-18,-16,-19,-4,-1,2,-1,-11,-4,-2,10,10,-2,2,16,7,5,0,-2,-3,0,7,6,-18,-28,-14,1,10,2,3,-13,6,16,25,8,-11,-21,-3,-3,-1,-12,-22,5,7,0,-3,-10,0,7,7,19,5,-12,-8,6,10,2,7,5,0,1,-2,12,11,0,-14,-12,4,18,6,-4,-8,-7,1,-3,19,10,0,-3,-16,1,1,13,-2,-9,-7,3,7,1,-16,-7,16,-5,0,-2,1,5,-2,-5,-7,-10,3,1,9,3,5,12,15,19,10,11,2,-7,-6,5,2,3,6,12,3,3,-2,5,10,-5,0,-3,-9,0,5,1,-8,-7,-2,5,1,-3,-6,-9,-10,5,-5,-6,-12,-2,-1,-15,-18,-12,-7,-8,-8,-6,0,5,7,-8,-2,2,5,7,13,13,20,31,7,6,11,18,-1,2,11,2,6,16,-3,-16,-19,-15,-10,-15,-11,-10,4,-3,1,14,-7,-7,1,-3,2,7,-2,4,0,2,-2,0,-16,-3,-9,7,14,10,-1,-8,-10,-16,2,-9,-7,-2,-3,-6,3,13,14,-8,0,13,4,6,5,10,-3,5,5,14,3,0,9,-3,-6,3,5,8,3,-5,0,3,12,11,12,6,-16,-2,1,-2,-10,-10,6,9,18,4,5,18,-1,-2,-4,-22,-11,-14,-13,-15,-17,-15,-1,-8,-16,-8,4,-2,-2,3,-7,-15,-7,-2,2,8,6,-7,0,3,11,2,7,3,1,1,8,0,-7,5,6,23,20,5,11,3,18,25,24,20,16,14,3,5,2,-4,17,6,14,-1,-5,-5,-7,2,-7,-15,-12,-20,-28,-15,-19,-28,-27,-18,-2,-6,-6,-18,-12,-2,4,6,-2,8,-5,11,9,3,2,1,7,3,4,13,-1,-5,8,16,11,5,6,6,15,21,3,4,13,5,1,-7,-4,-7,-12,-9,-17,-17,-20,-22,-19,-20,-12,-14,-23,-13,-7,-12,-7,5,1,-8,9,11,6,12,15,5,6,7,5,1,20,17,6,0,9,2,-1,12,10,-2,-18,-18,-11,-27,-24,-26,-12,-15,-19,-10,-5,-9,-10,6,7,-9,-18,-23,-25,-9,-4,-16,-14,-20,-13,-12,-4,-10,4,10,1,-2,2,12,4,1,2,0,-2,1,-5,-3,-23,-8,-14,-12,-18,-16,-19,-11,-18,-36,-16,4,0,8,5,13,10,8,11,17,10,11,2,9,6,11,2,4,14,4,-10,-10,0,1,1,5,9,19,21,20,10,21,32,24,17,5,8,-1,3,15,-6,-19,-15,-8,12,0,-7,-8,-1,15,11,11,3,-1,12,14,8,7,-4,-18,-7,-8,10,20,2,-1,6,5,13,15,11,2,-2,9,0,0,-2,3,15,6,13,3,5,0,2,4,-4,-10,-3,12,7,6,-12,5,-3,-3,0,-2,1,7,8,-9,-13,-20,-9,-14,-2,-5,-13,-10,-14,-12,-8,-5,3,9,1,-7,7,22,23,22,21,21,15,18,12,11,12,5,3,0,-4,-19,-18,-8,-7,-23,-15,-2,-12,-19,-23,-8,-3,-12,-1,-8,-7,-14,-18,-3,-10,-5,-9,-1,9,9,13,0,-2,-9,-1,10,-3,-2,-15,-4,-7,-5,-14,-12,-3,8,17,5,-2,5,16,21,26,26,18,17,6,3,9,-1,3,6,-1,-2,-2,8,-6,-14,-14,-10,3,1,1,1,3,-2,6,-3,2,2,1,3,1,-5,6,7,-2,-13,-1,3,2,-4,-15,-14,-21,-1,4,-5,-16,-12,-10,-7,-2,-12,-10,-7,6,3,17,9,7,22,12,14,10,17,13,2,-18,-7,-7,5,5,1,-7,-7,5,8,16,13,5,15,13,22,-1,-17,-11,-8,2,-7,1,-18,-18,10,6,8,0,-2,-3,2,-8,-7,-1,-10,-15,-7,-7,-2,-6,4,-8,7,14,8,8,3,-3,7,19,2,-1,13,-4,-1,8,32,9,-2,-8,4,1,-1,-10,-13,-8,1,15,3,3,9,8,17,23,14,0,4,3,17,15,9,5,15,13,8,-13,-13,-12,-16,-7,-3,-9,-15,-19,-12,-7,-7,-3,4,5,5,3,13,-2,-7,-5,-16,-11,-9,-14,-11,-10,7,9,5,11,9,9,24,14,17,12,14,21,12,25,22,13,9,19,19,17,16,9,7,8,2,-7,-5,-2,-3,8,10,9,1,-2,-3,-6,-4,-2,-5,-10,-10,-17,-17,-22,-7,-1,-12,-11,-15,-13,-7,3,-1,-4,-10,-15,-21,-8,4,7,4,4,7,9,0,17,14,2,3,1,-4,-4,-12,0,2,4,1,-2,3,10,-9,2,-5,-17,-21,-15,-18,-6,3,1,-1,2,-7,1,5,0,4,-2,-5,0,0,6,-1,-7,-12,0,-8,6,-3,-2,-1,2,1,6,3,3,0,1,3,2,5,8,10,10,14,9,8,-6,-3,8,11,-2,-7,1,3,3,-9,-13,-7,-6,-8,-4,-15,-16,-14,-11,4,6,-1,-3,-5,16,9,7,11,-5,0,3,-8,-5,-9,-17,-15,2,15,-7,-9,-8,-2,10,19,15,14,9,21,18,11,-6,-4,-5,-5,3,6,-4,8,16,6,-5,7,13,11,1,5,-4,-1,14,16,12,17,18,17,10,1,10,-2,3,16,8,-11,-4,1,4,4,11,5,-13,-18,-12,-3,-7,-2,-11,-3,2,3,3,-9,-1,-5,-1,3,7,10,-7,-11,-2,4,5,3,7,-6,-2,8,10,0,4,12,13,1,8,10,0,3,10,-11,-6,-10,-6,-14,-3,-3,0,-9,-8,-17,-4,-14,-6,6,16,3,1,-2,4,-2,11,13,9,-8,5,2,5,2,-9,0,-1,-12,-11,-4,-13,-9,-17,1,4,5,12,3,5,1,-3,-2,7,16,11,12,1,4,0,3,3,9,1,-3,-3,-2,-2,-15,-3,-3,-1,-2,-6,-8,-14,-10,-10,-4,1,-3,-19,-5,-1,-3,-6,-11,-5,5,-11,-4,-18,-18,0,-4,-5,-4,12,11,6,0,15,14,19,11,9,11,17,15,16,7,8,4,8,5,-7,-1,-5,4,1,0,6,2,1,3,10,3,16,12,14,5,7,-9,-1,-4,-16,-11,-12,-14,-16,-21,-13,-6,-4,-5,0,-2,-12,-10,1,-2,12,5,-2,-3,-1,2,10,13,18,14,-3,-3,5,-2,-10,-14,-15,2,-3,1,-12,-5,8,4,-8,-2,3,2,-3,3,4,-11,-4,-1,8,7,8,8,6,-3,-1,5,6,-6,-14,-23,-12,-11,1,10,5,-11,-14,-10,-2,-4,-1,14,3,-8,-14,-3,0,-14,-21,-6,-11,-4,2,1,-6,-14,-2,-5,-10,2,-8,-1,-2,6,5,-8,-19,-13,-5,11,10,-9,-8,-5,1,7,3,0,1,-2,21,14,13,10,3,15,18,11,2,-2,4,12,12,-5,4,-7,4,-3,-11,-14,-15,-19,-8,-18,-10,-16,-14,-8,-9,-6,-1,-15,-15,-6,0,-14,-23,-10,0,5,-2,-8,-7,7,7,3,1,-4,-3,4,13,2,-1,1,10,2,8,-8,-8,3,7,7,-4,7,4,9,15,-5,-1,-1,-2,1,0,-7,14,2,11,11,11,0,-5,2,12,11,2,-4,-6,2,-11,0,-12,-16,-16,-3,-13,-7,-18,-14,-13,-2,-1,-3,0,0,-8,-3,6,-2,-2,2,3,10,-3,-7,0,-4,3,13,17,7,-2,5,9,1,-15,-15,-10,-6,7,-9,-10,-8,9,-3,5,0,15,28,20,20,8,-1,-9,-8,-11,-9,0,-18,-17,-11,-9,-5,3,3,3,4,0,16,12,12,9,13,14,-6,-6,-13,2,3,-5,-20,-1,-5,-8,-5,-19,-12,1,13,15,12,2,1,11,17,10,-7,-11,1,11,7,-2,-10,-8,10,10,13,-2,3,0,-3,4,4,-2,-11,-14,-15,-4,0,-1,-5,-12,-4,6,6,7,-8,3,4,11,0,7,11,14,14,12,15,31,23,3,-2,1,9,4,-5,-12,3,-6,-6,-13,-13,-1,5,18,3,-14,3,25,33,9,-5,-5,-1,14,18,0,-7,-10,0,10,1,-14,-9,9,7,14,11,-6,7,3,2,2,-13,-6,-12,0,3,-8,-4,-8,12,16,6,0,8,11,13,11,5,10,-1,-7,-5,7,8,0,11,19,16,16,7,1,6,-7,-8,-7,2,-6,-3,-3,-13,-9,-10,-17,6,-1,-10,0,3,-1,-2,-8,-12,1,2,-2,0,-13,-5,4,4,0,3,4,0,1,3,10,-11,-14,-10,1,-8,-5,-9,-11,-4,-15,-10,-4,4,-11,-4,-9,-5,-5,2,2,-3,-4,2,8,-1,-2,-1,4,-9,-9,2,-8,-9,-1,0,-14,-6,-7,-13,-1,2,-6,-1,7,8,19,4,11,8,2,19,22,-3,-7,6,4,-2,-2,5,6,-2,-2,-2,9,-11,-4,4,3,10,3,1,13,14,18,4,3,-1,1,-3,-5,-9,-20,-3,-1,-2,-3,-6,-3,-14,-7,-4,-4,4,-10,-18,-6,3,3,-2,1,0,-1,-3,2,-6,-4,2,2,-13,1,3,-11,-11,-7,-2,3,0,-1,-3,10,9,-6,4,0,-8,-5,1,7,13,3,4,-8,3,13,11,21,10,10,7,8,3,6,7,6,15,15,10,-6,-1,-5,10,9,3,-10,8,17,13,8,10,2,18,13,17,9,11,0,9,4,1,-12,-4,-6,-6,-1,11,0,-9,-2,0,-6,-12,-8,9,4,9,2,10,9,7,3,-5,-16,-10,-13,1,5,5,6,13,10,0,0,10,3,2,4,-5,-7,-8,-8,-12,-7,-2,1,1,-11,-7,-4,-1,-5,-6,-10,-10,-12,3,10,16,10,20,23,15,10,13,23,14,11,-2,-1,-8,2,-2,-13,-22,-30,-24,-8,-3,3,-4,-4,-4,3,0,17,14,5,7,18,15,7,1,9,7,5,-3,-7,-16,-2,-8,0,0,1,-5,0,8,6,2,4,-2,-3,-2,6,6,2,-21,-19,-9,-17,-12,-23,-29,-12,-2,0,-12,6,17,21,-1,-3,-2,-1,-14,-8,-12,-10,6,7,1,-9,-6,-4,3,15,12,13,10,12,16,10,13,-1,-3,0,5,0,-10,-13,-11,11,12,10,14,1,9,-1,19,11,4,5,2,6,-9,-11,2,-4,-1,-14,-14,-27,-25,-18,-27,-22,-20,-19,3,-15,-16,-2,16,10,7,-11,-11,8,8,-1,-4,-13,-21,-18,-7,-6,-7,-18,-11,0,-2,-7,-6,-2,8,22,11,13,17,15,4,5,14,4,1,0,5,7,2,0,-5,-3,0,-5,-3,-13,-14,-13,-7,-21,-18,-18,-4,5,10,8,8,10,5,9,14,8,10,15,5,3,1,4,-2,-2,-7,-10,8,14,5,3,1,-1,-3,1,-2,1,1,-5,-6,13,10,12,19,13,14,18,24,1,0,11,13,12,7,2,6,3,-3,-4,-1,-6,-7,-10,2,15,5,4,-2,-1,15,4,7,5,14,8,-1,-5,-6,-3,-2,-14,-16,-13,-4,3,2,2,-2,-3,-1,-4,-2,2,-9,-10,-2,15,11,6,8,-3,-6,0,0,5,-2,2,4,1,0,-6,-5,9,-5,-3,-5,-3,-5,-2,-1,-5,-4,-1,-3,12,10,19,9,17,12,2,-1,8,7,14,11,4,-15,-12,-11,-16,-14,-23,-13,-24,-11,5,4,3,-8,-6,-13,-4,-12,-17,-22,-23,-15,-5,2,1,-3,4,-13,-14,-2,-1,3,1,-2,-19,-17,-23,-17,2,19,-28,-37,-24,-11,-13,-11,-10,-16,-6,-23,-7,13,3,-13,-10,3,3,-2,-6,-3,-4,-10,-6,-35,-4,16,-9,-19,31,14,-17,-9,-19,-16,-12,-7,-13,-11,-21,-11,-5,-14,-24,-23,-18,-15,-13,-14,-13,-7,-3,-3,-10,-12,-14,-4,0,7,8,3,1,12,8,3,-1,0,-1,17,13,0,5,12,23,17,8,-4,4,11,14,14,1,3,1,1,5,0,-3,-2,-3,12,3,4,12,6,12,16,0,7,4,4,-5,4,-9,-10,-2,7,8,-3,-10,-5,3,-10,-16,-14,-2,1,6,-2,2,-4,-3,11,18,-8,-5,0,4,2,1,5,-10,-12,-4,-1,-5,-6,-8,-2,2,-13,0,-3,-2,14,2,4,5,3,-10,2,-6,8,8,9,9,3,8,12,1,16,5,2,4,9,20,16,24,11,17,11,7,18,25,11,9,3,-2,10,0,-1,-11,-3,15,5,-4,-13,-13,-15,-10,0,6,-16,-13,-10,1,-1,-12,-15,-17,-16,-9,-5,-5,1,-13,-10,4,15,5,3,4,0,6,8,5,-1,-6,-13,-6,12,14,2,5,11,9,-3,15,9,8,7,22,8,3,-15,-9,-6,3,5,0,-7,2,-2,8,5,4,6,6,7,-8,-3,-1,9,6,-5,-7,1,-1,-12,-9,-11,-8,3,-7,0,-2,0,-1,4,11,10,4,18,12,12,15,8,2,10,9,10,7,-1,7,-2,-11,-2,5,2,-6,-7,-9,-12,-1,-5,-4,-8,-13,-2,-10,1,12,4,-6,-1,1,6,11,5,-1,9,10,6,0,3,6,5,9,12,3,-12,9,11,16,11,6,2,2,-6,-9,-1,-14,-7,-15,-6,-2,-5,-5,-8,-2,0,18,-2,1,-3,-11,0,1,-1,-9,-8,-15,-8,12,14,7,6,13,27,14,16,13,8,4,4,-11,-4,9,8,8,4,4,-6,-1,9,1,4,-17,-11,-7,15,13,-7,-1,-5,7,17,11,3,13,-4,-6,13,8,18,9,6,14,1,4,-2,0,13,3,12,5,3,10,6,-8,-15,-16,5,2,0,-5,-15,2,5,12,14,-1,5,8,0,-4,-1,3,-5,-15,4,-5,-12,-8,-3,5,-3,-9,-5,5,3,6,3,5,9,-7,-9,-2,0,3,13,18,12,-7,1,6,2,-1,-8,1,1,16,14,-5,0,11,6,-3,0,3,7,17,17,17,0,4,-2,-2,0,-15,3,11,11,6,-10,-3,18,-5,-5,-9,-11,-16,2,-8,0,-2,-3,0,2,7,-1,7,0,8,3,1,10,-2,16,18,1,3,-16,-9,-12,-4,-4,7,-3,-9,-13,0,-8,-6,1,-14,-7,1,6,12,2,19,5,-5,5,-4,-17,-16,-10,-8,-8,-14,-11,-4,-1,14,19,10,-1,5,10,6,8,-6,1,6,7,13,2,-9,-5,-13,-5,-2,-13,-2,-10,-8,13,-4,-10,3,1,6,11,2,4,6,14,22,7,8,11,-1,9,19,5,5,-4,-11,-14,-9,-10,-13,-7,-2,-5,-16,-4,-1,-3,-1,-2,5,-9,0,-1,2,-3,2,5,0,1,12,-3,-8,2,5,-10,-13,-10,0,7,-3,-3,0,-3,2,3,-3,-7,6,-1,0,9,18,7,3,5,2,-1,22,2,-8,-13,-11,-10,-8,6,-16,-18,-6,-9,-6,-21,-10,3,6,14,-2,-3,4,4,9,2,14,9,11,7,26,3,-8,-3,1,-7,-13,-11,-12,-7,-11,-1,-9,0,3,12,12,5,1,6,12,8,0,-5,8,-4,-4,-11,-18,-9,2,-3,-10,-12,-9,8,10,14,13,8,19,19,13,20,5,-1,-6,-8,-2,-12,-17,-9,-7,-1,-6,-7,-6,-8,3,11,0,6,-2,-6,-14,-11,-8,-19,-5,-11,-6,-2,-8,1,-2,3,-2,7,-4,-3,1,5,9,6,1,11,7,2,2,5,16,12,3,7,15,6,9,5,7,4,3,5,-1,-6,3,-15,-6,1,12,-7,-10,-8,-13,-25,-24,-26,-19,-21,-23,-24,-21,-14,-20,-10,-9,0,-2,11,3,9,13,10,11,13,6,2,8,8,4,-3,-4,-2,-1,-6,-11,-9,2,-2,-5,-12,-13,1,4,18,-5,-9,1,7,8,8,-1,9,16,14,11,7,10,29,18,12,8,2,9,17,9,4,5,-7,-7,-7,-9,-3,-3,-12,-5,-5,-1,-10,-3,-10,-4,1,-8,-8,-6,-21,-7,-5,4,-10,2,0,-1,-3,3,-5,-5,-4,-3,-9,-8,-21,0,-6,-2,-16,-19,-7,-15,-7,-11,-23,-21,-11,-6
+</script>
+<script id="engine">
+"use strict";
+// The measurement with no page around it. test/engine.mjs runs this block
+// alone, so nothing in it may touch the document.
+const ENF = (() => {
+  const TAU = 2 * Math.PI;
+
+  // ---- Following one mains harmonic ----
+  // Each harmonic is mixed to zero, averaged down to 320 S/s, filtered and
+  // decimated to 32 S/s, and read in four-second Hann windows every two
+  // seconds. The chain is the same for every harmonic, so the windows of all
+  // channels and harmonics share their times and can be averaged.
+  const WINDOW_S = 4, PAD = 4, RES_HZ = 0.25;
+  const MID_HZ = 320, NARROW_HZ = 32, FIR_TAPS = 255, FIR_CUTOFF_HZ = 8;
+  const FALSE_ALARM = 1e-3, BLEND_WIDTH = 2.6, BLEND_DB = 25, OUTSIDE_SIDELOBE = 0.001;
+  const GRID_SEARCH_HZ = 0.25, NOISE_MARGIN_HZ = 1.25, MAX_HARMONIC = 8;
+
+  function fft(re, im) {
+    const n = re.length;
+    for (let i = 1, j = 0; i < n; i++) {
+      let bit = n >> 1;
+      for (; j & bit; bit >>= 1) j ^= bit;
+      j ^= bit;
+      if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; }
+    }
+    for (let len = 2; len <= n; len <<= 1) {
+      const a = -TAU / len, wr = Math.cos(a), wi = Math.sin(a);
+      for (let i = 0; i < n; i += len) {
+        let cr = 1, ci = 0;
+        for (let k = 0; k < len / 2; k++) {
+          const p = i + k, q = p + len / 2;
+          const tr = re[q] * cr - im[q] * ci, ti = re[q] * ci + im[q] * cr;
+          re[q] = re[p] - tr; im[q] = im[p] - ti; re[p] += tr; im[p] += ti;
+          const nr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nr;
+        }
+      }
+    }
+  }
+
+  // A Blackman-windowed sinc with unit gain at zero.
+  function lowpass(length, cutoff) {
+    const h = new Float64Array(length), mid = (length - 1) / 2;
+    let sum = 0;
+    for (let i = 0; i < length; i++) {
+      const x = i - mid;
+      const sinc = x === 0 ? 2 * cutoff : Math.sin(TAU * cutoff * x) / (Math.PI * x);
+      const w = 0.42 - 0.5 * Math.cos(TAU * i / (length - 1)) + 0.08 * Math.cos(2 * TAU * i / (length - 1));
+      sum += h[i] = sinc * w;
+    }
+    for (let i = 0; i < length; i++) h[i] /= sum;
+    return h;
+  }
+
+  /** One harmonic mixed to zero and brought down to about 32 S/s, with the
+   *  time of each narrow sample on the recording's own clock. */
+  function narrowBand(x, rate, carrierHz) {
+    const n1 = Math.max(1, Math.round(rate / MID_HZ)), r1 = rate / n1;
+    const m = Math.floor(x.length / n1);
+    const mre = new Float64Array(m), mim = new Float64Array(m);
+    const step = TAU * carrierHz / rate, cs = Math.cos(step), sn = Math.sin(step);
+    let c = 1, s = 0;
+    for (let k = 0, i = 0; k < m; k++) {
+      let ar = 0, ai = 0;
+      for (let j = 0; j < n1; j++, i++) {
+        const v = x[i];
+        ar += v * c; ai -= v * s;
+        const nc = c * cs - s * sn; s = s * cs + c * sn; c = nc;
+      }
+      const g = 1 / Math.hypot(c, s); c *= g; s *= g;
+      mre[k] = ar / n1; mim[k] = ai / n1;
+    }
+    const d = Math.max(1, Math.round(r1 / NARROW_HZ)), narrow = r1 / d;
+    const h = lowpass(FIR_TAPS, FIR_CUTOFF_HZ / r1), half = (FIR_TAPS - 1) / 2;
+    const q0 = Math.ceil(half / d), q1 = Math.floor((m - 1 - half) / d);
+    const count = Math.max(0, q1 - q0 + 1);
+    const re = new Float64Array(count), im = new Float64Array(count);
+    for (let q = q0; q <= q1; q++) {
+      const c0 = q * d - half;
+      let sr = 0, si = 0;
+      for (let j = 0; j < FIR_TAPS; j++) { sr += h[j] * mre[c0 + j]; si += h[j] * mim[c0 + j]; }
+      re[q - q0] = sr; im[q - q0] = si;
+    }
+    // A boxcar's output stands at the middle of its block, a centred filter's
+    // at its centre tap.
+    const t0 = (q0 * d * n1 + (n1 - 1) / 2) / rate;
+    // How far beyond its own time a narrow sample hears: half the filter and
+    // the averaging block.
+    const reach = half / r1 + n1 / rate;
+    return { re, im, t0, rate: narrow, reach };
+  }
+
+  function median(values) {
+    const v = Float64Array.from(values).sort();
+    return Math.max(v[v.length >> 1], Number.MIN_VALUE);
+  }
+
+  /** Why the peak at `i` is a blend of two lines, or null. */
+  function blend(bins, i, threshold) {
+    const [f0, p0] = bins[i], half = p0 / 4;
+    const edge = dir => {
+      let j = i;
+      for (;;) {
+        const k = j + dir;
+        if (k < 0 || k >= bins.length) return bins[j][0];
+        const [fk, pk] = bins[k];
+        if (pk < half) { const [fj, pj] = bins[j]; return fj + (fk - fj) * (pj - half) / (pj - pk); }
+        j = k;
+      }
+    };
+    const width = (edge(1) - edge(-1)) / RES_HZ;
+    if (width > BLEND_WIDTH) return `a blend: ${width.toFixed(1)} resolution bins wide at -6 dB, where one line is 2.0`;
+    const floor = Math.max(p0 / 10 ** (BLEND_DB / 10), threshold);
+    for (let k = 1; k < bins.length - 1; k++) {
+      const [f, p] = bins[k], d = Math.abs(f - f0);
+      if (k !== i && d >= RES_HZ && d <= 2 * RES_HZ && p >= floor && p > bins[k - 1][1] && p >= bins[k + 1][1])
+        return `a blend: a second line ${(f - f0).toFixed(2)} Hz away`;
+    }
+    return null;
+  }
+
+  /** The maximum of the windowed transform within ±step of `guess`. */
+  function refine(xr, xi, rate, guess, step) {
+    const mag = f => {
+      const w = -TAU * f / rate;
+      let re = 0, im = 0;
+      for (let n = 0; n < xr.length; n++) {
+        const cs = Math.cos(w * n), sn = Math.sin(w * n);
+        re += xr[n] * cs - xi[n] * sn; im += xr[n] * sn + xi[n] * cs;
+      }
+      return re * re + im * im;
+    };
+    const g = (Math.sqrt(5) - 1) / 2;
+    let a = guess - step, b = guess + step, c = b - g * (b - a), d = a + g * (b - a), fc = mag(c), fd = mag(d);
+    for (let k = 0; k < 40; k++) {
+      if (fc > fd) { b = d; d = c; fd = fc; c = b - g * (b - a); fc = mag(c); }
+      else { a = c; c = d; fc = fd; d = a + g * (b - a); fd = mag(d); }
+    }
+    return (a + b) / 2;
+  }
+
+  /** Where the sound really plays, in seconds: a file often opens with a
+   *  fraction of a second of digital silence while its encoder starts. A
+   *  window reaching into that silence hears the hum switch on, which no
+   *  steady tone does, and its reading can be off by tens of millihertz. */
+  function soundSpan(x, rate) {
+    const block = Math.max(1, Math.round(rate / 100)), levels = [];
+    for (let i = 0; i + block <= x.length; i += block) {
+      let sum = 0;
+      for (let j = i; j < i + block; j++) sum += x[j] * x[j];
+      levels.push(Math.sqrt(sum / block));
+    }
+    if (!levels.length) return [0, 0];
+    const floor = 0.1 * [...levels].sort((a, b) => a - b)[levels.length >> 1];
+    let first = levels.findIndex(v => v > floor), last = levels.length - 1;
+    while (last > first && !(levels[last] > floor)) last--;
+    if (first < 0) return [0, 0];
+    return [first * block / rate, (last + 1) * block / rate];
+  }
+
+  /** Every window of one harmonic: a reading or why there is none, plus the
+   *  window's spectrum over the span for drawing. `sound` is where the sound
+   *  plays; a window reaching outside it gives no reading. */
+  function followHarmonic(samples, rate, nominalHz, harmonic, spanHz, sound = [-Infinity, Infinity]) {
+    const searchHz = GRID_SEARCH_HZ * harmonic;
+    const nb = narrowBand(samples, rate, nominalHz * harmonic);
+    const n = Math.round(WINDOW_S * nb.rate), hop = n >> 1, size = n * PAD;
+    const hann = Float64Array.from({ length: n }, (_, i) => 0.5 - 0.5 * Math.cos(TAU * i / n));
+    const re = new Float64Array(size), im = new Float64Array(size);
+    const xr = new Float64Array(n), xi = new Float64Array(n);
+    const windows = [];
+    for (let s = 0; s + n <= nb.re.length; s += hop) {
+      re.fill(0); im.fill(0);
+      for (let i = 0; i < n; i++) { xr[i] = re[i] = nb.re[s + i] * hann[i]; xi[i] = im[i] = nb.im[s + i] * hann[i]; }
+      fft(re, im);
+      const bins = [];
+      for (let k = 0; k < size; k++) {
+        const f = (k < size / 2 ? k : k - size) * nb.rate / size;
+        if (Math.abs(f) < spanHz) bins.push([f, re[k] * re[k] + im[k] * im[k]]);
+      }
+      bins.sort((a, b) => a[0] - b[0]);
+      const noise = median(bins.map(b => b[1])) / Math.LN2;
+      const searched = f => Math.abs(f) < searchHz;
+      const peaked = i => (i === 0 || bins[i][1] >= bins[i - 1][1]) && (i === bins.length - 1 || bins[i][1] >= bins[i + 1][1]);
+      let best = -1, any = -1;
+      bins.forEach(([f, p], i) => {
+        if (!searched(f)) return;
+        if (any < 0 || p > bins[any][1]) any = i;
+        if (peaked(i) && (best < 0 || p > bins[best][1])) best = i;
+      });
+      const peakI = best >= 0 ? best : any;
+      const [peakF, peakP] = bins[peakI];
+      const trials = bins.filter(([f]) => searched(f)).length;
+      const threshold = noise * Math.log(trials / FALSE_ALARM);
+      const db = p => 10 * Math.log10(p / noise);
+      const t = nb.t0 + (s + n / 2) / nb.rate;
+      const row = Float32Array.from(bins, ([, p]) => db(p));
+      const win = { t, hz: null, sigma: null, reason: null, snrDb: db(peakP), row };
+      const narrowed = searchHz < spanHz;
+      if (t - WINDOW_S / 2 - nb.reach < sound[0] || t + WINDOW_S / 2 + nb.reach > sound[1]) win.reason = "the window reaches into silence before or after the sound";
+      else if (best < 0) win.reason = "no line in the search band: it holds only the skirt of a line outside it";
+      else if (peakP < threshold) win.reason = `no line above the noise: the strongest stands ${db(peakP).toFixed(1)} dB over it, under the ${db(threshold).toFixed(1)} dB a line needs`;
+      else {
+        const why = blend(bins, peakI, threshold);
+        if (why) win.reason = why;
+        else if (narrowed && bins.some(([f, p]) => !searched(f) && peakP < OUTSIDE_SIDELOBE * p))
+          win.reason = "the line could be a sidelobe of a stronger line outside the search band";
+        else {
+          const f = refine(xr, xi, nb.rate, peakF, nb.rate / size);
+          if (Math.abs(f) > searchHz) win.reason = "the refined line is outside the search band";
+          else {
+            const snr = 1.5 * Math.max(peakP - noise, Number.MIN_VALUE) / (n * noise);
+            const variance = 6 / (TAU * TAU * snr * n * (n * n - 1));
+            win.hz = nominalHz + f / harmonic;
+            win.sigma = Math.sqrt(variance) * nb.rate / harmonic;
+          }
+        }
+      }
+      windows.push(win);
+    }
+    return { harmonic, searchHz, spanHz, binHz: nb.rate / size, windows };
+  }
+
+  /** The span every harmonic in `harmonics` shares: the widest any needs. */
+  const sharedSpan = harmonics => Math.max(...harmonics.map(h => GRID_SEARCH_HZ * h + NOISE_MARGIN_HZ));
+
+  /** One trace from several sources: each window's readings weighted by one
+   *  over their variance. A harmonic's error in grid hertz shrinks by its
+   *  order, so equal weights would let a weak one spoil a strong one. */
+  function combine(sources) {
+    const out = [];
+    const count = Math.min(...sources.map(s => s.windows.length));
+    for (let w = 0; w < count; w++) {
+      let total = 0, sum = 0, used = 0, why = null;
+      for (const s of sources) {
+        const win = s.windows[w];
+        if (win.hz === null) { why ??= win.reason; continue; }
+        const weight = 1 / Math.max(win.sigma * win.sigma, Number.MIN_VALUE);
+        total += weight; sum += weight * win.hz; used++;
+      }
+      const t = sources[0].windows[w].t;
+      out.push(used ? { t, hz: sum / total, sigma: 1 / Math.sqrt(total), sources: used, reason: null }
+                    : { t, hz: null, sigma: null, sources: 0, reason: why });
+    }
+    return out;
+  }
+
+  /** Where the power sits between `lowHz` and `highHz`: Welch's average of
+   *  Hann-windowed segments about sixteen seconds long, in dB. */
+  function spectrum(x, rate, lowHz, highHz) {
+    let size = 1;
+    while (size * 2 <= Math.min(x.length, Math.round(16 * rate))) size *= 2;
+    const hann = Float64Array.from({ length: size }, (_, i) => 0.5 - 0.5 * Math.cos(TAU * i / size));
+    const re = new Float64Array(size), im = new Float64Array(size), power = new Float64Array(size / 2);
+    let segments = 0;
+    for (let s = 0; s + size <= x.length; s += size >> 1) {
+      for (let i = 0; i < size; i++) { re[i] = x[s + i] * hann[i]; im[i] = 0; }
+      fft(re, im);
+      for (let k = 0; k < size / 2; k++) power[k] += re[k] * re[k] + im[k] * im[k];
+      segments++;
+    }
+    const df = rate / size, k0 = Math.ceil(lowHz / df), k1 = Math.min(size / 2 - 1, Math.floor(highHz / df));
+    const db = new Float32Array(k1 - k0 + 1);
+    for (let k = k0; k <= k1; k++) db[k - k0] = 10 * Math.log10(power[k] / Math.max(segments, 1) + 1e-30);
+    return { f0: k0 * df, df, db };
+  }
+
+  // ---- Searching the reference ----
+  // A port of research/enf/match.py, number for number: test/engine.mjs
+  // holds the two to the same starts and correlations.
+  const MIN_READINGS = 24, MIN_TRACE_COVERAGE = 0.25, MIN_SPREAD_HZ = 0.002, MIN_REFERENCE_OVERLAP = 0.8;
+  const MIN_CORRELATION = 0.85, MIN_SCORE_GAP = 0.05, MIN_TRACE_SPAN_S = 170;
+  const RESIDUAL_FLOOR_HZ = 0.0025, MAX_RESIDUAL_OVER_NOISE = 1.5, MIN_NOISE_TRIPLETS = 8, NEIGHBOUR_LIMIT_S = 2.5;
+  const MIN_GAIN = 0.8, MAX_GAIN = 1.25, GRID_MIDPOINT_HZ = 55, TRACE_WINDOW_S = 4, MAX_CANDIDATES = 5;
+  const REFINE_STEP_S = 0.05, UNCERTAINTY_REPLICATES = 100, UNCERTAINTY_BLOCK = 5, UNCERTAINTY_SPAN_S = 5, UNCERTAINTY_STEP_S = 0.1;
+
+  /** A reference from either of Energy-Charts' frequency responses (rows
+   *  with a timestamp, or parallel lists of Unix seconds and values) or a
+   *  CSV with `unix_s` or `elapsed_s` and `frequency_hz`. */
+  function parseReference(text) {
+    const trimmed = text.trim();
+    let rows = [], clock = "utc";
+    if (trimmed.startsWith("{")) {
+      const data = JSON.parse(trimmed);
+      if (!Array.isArray(data.data)) throw new Error("expected an Energy-Charts frequency response with a data list");
+      if (Array.isArray(data.unix_seconds)) {
+        if (data.unix_seconds.length !== data.data.length) throw new Error("its Unix seconds and values differ in number");
+        data.unix_seconds.forEach((t, i) => {
+          const hz = data.data[i];
+          if (!Number.isInteger(t)) throw new Error(`unreadable Unix second ${JSON.stringify(t)}`);
+          if (Number.isFinite(hz) && hz > 0) rows.push([t, hz]);
+        });
+      } else for (const r of data.data) {
+        const t = Date.parse(r.timestamp) / 1000, hz = r.values && r.values.frequency;
+        if (!Number.isFinite(t)) throw new Error(`unreadable timestamp ${JSON.stringify(r.timestamp)}`);
+        if (Number.isFinite(hz) && hz > 0) rows.push([Math.round(t), hz]);
+      }
+    } else {
+      const lines = trimmed.split(/\r?\n/), head = lines[0].split(",").map(s => s.trim());
+      const tc = head.indexOf("unix_s") >= 0 ? head.indexOf("unix_s") : head.indexOf("elapsed_s"), fc = head.indexOf("frequency_hz");
+      if (tc < 0 || fc < 0) throw new Error("expected unix_s or elapsed_s, and frequency_hz");
+      clock = head[tc] === "unix_s" ? "utc" : "relative";
+      for (const line of lines.slice(1)) {
+        const cells = line.split(","), t = Number(cells[tc]), v = cells[fc] === undefined ? "" : cells[fc].trim();
+        if (!Number.isInteger(t)) throw new Error(`reference times must be whole seconds: ${line}`);
+        if (v !== "" && Number(v) > 0) rows.push([t, Number(v)]);
+      }
+    }
+    if (!rows.length) throw new Error("the reference holds no readings");
+    rows.sort((a, b) => a[0] - b[0]);
+    for (let i = 1; i < rows.length; i++) if (rows[i][0] <= rows[i - 1][0]) throw new Error("reference times repeat");
+    return { clock, rows, readings: new Map(rows) };
+  }
+
+  const tapCache = new Map();
+  /** Weights of the reference seconds around a reading `fraction` past a
+   *  second: the readings' own four-second Hann window. */
+  function hannTaps(fraction) {
+    const key = Math.round(fraction * 1e6);
+    let taps = tapCache.get(key);
+    if (taps) return taps;
+    const f = key / 1e6;
+    taps = [];
+    for (let o = -TRACE_WINDOW_S / 2; o <= TRACE_WINDOW_S / 2; o++) {
+      const d = o - f;
+      if (Math.abs(d) < TRACE_WINDOW_S / 2) taps.push([o, Math.cos(Math.PI * d / TRACE_WINDOW_S) ** 2]);
+    }
+    const total = taps.reduce((s, [, w]) => s + w, 0);
+    taps = taps.map(([o, w]) => [o, w / total]);
+    if (tapCache.size < 65536) tapCache.set(key, taps);
+    return taps;
+  }
+
+  function referenceValue(second, taps, readings) {
+    let v = 0;
+    for (const [o, w] of taps) {
+      const hz = readings.get(second + o);
+      if (hz === undefined) return null;
+      v += w * hz;
+    }
+    return v;
+  }
+  const referenceAt = (time, readings) => { const w = Math.floor(time); return referenceValue(w, hannTaps(time - w), readings); };
+
+  // Python's floor and fraction, with its float behaviour.
+  const prepare = (valid, shift = 0) => valid.map(([t, hz]) => { const s = t + shift, w = Math.floor(s); return [w, hannTaps(s - w), hz - 50]; });
+
+  function score(start, prepared, readings, minimumPairs) {
+    let n = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
+    for (const [w, taps, x] of prepared) {
+      const hz = referenceValue(start + w, taps, readings);
+      if (hz === null) continue;
+      const y = hz - 50;
+      n++; sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y;
+    }
+    if (n < minimumPairs) return null;
+    const xx = sxx - sx * sx / n, yy = syy - sy * sy / n, xy = sxy - sx * sy / n;
+    if (xx <= 0 || yy < n * MIN_SPREAD_HZ ** 2) return null;
+    const correlation = Math.min(1, Math.max(-1, xy / Math.sqrt(xx * yy)));
+    return { start, correlation, pairs: n, rmsHz: Math.sqrt(Math.max(0, (xx + yy - 2 * xy) / n)), gain: xy / yy };
+  }
+  const scoreAt = (start, valid, readings, minimumPairs) => {
+    const w = Math.floor(start), c = score(w, prepare(valid, start - w), readings, minimumPairs);
+    return c && { ...c, start };
+  };
+
+  /** The trace's own white noise, from each reading against the line
+   *  through its neighbours, or null with too few neighbours. */
+  function traceNoise(valid) {
+    const errors = [];
+    for (let i = 1; i + 1 < valid.length; i++) {
+      const [t0, x0] = valid[i - 1], [t1, x1] = valid[i], [t2, x2] = valid[i + 1];
+      const l = t1 - t0, r = t2 - t1;
+      if (l > NEIGHBOUR_LIMIT_S || r > NEIGHBOUR_LIMIT_S) continue;
+      const predicted = (r * x0 + l * x2) / (l + r);
+      errors.push((x1 - predicted) / Math.sqrt(1 + (l * l + r * r) / (l + r) ** 2));
+    }
+    return errors.length < MIN_NOISE_TRIPLETS ? null : Math.sqrt(errors.reduce((s, e) => s + e * e, 0) / errors.length);
+  }
+
+  function parabola(left, middle, right) {
+    const curvature = left - 2 * middle + right;
+    return curvature < 0 ? 0.5 * (left - right) / curvature : 0;
+  }
+
+  function refineStart(peak, valid, readings, minimumPairs, first, last) {
+    const scored = new Map(), steps = Math.round(1 / REFINE_STEP_S);
+    for (let k = -steps; k <= steps; k++) {
+      const start = peak.start + k * REFINE_STEP_S;
+      if (start < first || start > last) continue;
+      const c = scoreAt(start, valid, readings, minimumPairs);
+      if (c) scored.set(k, c);
+    }
+    if (!scored.size) return peak;
+    let best = null;
+    for (const [k, c] of scored) if (best === null || c.correlation > scored.get(best).correlation) best = k;
+    if (!scored.has(best - 1) || !scored.has(best + 1)) return scored.get(best);
+    const mid = scored.get(best).correlation;
+    const offset = parabola(scored.get(best - 1).correlation, mid, scored.get(best + 1).correlation);
+    const c = scoreAt(scored.get(best).start + offset * REFINE_STEP_S, valid, readings, minimumPairs);
+    return c === null || c.correlation < mid ? scored.get(best) : c;
+  }
+
+  function localBest(trace, around, readings, minimumPairs) {
+    const coarse = new Map();
+    for (let k = -UNCERTAINTY_SPAN_S; k <= UNCERTAINTY_SPAN_S; k++) {
+      const c = scoreAt(around + k, trace, readings, minimumPairs);
+      if (c) coarse.set(k, c.correlation);
+    }
+    if (!coarse.size) return null;
+    let top = null;
+    for (const [k, r] of coarse) if (top === null || r > coarse.get(top)) top = k;
+    if (!coarse.has(top - 1) || !coarse.has(top + 1)) return null;
+    const fine = new Map(), steps = Math.round(1 / UNCERTAINTY_STEP_S);
+    for (let k = -steps; k <= steps; k++) {
+      const c = scoreAt(around + top + k * UNCERTAINTY_STEP_S, trace, readings, minimumPairs);
+      if (c) fine.set(k, c.correlation);
+    }
+    let best = null;
+    for (const [k, r] of fine) if (best === null || r > fine.get(best)) best = k;
+    const offset = fine.has(best - 1) && fine.has(best + 1) ? parabola(fine.get(best - 1), fine.get(best), fine.get(best + 1)) : 0;
+    return around + top + (best + offset) * UNCERTAINTY_STEP_S;
+  }
+
+  function random(seed) {
+    return () => {
+      seed = (seed + 0x6D2B79F5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  /** The start's standard deviation over traces rebuilt from the match with
+   *  its own residuals drawn in blocks, or null when one leaves the span. */
+  function startUncertainty(best, valid, readings, minimumPairs) {
+    const paired = [];
+    for (const [t, hz] of valid) { const y = referenceAt(best.start + t, readings); if (y !== null) paired.push([t, hz, y]); }
+    const xm = paired.reduce((s, p) => s + p[1], 0) / paired.length, ym = paired.reduce((s, p) => s + p[2], 0) / paired.length;
+    const fitted = paired.map(p => xm + best.gain * (p[2] - ym)), residuals = paired.map((p, i) => p[1] - fitted[i]);
+    const block = Math.min(UNCERTAINTY_BLOCK, residuals.length), draw = random(0x454E46), starts = [];
+    for (let r = 0; r < UNCERTAINTY_REPLICATES; r++) {
+      const noise = [];
+      while (noise.length < residuals.length) {
+        const first = Math.floor(draw() * (residuals.length - block + 1));
+        noise.push(...residuals.slice(first, first + block));
+      }
+      const start = localBest(paired.map((p, i) => [p[0], fitted[i] + noise[i]]), best.start, readings, minimumPairs);
+      if (start === null) return null;
+      starts.push(start);
+    }
+    const mean = starts.reduce((s, v) => s + v, 0) / starts.length;
+    return Math.sqrt(starts.reduce((s, v) => s + (v - mean) ** 2, 0) / starts.length);
+  }
+
+  /** The search bounds match.py uses for a whole reference. */
+  function searchRange(trace, reference) {
+    const rows = reference.rows;
+    return [rows[0][0], rows[rows.length - 1][0] - Math.ceil(trace[trace.length - 1][0])];
+  }
+
+  /** Search the reference for the trace, as match.py's assess does, with the
+   *  score of every whole-second start kept for drawing. `progress` is told
+   *  how far the search has got; `yieldEvery` lets a page stay responsive. */
+  async function assess(trace, reference, first, last, progress = () => {}) {
+    const valid = trace.filter(([, hz]) => hz !== null);
+    const mean = valid.reduce((s, [, hz]) => s + hz, 0) / (valid.length || 1);
+    const spread = valid.length > 1 ? Math.sqrt(valid.reduce((s, [, hz]) => s + (hz - mean) ** 2, 0) / valid.length) : null;
+    const span = valid.length ? valid[valid.length - 1][0] - valid[0][0] : null;
+    const result = { status: "indeterminate", timeBase: reference.clock, first, last, windows: trace.length, readings: valid.length,
+      span, spread, noise: null, estimate: null, candidates: [], landscape: null, checks: [], reason: null };
+    const done = reason => ({ ...result, reason });
+    const check = (name, value, limit, pass) => result.checks.push({ name, value, limit, pass });
+    if (first > last) return done("no_reference_coverage");
+    const minimum = Math.max(MIN_READINGS, Math.ceil(MIN_TRACE_COVERAGE * trace.length));
+    check("readings", `${valid.length}`, `at least ${minimum}`, valid.length >= minimum);
+    if (valid.length < minimum) return done("insufficient_trace");
+    check("variation", `${(spread * 1000).toFixed(1)} mHz`, "at least 2.0 mHz", spread >= MIN_SPREAD_HZ);
+    if (spread < MIN_SPREAD_HZ) return done("insufficient_variation");
+    const readings = reference.readings;
+    const median = a => { const v = [...a].sort((p, q) => p - q); return v.length % 2 ? v[v.length >> 1] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2; };
+    if ((median(valid.map(v => v[1])) < GRID_MIDPOINT_HZ) !== (median([...readings.values()]) < GRID_MIDPOINT_HZ)) return done("nominal_grid_mismatch");
+    const noise = traceNoise(valid);
+    result.noise = noise;
+    const minimumPairs = Math.max(MIN_READINGS, Math.ceil(MIN_REFERENCE_OVERLAP * valid.length));
+    const prepared = prepare(valid), scores = new Map(), landscape = new Float32Array(last - first + 1).fill(NaN);
+    for (let start = first; start <= last; start++) {
+      const c = score(start, prepared, readings, minimumPairs);
+      if (c) { scores.set(start, c); landscape[start - first] = c.correlation; }
+      if ((start - first) % 4000 === 3999) await progress((start - first) / (last - first + 1));
+    }
+    result.landscape = landscape;
+    const peaks = [];
+    for (const [t, c] of scores) {
+      const l = scores.get(t - 1), r = scores.get(t + 1);
+      if ((!l || c.correlation >= l.correlation) && (!r || c.correlation >= r.correlation)) peaks.push(c);
+    }
+    peaks.sort((a, b) => b.correlation - a.correlation);
+    const ranked = peaks.slice(0, MAX_CANDIDATES).map(p => [refineStart(p, valid, readings, minimumPairs, first, last), p])
+      .sort((a, b) => b[0].correlation - a[0].correlation);
+    const refined = [];
+    for (const pair of ranked) if (refined.every(([p]) => Math.abs(pair[0].start - p.start) >= REFINE_STEP_S)) refined.push(pair);
+    result.candidates = refined.map(([p]) => p);
+    if (!refined.length) return done("no_comparable_reference");
+    check("duration", `${span.toFixed(0)} s`, `at least ${MIN_TRACE_SPAN_S} s`, span >= MIN_TRACE_SPAN_S);
+    const [best, wholeBest] = refined[0];
+    const lead = refined.length > 1 ? best.correlation - refined[1][0].correlation : null;
+    check("correlation", best.correlation.toFixed(3), `at least ${MIN_CORRELATION}`, best.correlation >= MIN_CORRELATION);
+    const edge = !scores.has(wholeBest.start - 1) || !scores.has(wholeBest.start + 1);
+    check("inside the search", edge ? "at its edge" : "inside", "inside", !edge);
+    check("lead over the runner-up", lead === null ? "no runner-up" : lead.toFixed(3), `at least ${MIN_SCORE_GAP}`, lead === null || lead >= MIN_SCORE_GAP);
+    check("gain", best.gain.toFixed(3), `${MIN_GAIN} to ${MAX_GAIN}`, best.gain >= MIN_GAIN && best.gain <= MAX_GAIN);
+    const allowed = Math.max(RESIDUAL_FLOOR_HZ, noise === null ? 0 : MAX_RESIDUAL_OVER_NOISE * noise);
+    check("residual", `${(best.rmsHz * 1000).toFixed(2)} mHz`, `at most ${(allowed * 1000).toFixed(2)} mHz`, best.rmsHz <= allowed);
+    if (span < MIN_TRACE_SPAN_S) return done("insufficient_duration");
+    if (best.correlation < MIN_CORRELATION) return done("weak_match");
+    if (edge) return done("match_at_search_edge");
+    if (lead !== null && lead < MIN_SCORE_GAP) return done("ambiguous_match");
+    if (best.gain < MIN_GAIN || best.gain > MAX_GAIN) return done("gain_mismatch");
+    if (best.rmsHz > allowed) return done("large_residual");
+    const sigma = startUncertainty(best, valid, readings, minimumPairs);
+    return { ...result, status: "candidate", estimate: { ...best, sigma } };
+  }
+
+  // ---- The demo: an hour of the Freiburg grid, and a recording made from it ----
+  function decodeDemo(text) {
+    const [head, deltas] = text.trim().split("\n");
+    const [start, first] = head.split(" ").map(Number);
+    let v = first;
+    const rows = [[start, v / 1e4]];
+    deltas.split(",").forEach((d, i) => { v += Number(d); rows.push([start + i + 1, v / 1e4]); });
+    return { clock: "utc", rows, readings: new Map(rows) };
+  }
+
+  /** A recording of a room where the grid hums at its second and fourth
+   *  harmonics, a motor runs a little slow, and the rest is noise. */
+  function synthDemo(reference, offsetS, durationS, rate, seed) {
+    const rows = reference.rows, start = rows[0][0] + offsetS, hz = s => reference.readings.get(start + s);
+    const x = new Float32Array(durationS * rate), draw = random(seed);
+    let grid = 0, motor = 0;
+    for (let s = 0; s < durationS; s++) {
+      const a = hz(s), b = hz(s + 1);
+      for (let i = 0; i < rate; i++) {
+        const f = a + (b - a) * (i + 0.5) / rate;
+        const noise = (draw() + draw() + draw() - 1.5) * 2;
+        x[s * rate + i] = 0.04 * Math.sin(2 * grid) + 0.03 * Math.sin(4 * grid) + 0.08 * Math.sin(motor) + 0.05 * Math.sin(2 * motor) + 0.06 * noise;
+        grid += TAU * f / rate;
+        motor += TAU * f * 0.9742 / rate;
+      }
+    }
+    return { samples: x, truth: start };
+  }
+
+  return { followHarmonic, soundSpan, sharedSpan, combine, spectrum, parseReference, referenceAt, searchRange, assess, traceNoise,
+           decodeDemo, synthDemo, GRID_SEARCH_HZ, NOISE_MARGIN_HZ, MAX_HARMONIC, MIN_TRACE_SPAN_S };
+})();
+globalThis.ENF = ENF;
+</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const COL = { ej: "#0B0C0B", ph: "#E6E2D6", dim: "#A9A69C", ha: "#6B7068", ra: "#232623", vi: "#FFB547" };
+const PH = [230, 226, 214], EJ = [11, 12, 11];
+const FONT = "'JetBrains Mono', ui-monospace, monospace";
+const RATE = 8000;          // the sound is decoded at this rate; the grid's lines sit far below it
+const ALL_HARMONICS = [1, 2, 3, 4, 5, 6, 7, 8];
+const NEAR_S = 120;         // "near the file's own time": starts this far either side
+
+const state = { name: null, samples: null, duration: 0, reference: null, refName: null, nominal: 50, range: "all",
+  hint: null, demoTruth: null, sources: [], selected: new Set(), combined: [], report: null, media: null, busy: 0 };
+
+// ---- Small things ----
+const pad2 = n => String(n).padStart(2, "0");
+function clock(unix, ms = true) {
+  const d = new Date(unix * 1000);
+  const s = `${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}:${pad2(d.getUTCSeconds())}`;
+  return ms ? `${s}.${String(d.getUTCMilliseconds()).padStart(3, "0")}` : s;
+}
+const day = unix => new Date(unix * 1000).toISOString().slice(0, 10);
+const startText = (t, ms = true) => state.reference && state.reference.clock === "utc" ? clock(t, ms) : `${t.toFixed(ms ? 3 : 0)} s`;
+const mmss = s => `${Math.floor(s / 60)}:${pad2(Math.floor(s % 60))}`;
+function status(text, working = false) { $("status").innerHTML = (working ? '<span class="dot"></span>' : "") + text; }
+function fail(text) { $("status").innerHTML = `<span class="error">${text}</span>`; }
+const pause = () => new Promise(r => setTimeout(r, 0));
+const key = (ch, h) => `${ch}:${h}`;
+
+function surface(canvas, cssHeight) {
+  const dpr = window.devicePixelRatio || 1, w = canvas.parentElement.clientWidth;
+  canvas.style.height = cssHeight + "px";
+  canvas.width = Math.round(w * dpr); canvas.height = Math.round(cssHeight * dpr);
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, cssHeight);
+  ctx.font = `11px ${FONT}`; ctx.textBaseline = "middle";
+  return { ctx, w, h: cssHeight };
+}
+function niceStep(range, target) {
+  const raw = range / target, p = 10 ** Math.floor(Math.log10(raw));
+  return [1, 2, 5, 10].map(m => m * p).find(s => s >= raw) || raw;
+}
+function axes(ctx, box, x0, x1, y0, y1, { xLabel, yLabel, xFormat = v => v, yFormat = v => v, xTicks = 8, yTicks = 4 }) {
+  ctx.strokeStyle = COL.ra; ctx.lineWidth = 1; ctx.fillStyle = COL.ha;
+  const X = v => box.l + (v - x0) / (x1 - x0) * box.w, Y = v => box.t + (1 - (v - y0) / (y1 - y0)) * box.h;
+  const ys = niceStep(y1 - y0, yTicks);
+  ctx.textAlign = "right";
+  for (let v = Math.ceil(y0 / ys) * ys; v <= y1 + 1e-9; v += ys) {
+    ctx.beginPath(); ctx.moveTo(box.l, Y(v) + 0.5); ctx.lineTo(box.l + box.w, Y(v) + 0.5); ctx.stroke();
+    ctx.fillText(yFormat(v), box.l - 8, Y(v));
+  }
+  const xs = niceStep(x1 - x0, xTicks);
+  ctx.textAlign = "center";
+  for (let v = Math.ceil(x0 / xs) * xs; v <= x1 + 1e-9; v += xs) ctx.fillText(xFormat(v), X(v), box.t + box.h + 14);
+  if (xLabel) { ctx.textAlign = "right"; ctx.fillText(xLabel, box.l + box.w, box.t + box.h + 30); }
+  if (yLabel) { ctx.textAlign = "left"; ctx.fillText(yLabel, box.l, box.t - 12); }
+  return { X, Y };
+}
+function dot(ctx, x, y, r, color) { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.fill(); }
+
+// ---- What the file says about itself ----
+// Android names a video after the moment the button was pressed, in local
+// time, and writes the container's creation time when it finishes. Neither is
+// a measurement; the page shows both beside what the grid says.
+function metadataHint(name, buffer) {
+  const hint = {};
+  const m = /(\d{4})(\d{2})(\d{2})[_-](\d{2})(\d{2})(\d{2})(\d{3})?/.exec(name);
+  if (m) hint.named = new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6], +(m[7] || 0)).getTime() / 1000;
+  try {
+    const view = new DataView(buffer), at = (o, n) => String.fromCharCode(...new Uint8Array(buffer, o, n));
+    for (let o = 0; o + 8 <= view.byteLength;) {
+      let size = view.getUint32(o); const type = at(o + 4, 4);
+      if (size === 1) size = Number(view.getBigUint64(o + 8)); else if (size === 0) size = view.byteLength - o;
+      if (size < 8) break;
+      if (type === "moov") {
+        for (let p = o + 8; p + 8 <= o + size;) {
+          const s = view.getUint32(p);
+          if (at(p + 4, 4) === "mvhd") {
+            const v = view.getUint8(p + 8), q = p + 12;
+            const created = v === 1 ? Number(view.getBigUint64(q)) : view.getUint32(q);
+            const scale = view.getUint32(q + (v === 1 ? 16 : 8));
+            const duration = v === 1 ? Number(view.getBigUint64(q + 20)) : view.getUint32(q + 12);
+            if (created > 0) { hint.finished = created - 2082844800; hint.length = duration / scale; }
+            break;
+          }
+          if (s < 8) break;
+          p += s;
+        }
+        break;
+      }
+      o += size;
+    }
+  } catch { /* not an MP4: the name is all there is */ }
+  if (hint.finished && hint.length) hint.began = hint.finished - hint.length;
+  hint.best = hint.began ?? hint.named ?? null;
+  return hint;
+}
+
+// ---- Loading ----
+async function loadMedia(file) {
+  state.busy++;
+  try {
+    status(`Reading ${file.name}`, true);
+    const buffer = await file.arrayBuffer();
+    const hint = metadataHint(file.name, buffer);
+    status("Decoding the sound", true); await pause();
+    const audio = await new OfflineAudioContext(1, 1, RATE).decodeAudioData(buffer);
+    const samples = Array.from({ length: audio.numberOfChannels }, (_, c) => audio.getChannelData(c));
+    if (state.media) URL.revokeObjectURL(state.media);
+    state.media = URL.createObjectURL(file);
+    const video = /^video\//.test(file.type) || /\.(mp4|mov|mkv|webm|m4v)$/i.test(file.name);
+    $("media-box").innerHTML = "";
+    const el = document.createElement(video ? "video" : "audio");
+    el.src = state.media; el.controls = true; el.preload = "metadata"; el.playsInline = true; el.id = "player-el";
+    $("media-box").appendChild(el);
+    el.addEventListener("play", () => requestAnimationFrame(follow));
+    el.addEventListener("seeked", drawPlayheads);
+    Object.assign(state, { name: file.name, samples, duration: audio.duration, hint, demoTruth: null });
+    $("media-name").textContent = file.name; $("drop-media").classList.add("done");
+    $("media-note").textContent = `${mmss(audio.duration)} of sound, ${samples.length} channel${samples.length > 1 ? "s" : ""}`;
+    await analyze();
+  } catch (e) {
+    fail(`${file.name} could not be read as sound here (${e.message || e}). A WAV made with ffmpeg always works.`);
+  } finally { state.busy--; }
+}
+
+async function loadReference(file) {
+  try {
+    const reference = ENF.parseReference(await file.text());
+    Object.assign(state, { reference, refName: file.name });
+    showReference();
+    await search();
+  } catch (e) { fail(`${file.name}: ${e.message}`); }
+}
+
+function showReference() {
+  const r = state.reference.rows, first = r[0][0], last = r[r.length - 1][0];
+  $("ref-name").textContent = state.refName; $("drop-ref").classList.add("done");
+  $("ref-note").textContent = state.reference.clock === "utc"
+    ? `${r.length} readings, ${day(first)} ${clock(first, false)} to ${clock(last, false)} UTC`
+    : `${r.length} readings, ${first} to ${last} s on its own clock`;
+  updateRange();
+}
+
+async function demo() {
+  state.busy++;
+  try {
+    status("Making five minutes of a humming room", true); await pause();
+    const reference = ENF.decodeDemo($("demo-reference").textContent);
+    const made = ENF.synthDemo(reference, 917, 300, RATE, 7);
+    if (state.media) { URL.revokeObjectURL(state.media); state.media = null; }
+    $("media-box").innerHTML = "";
+    Object.assign(state, { name: "demo", samples: [made.samples], duration: 300, hint: null, demoTruth: made.truth,
+      reference, refName: "Freiburg, 9 Nov 2026, 19:00 to 20:00 UTC" });
+    $("media-name").textContent = "The demo room"; $("drop-media").classList.add("done");
+    $("media-note").textContent = "5:00 of made-up sound, 1 channel. Where it starts is hidden in it.";
+    showReference();
+    await analyze();
+  } finally { state.busy--; }
+}
+
+// ---- Measuring ----
+async function analyze() {
+  $("player").hidden = false;
+  $("player").classList.toggle("solo", !state.media);
+  $("media-box").hidden = !state.media;
+  showFacts();
+  const span = ENF.sharedSpan(ALL_HARMONICS);
+  state.sources = [];
+  for (let c = 0; c < state.samples.length; c++) {
+    const sound = ENF.soundSpan(state.samples[c], RATE);
+    for (const h of ALL_HARMONICS) {
+      status(`Following ${state.nominal * h} Hz on channel ${c + 1}`, true); await pause();
+      const s = ENF.followHarmonic(state.samples[c], RATE, state.nominal, h, span, sound);
+      s.channel = c + 1;
+      s.readings = s.windows.filter(w => w.hz !== null).length;
+      state.sources.push(s);
+    }
+  }
+  // Use what reads well: half the windows or more, or failing that the best
+  // one if it reads a fifth of them.
+  const share = s => s.readings / Math.max(1, s.windows.length);
+  let use = state.sources.filter(s => share(s) >= 0.5);
+  if (!use.length) { const best = [...state.sources].sort((a, b) => share(b) - share(a))[0]; if (best && share(best) >= 0.2) use = [best]; }
+  state.selected = new Set(use.map(s => key(s.channel, s.harmonic)));
+  status("Drawing", true); await pause();
+  const mix = new Float32Array(state.samples[0].length);
+  for (const ch of state.samples) for (let i = 0; i < mix.length; i++) mix[i] += ch[i] / state.samples.length;
+  state.spectrum = ENF.spectrum(mix, RATE, 20, state.nominal * 8 + 25);
+  for (const id of ["s-spectrum", "s-strips", "s-trace"]) $(id).hidden = false;
+  drawSpectrum(); buildStrips();
+  await recombine();
+}
+
+async function recombine() {
+  const chosen = state.sources.filter(s => state.selected.has(key(s.channel, s.harmonic)));
+  state.combined = chosen.length ? ENF.combine(chosen) : [];
+  drawTrace();
+  await search();
+}
+
+async function search() {
+  const trace = state.combined.map(w => [w.t, w.hz]);
+  if (!state.reference || !state.samples) { status(state.samples ? "Now the grid's reference, to search it." : ""); return; }
+  if (!trace.some(([, hz]) => hz !== null)) {
+    state.report = null; status("None of the chosen strips holds a grid line, so there is nothing to search for.");
+    for (const id of ["s-search", "s-fit", "s-verdict"]) $(id).hidden = true;
+    return;
+  }
+  state.busy++;
+  try {
+    let [first, last] = ENF.searchRange(trace, state.reference);
+    if (state.range === "near" && state.hint && state.hint.best) {
+      first = Math.max(first, Math.floor(state.hint.best - NEAR_S)); last = Math.min(last, Math.ceil(state.hint.best + NEAR_S));
+    }
+    state.report = await ENF.assess(trace, state.reference, first, last, async f => {
+      status(`Searching the reference: ${(f * 100).toFixed(0)}%`, true); await pause();
+    });
+    status(state.report.status === "candidate" ? "Done." : "Done, without an estimate. Step 07 says why.");
+    for (const id of ["s-search", "s-fit", "s-verdict"]) $(id).hidden = false;
+    drawSearch(); drawFit(); drawVerdict();
+  } finally { state.busy--; }
+}
+
+function updateRange() {
+  const near = $("range-near"), ok = state.hint && state.hint.best && state.reference && state.reference.clock === "utc";
+  near.disabled = !ok;
+  if (!ok && state.range === "near") setRange("all");
+}
+function setRange(range) {
+  state.range = range;
+  document.querySelectorAll("[data-range]").forEach(b => b.classList.toggle("on", b.dataset.range === range));
+}
+
+function showFacts() {
+  const f = $("facts"), rows = [];
+  rows.push(["Sound", `${mmss(state.duration)} <small>· ${state.samples.length} channel${state.samples.length > 1 ? "s" : ""}, read at ${RATE / 1000} kHz</small>`]);
+  const h = state.hint || {};
+  if (h.named) rows.push(["Its name says", `${clock(h.named, true)} UTC <small>· read in this browser's time zone</small>`]);
+  if (h.finished) rows.push(["Its container says", `finished ${clock(h.finished, false)} UTC <small>· to the second</small>`]);
+  if (h.began) rows.push(["So it began about", `${clock(h.began, true)} UTC <small>· minus ${h.length.toFixed(1)} s</small>`]);
+  if (!h.named && !h.finished) rows.push(["Its own time", "<small>none in the name or the container</small>"]);
+  rows.push(["", "<small>The file's claims, not measurements. Step 07 sets the grid's answer beside them.</small>"]);
+  f.innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
+  updateRange();
+}
+
+// ---- 02: the spectrum ----
+function drawSpectrum() {
+  const sp = state.spectrum, { ctx, w, h } = surface($("c-spectrum"), 270), nominal = state.nominal;
+  const box = { l: 56, t: 34, w: w - 72, h: h - 68 };
+  const lo = sp.f0, hi = sp.f0 + sp.df * (sp.db.length - 1);
+  const top = Math.max(...sp.db), floor = top - 70;
+  const { X, Y } = axes(ctx, box, lo, hi, floor - top, 0, { xLabel: "Hz", yLabel: "dB below the strongest line", xTicks: 9 });
+  const span = ENF.sharedSpan(ALL_HARMONICS), found = [];
+  for (const hm of ALL_HARMONICS) {
+    const c = nominal * hm, s = ENF.GRID_SEARCH_HZ * hm;
+    ctx.fillStyle = "rgba(230,226,214,0.05)"; ctx.fillRect(X(c - span), box.t, X(c + span) - X(c - span), box.h);
+    ctx.fillStyle = "rgba(230,226,214,0.16)"; ctx.fillRect(X(c - s), box.t, Math.max(1.5, X(c + s) - X(c - s)), box.h);
+    // The strongest line near the harmonic, and whether it can be the grid.
+    // The strongest line inside the grid's band and the strongest beside it.
+    const near = [], best = { true: -1, false: -1 };
+    for (let k = 0; k < sp.db.length; k++) {
+      const f = sp.f0 + k * sp.df;
+      if (Math.abs(f - c) >= span) continue;
+      near.push(sp.db[k]);
+      const inside = Math.abs(f - c) <= s;
+      if (best[inside] < 0 || sp.db[k] > sp.db[best[inside]]) best[inside] = k;
+    }
+    near.sort((a, b) => a - b);
+    const floorHere = near[near.length >> 1];
+    for (const inside of [true, false])
+      if (best[inside] >= 0) found.push({ f: sp.f0 + best[inside] * sp.df, db: sp.db[best[inside]], rise: sp.db[best[inside]] - floorHere, inside, c });
+  }
+  ctx.strokeStyle = COL.ph; ctx.lineWidth = 1; ctx.beginPath();
+  // One vertical stroke per pixel column: its lowest to its highest value.
+  let col = -1, mn = 0, mx = 0;
+  const flush = () => { if (col >= 0) { ctx.moveTo(col + 0.5, Y(mn - top)); ctx.lineTo(col + 0.5, Y(mx - top) - 0.5); } };
+  for (let k = 0; k < sp.db.length; k++) {
+    const x = Math.round(X(sp.f0 + k * sp.df)), v = Math.max(floor, sp.db[k]);
+    if (x !== col) { flush(); col = x; mn = mx = v; } else { mn = Math.min(mn, v); mx = Math.max(mx, v); }
+  }
+  flush(); ctx.stroke();
+  // A line worth naming stands 15 dB over the median of its own band.
+  const strong = found.filter(p => p.rise > 15);
+  for (const p of strong) {
+    const x = X(p.f), y = Y(p.db - top);
+    ctx.strokeStyle = COL.ph; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(x, y - 7, 3.5, 0, 2 * Math.PI);
+    if (p.inside) { ctx.fillStyle = COL.ph; ctx.fill(); } else ctx.stroke();
+  }
+  const outside = strong.filter(p => !p.inside), inside = strong.filter(p => p.inside);
+  $("cap-spectrum").innerHTML = (inside.length ? `Filled: a line inside a grid band, at ${inside.map(p => p.f.toFixed(2)).join(", ")} Hz. ` : "No strong line inside a grid band. ")
+    + (outside.length ? `Hollow: a strong line just outside, at ${outside.map(p => p.f.toFixed(2)).join(", ")} Hz, which the grid cannot make.` : "");
+}
+
+// ---- 03: one strip per channel and harmonic ----
+function buildStrips() {
+  const box = $("strips"), channels = state.samples.length;
+  box.style.gridTemplateColumns = `repeat(${channels}, minmax(0, 1fr))`;
+  box.innerHTML = "";
+  for (let c = 1; c <= channels; c++) {
+    const head = document.createElement("div"); head.className = "colhead"; head.textContent = `CHANNEL ${c}`;
+    head.style.gridColumn = String(c); head.style.gridRow = "1"; box.appendChild(head);
+  }
+  state.sources.forEach(s => {
+    const div = document.createElement("div");
+    div.className = "strip"; div.style.gridColumn = String(s.channel); div.style.gridRow = String(s.harmonic + 1);
+    div.innerHTML = `<div class="h"><b>${state.nominal * s.harmonic} Hz</b><span>${s.readings}/${s.windows.length}</span></div>
+      <div class="chart"><canvas></canvas><canvas class="over"></canvas></div>`;
+    div.addEventListener("click", async () => {
+      if (state.busy) return;
+      const k = key(s.channel, s.harmonic);
+      state.selected.has(k) ? state.selected.delete(k) : state.selected.add(k);
+      div.classList.toggle("on", state.selected.has(k));
+      await recombine();
+    });
+    div.addEventListener("mousemove", e => {
+      const r = div.querySelector("canvas").getBoundingClientRect(), t = (e.clientX - r.left - 4) / (r.width - 8) * state.duration;
+      const win = s.windows.reduce((a, b) => Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a, s.windows[0]);
+      if (!win) return;
+      $("cap-strips").textContent = `${state.nominal * s.harmonic} Hz, channel ${s.channel}, ${win.t.toFixed(1)} s: `
+        + (win.hz === null ? win.reason : `${win.hz.toFixed(4)} Hz ± ${(win.sigma * 1000).toFixed(1)} mHz, ${win.snrDb.toFixed(1)} dB over the noise`);
+    });
+    div.classList.toggle("on", state.selected.has(key(s.channel, s.harmonic)));
+    s.el = div; box.appendChild(div);
+  });
+  drawStrips();
+}
+
+function drawStrips() {
+  for (const s of state.sources) {
+    if (!s.el) continue;
+    const canvas = s.el.querySelector("canvas"), { ctx, w, h } = surface(canvas, 60);
+    const box = { l: 4, t: 2, w: w - 8, h: h - 10 }, cols = s.windows.length, rows = s.windows.length ? s.windows[0].row.length : 0;
+    if (!cols || !rows) continue;
+    // The heat map: each window's spectrum over the span, dB over its noise.
+    const img = document.createElement("canvas"); img.width = cols; img.height = rows;
+    const ic = img.getContext("2d"), data = ic.createImageData(cols, rows);
+    s.windows.forEach((win, x) => {
+      for (let y = 0; y < rows; y++) {
+        const v = Math.max(0, Math.min(1, win.row[y] / 24)) ** 0.9, p = ((rows - 1 - y) * cols + x) * 4;
+        for (let c = 0; c < 3; c++) data.data[p + c] = EJ[c] + (PH[c] - EJ[c]) * v * 0.85;
+        data.data[p + 3] = 255;
+      }
+    });
+    ic.putImageData(data, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    const t0 = s.windows[0].t, t1 = s.windows[cols - 1].t, X = t => box.l + t / state.duration * box.w;
+    const half = (t1 - t0) / Math.max(1, cols - 1) / 2;
+    ctx.drawImage(img, X(t0 - half), box.t, X(t1 + half) - X(t0 - half), box.h);
+    const Y = f => box.t + (1 - (f + s.spanHz) / (2 * s.spanHz)) * box.h;
+    ctx.strokeStyle = "rgba(230,226,214,0.35)"; ctx.setLineDash([2, 3]); ctx.lineWidth = 1;
+    for (const f of [-s.searchHz, s.searchHz]) { ctx.beginPath(); ctx.moveTo(box.l, Y(f) + 0.5); ctx.lineTo(box.l + box.w, Y(f) + 0.5); ctx.stroke(); }
+    ctx.setLineDash([]);
+    for (const win of s.windows) {
+      if (win.hz !== null) dot(ctx, X(win.t), Y((win.hz - state.nominal) * s.harmonic), 1.7, COL.ph);
+      else { ctx.fillStyle = COL.ha; ctx.fillRect(X(win.t) - 0.5, h - 6, 1, 4); }
+    }
+  }
+}
+
+// ---- 04: the trace ----
+function traceBox(w, h) { return { l: 64, t: 24, w: w - 80, h: h - 58 }; }
+function traceScale() {
+  const vals = state.combined.filter(w => w.hz !== null).map(w => (w.hz - state.nominal) * 1000).sort((a, b) => a - b);
+  if (!vals.length) return [-50, 50];
+  const lo = vals[Math.floor(vals.length * 0.02)], hi = vals[Math.ceil(vals.length * 0.98) - 1], pad = Math.max(5, (hi - lo) * 0.25);
+  return [lo - pad, hi + pad];
+}
+function drawTrace() {
+  const { ctx, w, h } = surface($("c-trace"), 230), box = traceBox(w, h), [y0, y1] = traceScale();
+  const { X, Y } = axes(ctx, box, 0, state.duration, y0, y1, { xLabel: "seconds into the recording", yLabel: `mHz from ${state.nominal} Hz`, xFormat: v => v.toFixed(0) });
+  for (const s of state.sources) if (state.selected.has(key(s.channel, s.harmonic)))
+    for (const win of s.windows) if (win.hz !== null) dot(ctx, X(win.t), Y((win.hz - state.nominal) * 1000), 1.4, "rgba(107,112,104,0.8)");
+  ctx.strokeStyle = COL.ph; ctx.lineWidth = 1.2; ctx.beginPath();
+  let prev = null;
+  for (const win of state.combined) {
+    if (win.hz === null) { prev = null; continue; }
+    const x = X(win.t), y = Y((win.hz - state.nominal) * 1000);
+    if (prev && win.t - prev < 6) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+    prev = win.t;
+  }
+  ctx.stroke();
+  for (const win of state.combined) if (win.hz !== null) dot(ctx, X(win.t), Y((win.hz - state.nominal) * 1000), 2.2, COL.ph);
+  const used = state.combined.filter(w => w.hz !== null).length, chosen = state.selected.size;
+  $("cap-trace").textContent = chosen
+    ? `${used} of ${state.combined.length} windows hold a reading from ${chosen} strip${chosen > 1 ? "s" : ""}. Grey: each strip's own readings.`
+    : "No strip chosen. Click one in step 03.";
+  drawPlayheads();
+}
+
+// ---- 05: the search ----
+function drawSearch() {
+  const rep = state.report, { ctx, w, h } = surface($("c-search"), 250), box = { l: 64, t: 26, w: w - 80, h: h - 60 };
+  if (!rep.landscape) { $("cap-search").textContent = "No search ran: " + reasonText(rep.reason); return; }
+  const utc = rep.timeBase === "utc", fmt = v => utc ? clock(v, false).slice(0, 5) : v.toFixed(0);
+  const { X, Y } = axes(ctx, box, rep.first, rep.last + 1, -0.25, 1, { xLabel: utc ? "start, UTC" : "start, s", yLabel: "fit (correlation)", xFormat: fmt, xTicks: 8 });
+  ctx.strokeStyle = "rgba(230,226,214,0.35)"; ctx.setLineDash([3, 4]);
+  ctx.beginPath(); ctx.moveTo(box.l, Y(0.85) + 0.5); ctx.lineTo(box.l + box.w, Y(0.85) + 0.5); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = COL.ha; ctx.textAlign = "right"; ctx.fillText("0.85", box.l + box.w, Y(0.85) - 8);
+  // Each pixel column: its highest fit, drawn as a bar from the floor.
+  const L = rep.landscape, n = L.length, cols = Math.max(1, Math.round(box.w));
+  ctx.fillStyle = "rgba(169,166,156,0.55)";
+  for (let c = 0; c < cols; c++) {
+    let m = -Infinity;
+    for (let i = Math.floor(c * n / cols); i < Math.max(Math.floor((c + 1) * n / cols), Math.floor(c * n / cols) + 1) && i < n; i++) if (L[i] > m) m = L[i];
+    if (m > -0.25) ctx.fillRect(box.l + c, Y(m), 1, Y(-0.25) - Y(m));
+  }
+  const cand = rep.candidates.slice(0, 3);
+  cand.forEach((c, i) => {
+    const x = X(c.start), y = Y(c.correlation);
+    if (i === 0) dot(ctx, x, y, 4.5, rep.status === "candidate" ? COL.vi : COL.ph);
+    else { ctx.strokeStyle = COL.ph; ctx.beginPath(); ctx.arc(x, y, 3.5, 0, 2 * Math.PI); ctx.stroke(); }
+    ctx.fillStyle = i === 0 ? COL.ph : COL.dim; ctx.textAlign = x > box.l + box.w - 120 ? "right" : "left";
+    ctx.fillText(`${startText(c.start)} · ${c.correlation.toFixed(3)}`, x + (ctx.textAlign === "left" ? 9 : -9), y - 10 - i * 2);
+  });
+  if (state.demoTruth !== null) {
+    const x = X(state.demoTruth), y = box.t + box.h + 26;
+    ctx.fillStyle = COL.dim; ctx.beginPath(); ctx.moveTo(x, y - 6); ctx.lineTo(x - 4, y + 1); ctx.lineTo(x + 4, y + 1); ctx.fill();
+    ctx.textAlign = "left"; ctx.fillText("where the demo hid it", x + 9, y - 2);
+  }
+  const lead = cand.length > 1 ? (cand[0].correlation - cand[1].correlation).toFixed(3) : "no runner-up";
+  $("cap-search").textContent = `${n.toLocaleString("en")} starts tried. The best fits ${cand[0].correlation.toFixed(3)}, ahead of the next distinct start by ${lead}; 0.05 is the least that counts.`;
+}
+
+// ---- 06: side by side ----
+function fitStart() { const r = state.report; return r && (r.estimate ? r.estimate.start : r.candidates[0] && r.candidates[0].start); }
+function drawFit() {
+  const start = fitStart(), { ctx, w, h } = surface($("c-fit"), 300);
+  if (start === undefined || start === null) { $("cap-fit").textContent = ""; return; }
+  const readings = state.reference.readings, pts = [];
+  for (const win of state.combined) if (win.hz !== null) { const y = ENF.referenceAt(start + win.t, readings); if (y !== null) pts.push([win.t, win.hz, y]); }
+  if (!pts.length) return;
+  const mx = pts.reduce((s, p) => s + p[1], 0) / pts.length, my = pts.reduce((s, p) => s + p[2], 0) / pts.length;
+  const curve = [];
+  for (let t = 0; t <= state.duration; t += 0.5) { const y = ENF.referenceAt(start + t, readings); curve.push([t, y === null ? null : (y - my) * 1000]); }
+  const all = pts.flatMap(p => [(p[1] - mx) * 1000, (p[2] - my) * 1000]), lim = Math.max(8, ...all.map(Math.abs)) * 1.15;
+  const top = { l: 64, t: 24, w: w - 80, h: 180 }, bottom = { l: 64, t: 236, w: w - 80, h: 34 };
+  const { X, Y } = axes(ctx, top, 0, state.duration, -lim, lim, { yLabel: "mHz from each one's mean", xFormat: v => v.toFixed(0) });
+  ctx.strokeStyle = COL.ha; ctx.lineWidth = 1.6; ctx.beginPath();
+  let on = false;
+  for (const [t, v] of curve) { if (v === null) { on = false; continue; } on ? ctx.lineTo(X(t), Y(v)) : ctx.moveTo(X(t), Y(v)); on = true; }
+  ctx.stroke();
+  for (const p of pts) dot(ctx, X(p[0]), Y((p[1] - mx) * 1000), 2.2, COL.ph);
+  const res = pts.map(p => (p[1] - mx - (p[2] - my)) * 1000), rl = Math.max(4, ...res.map(Math.abs));
+  const Yr = v => bottom.t + (1 - (v + rl) / (2 * rl)) * bottom.h;
+  ctx.strokeStyle = COL.ra; ctx.beginPath(); ctx.moveTo(bottom.l, Yr(0) + 0.5); ctx.lineTo(bottom.l + bottom.w, Yr(0) + 0.5); ctx.stroke();
+  for (let i = 0; i < pts.length; i++) { ctx.fillStyle = COL.dim; ctx.fillRect(X(pts[i][0]) - 0.5, Math.min(Yr(0), Yr(res[i])), 1.5, Math.abs(Yr(res[i]) - Yr(0)) + 0.5); }
+  ctx.fillStyle = COL.ha; ctx.textAlign = "left"; ctx.fillText(`left over, ±${rl.toFixed(0)} mHz`, bottom.l, bottom.t + bottom.h + 14);
+  const r = state.report, tag = r.estimate ? "the estimate" : "the best candidate, which is not an estimate";
+  $("cap-fit").textContent = `Grey line: the grid from ${startText(start)} on, averaged as the recording's windows were. Dots: the trace. At ${tag}.`;
+  drawPlayheads();
+}
+
+// ---- 07: the verdict ----
+const REASONS = {
+  insufficient_trace: "Too few windows hold a grid line to search with.",
+  insufficient_variation: "The trace barely moves, so there is nothing in it to recognise.",
+  nominal_grid_mismatch: "The recording and the reference are on different grids: one at 50 Hz, the other at 60.",
+  no_reference_coverage: "The reference covers no start this recording could have had.",
+  no_comparable_reference: "The reference covers no start this recording could have had.",
+  insufficient_duration: "Under 170 seconds of trace. A stretch that short looks too much like too many others.",
+  weak_match: "Even the best start fits under 0.85.",
+  match_at_search_edge: "The best start sits at the edge of the search, so a better one may lie beyond it.",
+  ambiguous_match: "Another start fits almost as well, so neither can be called the answer.",
+  gain_mismatch: "The trace swings at a different scale from the grid, so it may follow something else, such as a motor.",
+  large_residual: "What is left after the fit is far larger than the trace's own noise.",
+};
+const reasonText = r => REASONS[r] || r;
+function drawVerdict() {
+  const r = state.report, v = $("verdict");
+  let html;
+  if (r.estimate) {
+    const e = r.estimate, sigma = e.sigma === null ? "wider than ±5 s" : `± ${e.sigma < 0.1 ? e.sigma.toFixed(3) : e.sigma.toFixed(2)} s`;
+    html = `<div class="badge ok">ESTIMATE</div><div class="big">${startText(e.start)}<small>${r.timeBase === "utc" ? "UTC" : ""}</small></div>
+      <div class="sub">${r.timeBase === "utc" ? day(e.start) + ", " : ""}${sigma}, one sigma from the trace's own noise. It does not cover the reference's own timing.</div>`;
+  } else {
+    const c = r.candidates[0];
+    html = `<div class="badge">NO ESTIMATE</div><div class="big" style="font-size:40px">${reasonText(r.reason)}</div>`
+      + (c ? `<div class="sub">The best start was ${startText(c.start)}${r.timeBase === "utc" ? " UTC" : ""}, fitting ${c.correlation.toFixed(3)}.</div>` : "");
+  }
+  const best = r.estimate ? r.estimate.start : r.candidates[0] && r.candidates[0].start;
+  if (best !== undefined && state.demoTruth !== null)
+    html += `<div class="sub">The demo hid its start at <b>${startText(state.demoTruth)}</b>, ${Math.abs(best - state.demoTruth).toFixed(3)} s from the grid's answer.</div>`;
+  const hint = state.hint;
+  if (best !== undefined && hint && r.timeBase === "utc") {
+    if (hint.began) html += `<div class="sub">The container's own times say about ${clock(hint.began)}, ${(best - hint.began >= 0 ? "+" : "") + (best - hint.began).toFixed(2)} s from it.</div>`;
+    if (hint.named) html += `<div class="sub">The file name says ${clock(hint.named)}, ${(best - hint.named >= 0 ? "+" : "") + (best - hint.named).toFixed(2)} s from it.</div>`;
+  }
+  v.innerHTML = html;
+  $("checks").innerHTML = r.checks.map(c => `<tr class="${c.pass ? "pass" : "fail"}"><td><span class="mark"></span></td><td>${c.name}</td><td class="v">${c.value}</td><td class="l">${c.limit}</td></tr>`).join("");
+}
+
+// ---- The playhead ----
+function mediaTime() { const el = $("player-el"); return el ? el.currentTime : null; }
+function drawPlayheads() {
+  const t = mediaTime();
+  for (const [id, box] of [["o-trace", traceBox], ["o-fit", (w) => ({ l: 64, t: 24, w: w - 80, h: 246 })]]) {
+    const canvas = $(id), base = canvas.previousElementSibling;
+    if (!base || !base.style.height) continue;
+    const { ctx, w, h } = surface(canvas, parseFloat(base.style.height));
+    if (t === null || !state.duration) continue;
+    const b = box(w, h), x = b.l + t / state.duration * b.w;
+    ctx.strokeStyle = "rgba(230,226,214,0.6)"; ctx.beginPath(); ctx.moveTo(x + 0.5, b.t); ctx.lineTo(x + 0.5, b.t + b.h); ctx.stroke();
+    dot(ctx, x + 0.5, b.t - 2, 3.5, COL.vi);
+  }
+  for (const s of state.sources) {
+    if (!s.el) continue;
+    const canvas = s.el.querySelectorAll("canvas")[1], { ctx, w, h } = surface(canvas, 60);
+    if (t === null) continue;
+    const x = 4 + t / state.duration * (w - 8);
+    ctx.fillStyle = "rgba(230,226,214,0.85)"; ctx.fillRect(x, 0, 1, h);
+  }
+}
+function follow() {
+  drawPlayheads();
+  const el = $("player-el");
+  if (el && !el.paused) requestAnimationFrame(follow);
+}
+
+// ---- Saving ----
+function save(name, text, type) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+$("save-trace").addEventListener("click", () => {
+  const lines = ["elapsed_s,frequency_hz,tone_sigma_hz,reason,sources"].concat(state.combined.map(w => w.hz === null
+    ? `${w.t.toFixed(9)},,,"${(w.reason || "").replace(/"/g, '""')}",0` : `${w.t.toFixed(9)},${w.hz.toFixed(9)},${w.sigma.toExponential(6)},,${w.sources}`));
+  save((state.name || "trace").replace(/\.\w+$/, "") + "-trace.csv", lines.join("\n") + "\n", "text/csv");
+});
+$("save-report").addEventListener("click", () => {
+  const r = state.report;
+  const out = { recording: state.name, reference: state.refName, status: r.status, reason: r.reason, time_base: r.timeBase,
+    estimate: r.estimate && { start: r.estimate.start, start_utc: r.timeBase === "utc" ? new Date(r.estimate.start * 1000).toISOString() : undefined,
+      sigma_s: r.estimate.sigma, correlation: r.estimate.correlation, gain: r.estimate.gain, centered_rms_hz: r.estimate.rmsHz },
+    candidates: r.candidates.map(c => ({ start: c.start, correlation: c.correlation, gain: c.gain, centered_rms_hz: c.rmsHz })),
+    checks: r.checks, strips: [...state.selected], file_says: state.hint };
+  save((state.name || "report").replace(/\.\w+$/, "") + "-report.json", JSON.stringify(out, null, 2) + "\n", "application/json");
+});
+
+// ---- Wiring ----
+function dropZone(id, input, load) {
+  const zone = $(id);
+  $(input).addEventListener("change", e => { const f = e.target.files[0]; if (f) load(f); e.target.value = ""; });
+  zone.addEventListener("dragover", e => { e.preventDefault(); zone.classList.add("over"); });
+  zone.addEventListener("dragleave", () => zone.classList.remove("over"));
+  zone.addEventListener("drop", e => { e.preventDefault(); e.stopPropagation(); zone.classList.remove("over"); const f = e.dataTransfer.files[0]; if (f) load(f); });
+}
+dropZone("drop-media", "in-media", f => !state.busy && loadMedia(f));
+dropZone("drop-ref", "in-ref", f => !state.busy && loadReference(f));
+// A file dropped anywhere else goes where its kind belongs.
+addEventListener("dragover", e => e.preventDefault());
+addEventListener("drop", e => {
+  e.preventDefault();
+  for (const f of e.dataTransfer.files) /\.(json|csv)$/i.test(f.name) ? loadReference(f) : loadMedia(f);
+});
+$("demo").addEventListener("click", () => !state.busy && demo());
+document.querySelectorAll("[data-nominal]").forEach(b => b.addEventListener("click", async () => {
+  if (state.busy) return;
+  state.nominal = +b.dataset.nominal;
+  document.querySelectorAll("[data-nominal]").forEach(x => x.classList.toggle("on", x === b));
+  if (state.samples) await analyze();
+}));
+document.querySelectorAll("[data-range]").forEach(b => b.addEventListener("click", async () => {
+  if (state.busy || b.disabled) return;
+  setRange(b.dataset.range);
+  if (state.samples) await search();
+}));
+let resizeTimer = 0;
+addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    if (!state.samples) return;
+    drawSpectrum(); drawStrips(); drawTrace();
+    if (state.report) { drawSearch(); drawFit(); }
+  }, 120);
+});
+status("Drop a recording and a reference, or try the demo.");
+// ?demo runs the demo as the page opens.
+if (new URLSearchParams(location.search).has("demo")) demo();
+</script>
+</body>
+</html>

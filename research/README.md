@@ -10,3 +10,6 @@ the numbers are made and what they do and do not show).
 - [The ionosphere, live](ionosphere/): time-signal carriers off the sky,
   measured to a few thousandths of a hertz, and the sun rising over their
   paths. A pair in one capture cancels your radio's own drift.
+- [The hum as a clock](enf/): when a recording was made, read from the
+  mains hum in it and a day of the grid's log. This one needs no radio,
+  only a phone and something that hums.
