@@ -199,6 +199,18 @@ pub async fn run(
             anyhow::bail!("{reason}");
         }
     }
+    // With no screen nobody hears the speakers, so what is listened to goes
+    // where gqrx sends it, for a decoder, or `nc -lu 7355 | aplay -f S16_LE
+    // -r 48000`, to take. A client moves or stops it with audio_sink.
+    if let Reply::Refused { reason } = engine.apply(Command::AudioSink {
+        sink: monas::signal::listen::settings::SinkSetting::Udp {
+            on: true,
+            to: None,
+            stereo: None,
+        },
+    }) {
+        anyhow::bail!("{reason}");
+    }
     engine.apply(Command::Stream { on: true });
     // Bound before anything streams: an address already taken is said
     // before the radio is put to work.

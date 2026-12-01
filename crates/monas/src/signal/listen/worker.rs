@@ -25,6 +25,7 @@ use rustfft::num_complex::Complex;
 use super::clock::ClockFollower;
 use super::ring::{SoundRing, RATE_HZ, TARGET_S};
 use super::{Channel, Demodulator, RateConverter, Sound, Squelch, SquelchKind};
+use crate::audio::udp::{UdpSink, UdpTarget};
 use crate::hardware::{SampleGeometry, StreamBlock};
 use crate::signal::stream::plan_block;
 use crate::state::listen::{Heard, ListenTuning};
@@ -34,6 +35,8 @@ use crate::state::SdrMetrics;
 const FADE_S: f64 = 0.005;
 /// How long a change of volume takes, seconds: a step would click.
 const VOLUME_S: f64 = 0.01;
+/// The name the UDP sink goes by among the sinks.
+pub const UDP_SINK: &str = "udp";
 /// How much one block moves the load reading, as the pager's.
 const LOAD_ALPHA: f64 = 0.05;
 /// The feed's depth, blocks: a quarter of a second at a fast radio's rate
@@ -174,6 +177,8 @@ struct Session {
     left: Vec<f32>,
     right: Vec<f32>,
     load: Option<f64>,
+    /// The UDP sink, or why it could not be opened, with what was asked.
+    udp: Option<Result<UdpSink, (UdpTarget, String)>>,
 }
 
 impl Session {
@@ -193,15 +198,30 @@ impl Session {
             left: Vec::new(),
             right: Vec::new(),
             load: None,
+            udp: None,
         }
     }
 
     fn block(&mut self, b: &StreamBlock, state: &Mutex<SdrMetrics>, ring: &SoundRing) {
-        let (tuning, squelch, volume) = {
+        let (tuning, squelch, volume, udp) = {
             let m = state.lock().unwrap_or_else(|e| e.into_inner());
             let l = &m.listen;
-            (l.tuning, l.squelch, if l.muted { 0.0 } else { l.volume })
+            (
+                l.tuning,
+                l.squelch,
+                if l.muted { 0.0 } else { l.volume },
+                l.udp,
+            )
         };
+        // The UDP socket follows what is asked: opened, moved or closed.
+        if self
+            .udp
+            .as_ref()
+            .map(|u| u.as_ref().map_or_else(|(t, _)| *t, |s| s.target()))
+            != udp
+        {
+            self.udp = udp.map(|t| UdpSink::open(t).map_err(|why| (t, why)));
+        }
         let started = self.drop_ref.is_some();
         let plan = plan_block(b.seq, b.gap_before, self.last_seq, self.drop_ref);
         self.last_seq = b.seq;
@@ -289,6 +309,10 @@ impl Session {
                 self.fade.last = [0.0; 2];
             }
         }
+        // A decoder takes the sound before the volume, which is the ear's.
+        if let Some(Ok(udp)) = &mut self.udp {
+            udp.send(&self.left, &self.right);
+        }
         let alpha = 1.0 - (-1.0 / (VOLUME_S * RATE_HZ)).exp() as f32;
         for (l, r) in self.left.iter_mut().zip(self.right.iter_mut()) {
             self.volume += alpha * (volume - self.volume);
@@ -349,6 +373,24 @@ impl Session {
         l.output.clock = self.clock.clock().filter(|_| count.taken);
         l.output.underruns = count.underruns;
         l.output.overruns = count.overruns;
+        match &self.udp {
+            Some(Ok(u)) => {
+                let dropped = match u.dropped {
+                    0 => String::new(),
+                    n => format!("; {n} datagrams the socket could not take"),
+                };
+                l.sinks.insert(
+                    UDP_SINK.into(),
+                    Ok(format!("{}{dropped}", u.target().words())),
+                );
+            }
+            Some(Err((_, why))) => {
+                l.sinks.insert(UDP_SINK.into(), Err(why.clone()));
+            }
+            None => {
+                l.sinks.remove(UDP_SINK);
+            }
+        }
     }
 }
 
@@ -564,6 +606,84 @@ mod tests {
         let steady = largest_step(&heard[heard.len() / 4..heard.len() / 2]);
         assert!(largest_step(&heard) < 1.2 * steady);
         assert!(heard[heard.len() - 4800..].iter().all(|x| x.abs() < 1e-3));
+    }
+
+    /// Everything a UDP listener got, as samples.
+    fn received(listener: &std::net::UdpSocket) -> Vec<i16> {
+        listener.set_nonblocking(true).unwrap();
+        let mut got = Vec::new();
+        let mut buf = [0u8; 2048];
+        while let Ok(n) = listener.recv(&mut buf) {
+            got.extend(
+                buf[..n]
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|b| i16::from_le_bytes(*b)),
+            );
+        }
+        got
+    }
+
+    /// The decoder over UDP gets the sound the worker made, every sample,
+    /// before the volume: a mute is for the ear and not for it. No sink
+    /// pulls while the blocks go through, so no clock is followed and two
+    /// runs make the same samples.
+    #[test]
+    fn udp_carries_every_sample_made_whatever_the_volume() {
+        let bs = blocks(&nfm(-50_000.0, 1.0));
+        let mut sent = Vec::new();
+        let mut last = Vec::new();
+        for muted in [false, true] {
+            let listener = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+            let mut m = listening(CENTRE - 50_000);
+            m.listen.muted = muted;
+            m.listen.udp = Some(UdpTarget {
+                to: listener.local_addr().unwrap(),
+                stereo: false,
+            });
+            let state = Mutex::new(m);
+            let ring = SoundRing::new();
+            let mut session = Session::new(geometry());
+            for b in &bs {
+                session.block(b, &state, &ring);
+            }
+            let sinks = state.into_inner().unwrap().listen.sinks;
+            assert!(
+                sinks
+                    .get(UDP_SINK)
+                    .is_some_and(|s| s.as_ref().is_ok_and(|w| {
+                        w.starts_with("127.0.0.1:") && w.ends_with("mono 16-bit at 48 kHz")
+                    })),
+                "{sinks:?}"
+            );
+            // What the ring kept with no sink: its newest target's worth.
+            let mut kept = vec![0.0f32; 2 * ring.count(Instant::now()).fill];
+            ring.pull(&mut kept, Instant::now());
+            last.push(
+                kept.as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|f| f[0])
+                    .collect::<Vec<_>>(),
+            );
+            sent.push(received(&listener));
+        }
+        assert!(
+            sent[0].len() as f64 > 0.95 * RATE_HZ,
+            "{} samples",
+            sent[0].len()
+        );
+        assert!(sent[0] == sent[1], "the mute reached the decoder");
+        // The speakers' newest sound is the same samples, at full volume.
+        let (udp, ring) = (&sent[0], &last[0]);
+        for (u, r) in udp[udp.len() - ring.len()..].iter().zip(ring) {
+            assert!(
+                (f32::from(*u) / 32767.0 - r).abs() < 1e-4,
+                "{u} against {r}"
+            );
+        }
+        assert!(last[1].iter().all(|x| x.abs() < 1e-3), "muted, yet heard");
     }
 
     #[test]

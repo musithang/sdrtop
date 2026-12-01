@@ -81,6 +81,8 @@ pub struct ListenState {
     /// Where the sound goes, by sink (`speakers`, ...): what each plays
     /// on, or why it cannot. A sink not wanted is not here.
     pub sinks: BTreeMap<String, Result<String, String>>,
+    /// Where the sound is sent over UDP, when it is.
+    pub udp: Option<crate::audio::udp::UdpTarget>,
     /// The feed's account. Its gaps are each a fade in the sound.
     pub feed: PagerFeed,
 }
@@ -96,6 +98,7 @@ impl Default for ListenState {
             silent_why: None,
             output: Output::default(),
             sinks: BTreeMap::new(),
+            udp: None,
             feed: PagerFeed::default(),
         }
     }

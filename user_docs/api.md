@@ -104,6 +104,7 @@ dB here, a header that could not be read.
 | `"command": "listen_off"` |  | Stop listening. |
 | `"command": "squelch"` | *(the fields of)* [`SquelchSetting`](#squelchsetting) | What opens the squelch. |
 | `"command": "volume"` | `level`: number<br>`muted`: boolean | The sound's level, from silence at 0 to full scale at 1, and whether it is muted. |
+| `"command": "audio_sink"` | *(the fields of)* [`SinkSetting`](#sinksetting) | Send the sound somewhere besides the speakers, or stop. |
 
 The reply:
 
@@ -385,6 +386,14 @@ What opens the squelch, as the squelch command takes it.
 | `"by": "off"` |  | Always open. |
 | `"by": "snr"` | `db`: number | Open while the channel stands `db` over its own noise. |
 | `"by": "tone"` | `hz`: number | Open while this CTCSS tone, Hz, is on the channel; NFM only. |
+
+### SinkSetting
+
+Where the sound goes, as the audio_sink command takes it.
+
+| Name | Fields | |
+|---|---|---|
+| `"sink": "udp"` | `on`: boolean<br>`to`: string or null<br>`stereo`: boolean or null | UDP datagrams as gqrx sends them: 48 kHz, signed 16-bit little-endian, the sound before the volume. `to` is `host:port`, 127.0.0.1:7355 when left out; `stereo` sends left and right interleaved, mono (their mean) when left out. |
 
 ### LogLevel
 

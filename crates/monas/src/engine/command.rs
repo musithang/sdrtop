@@ -88,6 +88,11 @@ pub enum Command {
     /// The sound's level, from silence at 0 to full scale at 1, and whether
     /// it is muted.
     Volume { level: f32, muted: bool },
+    /// Send the sound somewhere besides the speakers, or stop.
+    AudioSink {
+        #[serde(flatten)]
+        sink: crate::signal::listen::settings::SinkSetting,
+    },
 }
 
 /// The highest pager address: an address is 21 bits.
@@ -317,6 +322,17 @@ pub fn plan(m: &SdrMetrics, command: &Command) -> Result<Planned, String> {
             }
         }
         Command::ListenOff => Ok(Planned::as_asked(command)),
+        Command::AudioSink { sink } => match sink {
+            crate::signal::listen::settings::SinkSetting::Udp {
+                on: true,
+                to,
+                stereo,
+            } => crate::audio::udp::UdpTarget::parse(to.as_deref(), stereo.unwrap_or(false))
+                .map(|_| Planned::as_asked(command)),
+            crate::signal::listen::settings::SinkSetting::Udp { on: false, .. } => {
+                Ok(Planned::as_asked(command))
+            }
+        },
         Command::Agc { .. }
         | Command::Boost { .. }
         | Command::Reset
@@ -715,6 +731,29 @@ impl Engine {
                     },
                 }
             }
+            Command::AudioSink { sink } => match sink {
+                crate::signal::listen::settings::SinkSetting::Udp { on, to, stereo } => {
+                    let target = if on {
+                        // Planned: an address and port.
+                        match crate::audio::udp::UdpTarget::parse(
+                            to.as_deref(),
+                            stereo.unwrap_or(false),
+                        ) {
+                            Ok(t) => Some(t),
+                            Err(reason) => return Reply::Refused { reason },
+                        }
+                    } else {
+                        None
+                    };
+                    self.lock().listen.udp = target;
+                    Reply::Applied {
+                        detail: match target {
+                            Some(t) => format!("the sound goes over UDP to {}", t.words()),
+                            None => "no sound over UDP".to_string(),
+                        },
+                    }
+                }
+            },
             Command::Volume { level, muted } => {
                 {
                     let mut m = self.lock();
@@ -1134,6 +1173,36 @@ mod tests {
         engine.apply(listen("nfm", 145_500_000));
         engine.apply(Command::ListenOff);
         assert_eq!(engine.snapshot().listen.tuning, None);
+    }
+
+    #[test]
+    fn udp_is_switched_by_command_and_a_bad_address_is_refused() {
+        let (engine, _) = on_2m();
+        let udp = |v: serde_json::Value| -> Command { serde_json::from_value(v).unwrap() };
+        let Reply::Applied { detail } = engine.apply(udp(
+            serde_json::json!({"command": "audio_sink", "sink": "udp", "on": true}),
+        )) else {
+            panic!("refused")
+        };
+        assert_eq!(
+            detail,
+            "the sound goes over UDP to 127.0.0.1:7355, mono 16-bit at 48 kHz"
+        );
+        assert!(engine.snapshot().listen.udp.is_some());
+        let Reply::Refused { reason } = engine.apply(udp(
+            serde_json::json!({"command": "audio_sink", "sink": "udp", "on": true, "to": "radio.local"}),
+        )) else {
+            panic!("applied")
+        };
+        assert!(reason.contains("not an address and port"), "{reason}");
+        assert!(
+            engine.snapshot().listen.udp.is_some(),
+            "a refusal changes nothing"
+        );
+        engine.apply(udp(
+            serde_json::json!({"command": "audio_sink", "sink": "udp", "on": false}),
+        ));
+        assert_eq!(engine.snapshot().listen.udp, None);
     }
 
     #[test]

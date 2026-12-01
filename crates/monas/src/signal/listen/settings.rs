@@ -157,6 +157,21 @@ impl From<SquelchKind> for SquelchSetting {
     }
 }
 
+/// Where the sound goes, as the audio_sink command takes it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "sink", rename_all = "snake_case")]
+pub enum SinkSetting {
+    /// UDP datagrams as gqrx sends them: 48 kHz, signed 16-bit
+    /// little-endian, the sound before the volume. `to` is `host:port`,
+    /// 127.0.0.1:7355 when left out; `stereo` sends left and right
+    /// interleaved, mono (their mean) when left out.
+    Udp {
+        on: bool,
+        to: Option<String>,
+        stereo: Option<bool>,
+    },
+}
+
 /// The mode as it is written: `NFM`.
 pub fn name(d: Demodulation) -> &'static str {
     match d {
