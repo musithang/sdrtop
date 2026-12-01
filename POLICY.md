@@ -119,11 +119,10 @@ front of the thing nobody checked.
 
 > **What there is no instrument for is declined.**
 
-There is no audio. There is no transmit, on hardware perfectly capable of it.
-The terminal handles no mouse input. The dBm figures on the RF bench are modelled
-and relative and the panel says so on its own face.
+There is no transmit, on hardware perfectly capable of it. The dBm figures on
+the RF bench are modelled and relative and the panel says so on its own face.
 
-Every one of those is a decision, and a decision is not a missing feature. What
+Both are decisions, and a decision is not a missing feature. What
 another program draws on top of the API is that program's business: these rules
 bind the numbers it is given, not the pointer it moves. An honest estimate,
 labelled an estimate, is a measurement. The same number with the label removed

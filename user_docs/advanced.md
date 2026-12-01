@@ -237,8 +237,6 @@ and `TERM=xterm-256color` fixes most of it.
 
 ## What sdrtop deliberately doesn't do
 
-- **No audio.** Not on any panel, not planned. The demodulator exists to measure
-  a transmission, not to play it. This is a decision, not a missing feature.
 - **No recording.** sdrtop doesn't write IQ to disk. Use `hackrf_transfer` or
   `rtl_sdr` for that. (On the roadmap, but not here yet.)
 - **No transmit.** Read-only, on purpose, on hardware that can transmit.

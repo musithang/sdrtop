@@ -72,7 +72,7 @@ https://github.com/user-attachments/assets/af278500-24ff-4d98-8129-b421fd513a49
 https://github.com/user-attachments/assets/a9c554c0-bb78-4ac9-9970-b569650d4d08
 
 **RDS demodulation** · FM broadcast<br>
-<sub>Station name, programme type and RadioText, read off the 57 kHz subcarrier. No audio, on purpose. [How it works](user_docs/demodulator.md#rds-in-two-halves)</sub>
+<sub>Station name, programme type and RadioText, read off the 57 kHz subcarrier. [How it works](user_docs/demodulator.md#rds-in-two-halves)</sub>
 
 https://github.com/user-attachments/assets/0586cbb9-a0e7-48e0-81b5-664c7c9cfd5a
 
@@ -82,7 +82,7 @@ https://github.com/user-attachments/assets/0586cbb9-a0e7-48e0-81b5-664c7c9cfd5a
 
 - **Spectrum and waterfall**, plus the Command Rail cockpit: frequency, S-meter, SNR, noise figure and saturation on live traces.
 - **Four lab benches** for what a plot can't answer: quadrature, front-end staging, timing, and what *is* that signal. [Details](user_docs/lab.md)
-- **A demodulator that reads radios instead of playing them**: FM deviation, pilot, stereo, CTCSS, AM depth, RDS. No audio, on purpose. [Details](user_docs/demodulator.md)
+- **A demodulator that reads radios**: FM deviation, pilot, stereo, CTCSS, AM depth, RDS. [Details](user_docs/demodulator.md)
 - **NET: the 2.4 GHz band, measured.** Bluetooth (BLE, LE Coded, classic) and Wi-Fi, decoded and held against the specification. Never transmits, never joins. [Details](user_docs/net.md)
 - **IQ correction, band sweeps, SigMF recording, observer mode** for a radio another app holds, and every lab panel marked **[STALE]** the moment its data stops being live.
 - **Research you can repeat**: measurements made with monasd and a radio on a desk, each with its recipe and its method, for research and education only. The first: [the flaw in the quartz](research/quartz/), Bluetooth LE devices placed by their crystal's error. [All of them](research/)

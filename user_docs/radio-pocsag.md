@@ -11,8 +11,8 @@ would, and then does what no pager ever did: it tells you how the message
 got there.
 
 The decoder is sdrtop's own, written from the Recommendation: no paging
-library, no audio piped through another program. There is no sound at all,
-as everywhere in sdrtop; a pager's beep is the NEW lamp.
+library, no audio piped through another program. There is no sound at all;
+a pager's beep is the NEW lamp.
 
 ## Before you listen
 

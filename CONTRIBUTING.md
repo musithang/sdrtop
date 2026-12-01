@@ -103,8 +103,8 @@ They belong to [the release](RELEASING.md).
 
 ### 6. What sdrtop does not do
 
-No audio, no transmit, no mouse input in the terminal. These are decisions,
-not missing features, and pull requests adding them will be declined.
+No transmit. That is a decision, not a missing feature, and a pull request
+adding it will be declined.
 ([Rule Eight](POLICY.md#eight))
 
 ### 7. AI help is fine, if you say so

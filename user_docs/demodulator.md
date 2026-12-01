@@ -420,7 +420,8 @@ is *why 51*, at what spreading factor, across what bandwidth, how far above the
 noise, how much of the margin the preamble spent, and whether the decoder was
 confident or merely lucky.
 
-Still no audio. It reads radios, it does not play them.
+It reads radios rather than playing them. Playing them is on its way, on a
+screen of its own.
 
 ---
 

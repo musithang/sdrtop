@@ -12,6 +12,10 @@ field falls back to a default rather than refusing to start.
 
 ## [Unreleased]
 
+### Changed
+
+- `POLICY.md` is about honest measurements and nothing else: rule eight no longer rules out audio or mouse input in the terminal. Both are coming. Transmit stays out.
+
 ### Fixed
 
 - The spectrum's noise floor leaves out the outer tenth of the span on each side, where the radio's anti-alias filter rolls off. On the HF+ at 1475 kS/s it read up to 50 dB low, and the level diagram showed 111 dB over the floor where 80 dB were there.
