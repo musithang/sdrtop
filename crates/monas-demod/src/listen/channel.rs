@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 MusiThang <viktor.laszlo92@protonmail.com>
 
-//! Listening: the chain that turns one channel of the radio's stream into
-//! sound. This part is the channel itself, cut out of the stream.
+//! The channel itself, cut out of the radio's stream.
 
 use num_complex::Complex;
 

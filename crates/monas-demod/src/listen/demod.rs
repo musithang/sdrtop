@@ -1,0 +1,580 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 MusiThang <viktor.laszlo92@protonmail.com>
+
+//! The demodulators: a channel's samples in, sound out.
+
+use num_complex::Complex;
+
+use monas_dsp::fir::{design_lowpass_to_spec, StreamingDecimator};
+
+use super::ListenMode;
+
+/// The time constant broadcast FM's pre-emphasis used on the way out, undone
+/// here on the way in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Deemphasis {
+    /// 50 µs, Europe and most of the world.
+    Us50,
+    /// 75 µs, the Americas and South Korea.
+    Us75,
+}
+
+/// A block of sound: left and right at [`Sound::rate_hz`], the same samples
+/// in both for a mono mode or a mono broadcast. Full scale is the mode's
+/// rated swing (an AM depth of 100 %, an FM channel's rated deviation).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Sound {
+    pub rate_hz: f64,
+    pub left: Vec<f32>,
+    pub right: Vec<f32>,
+    /// Whether left and right differ: a broadcast whose pilot is locked.
+    pub stereo: bool,
+    /// The broadcast pilot's deviation, Hz, while it is followed; WFM only.
+    pub pilot_hz: Option<f32>,
+}
+
+/// Broadcast FM's peak deviation, the swing full scale stands for (ITU-R
+/// Recommendation BS.450, the FM broadcasting standard).
+const WFM_PEAK_HZ: f64 = 75_000.0;
+/// The stereo pilot (BS.450).
+const PILOT_HZ: f64 = 19_000.0;
+/// The pilot's deviation from which a broadcast counts as stereo: 4 % of the
+/// peak, half the nominal 8 to 10 %, the same line the demodulator's pilot
+/// measurement draws, so the sound and the panel never disagree.
+const PILOT_STEREO_HZ: f64 = 0.04 * WFM_PEAK_HZ;
+/// Below this the pilot is not followed at all (the measurement's
+/// "marginal" line, 1.5 %).
+const PILOT_FOLLOWED_HZ: f64 = 0.015 * WFM_PEAK_HZ;
+/// Broadcast audio ends at 15 kHz and the pilot sits at 19: the audio filter
+/// passes the first and stops before the second.
+const WFM_AUDIO_HZ: f64 = 15_000.0;
+const WFM_AUDIO_STOP_HZ: f64 = 18_500.0;
+/// The rate broadcast sound is brought down to, roughly; the exact rate is
+/// the channel's over a whole factor, and the output stage resamples it.
+const WFM_SOUND_HZ: f64 = 48_000.0;
+/// Land-mobile voice: 300 Hz to 3 kHz. Under 300 Hz sits the tone squelch
+/// (CTCSS), which is for the receiver and not for the ear.
+const VOICE_LOW_HZ: f64 = 300.0;
+const VOICE_HIGH_HZ: f64 = 3_000.0;
+/// How slowly AM's carrier level is followed: slow enough to leave a 50 Hz
+/// voice alone, fast enough to follow a fade.
+const AM_CARRIER_HZ: f64 = 5.0;
+/// The pilot loop's natural frequency and damping: narrow enough to ignore
+/// the programme around the pilot, wide enough to lock in a tenth of a second.
+const PILOT_LOOP_HZ: f64 = 10.0;
+const PILOT_LOOP_DAMPING: f64 = 0.707;
+/// How fast the pilot's level is followed.
+const PILOT_LEVEL_HZ: f64 = 5.0;
+
+/// A second-order section, transposed direct form II, by the coefficients of
+/// R. Bristow-Johnson's audio EQ cookbook.
+#[derive(Clone, Debug)]
+struct Biquad {
+    b: [f64; 3],
+    a: [f64; 2],
+    z: [f64; 2],
+}
+
+impl Biquad {
+    fn new(rate: f64, hz: f64, q: f64, high: bool) -> Self {
+        let w = std::f64::consts::TAU * hz / rate;
+        let (sin, cos) = w.sin_cos();
+        let alpha = sin / (2.0 * q);
+        let a0 = 1.0 + alpha;
+        let b = if high {
+            [(1.0 + cos) / 2.0, -(1.0 + cos), (1.0 + cos) / 2.0]
+        } else {
+            [(1.0 - cos) / 2.0, 1.0 - cos, (1.0 - cos) / 2.0]
+        };
+        Self {
+            b: b.map(|v| v / a0),
+            a: [-2.0 * cos / a0, (1.0 - alpha) / a0],
+            z: [0.0; 2],
+        }
+    }
+
+    fn run(&mut self, x: f64) -> f64 {
+        let y = self.b[0] * x + self.z[0];
+        self.z[0] = self.b[1] * x - self.a[0] * y + self.z[1];
+        self.z[1] = self.b[2] * x - self.a[1] * y;
+        y
+    }
+
+    fn reset(&mut self) {
+        self.z = [0.0; 2];
+    }
+}
+
+/// A fourth-order Butterworth section pair: the Q of its two halves.
+const BUTTERWORTH_4: [f64; 2] = [0.541_196_100_146_197, 1.306_562_964_876_376_7];
+
+/// A one-pole low-pass at `hz`, as the share of the step each sample takes.
+fn one_pole(rate: f64, hz: f64) -> f64 {
+    1.0 - (-std::f64::consts::TAU * hz / rate).exp()
+}
+
+/// The frequency between two samples, Hz.
+fn turn_hz(z: Complex<f32>, previous: Complex<f32>, rate: f64) -> f64 {
+    let p = z * previous.conj();
+    (p.im as f64).atan2(p.re as f64) * rate / std::f64::consts::TAU
+}
+
+struct Am {
+    carrier: Option<f64>,
+    follow: f64,
+}
+
+struct Nfm {
+    rated_hz: f64,
+    previous: Option<Complex<f32>>,
+    filters: [Biquad; 3],
+}
+
+/// The pilot, followed by a phase-locked loop.
+struct Pilot {
+    phase: f64,
+    step: f64,
+    integral: f64,
+    kp: f64,
+    ki: f64,
+    /// The pilot's level in phase and in quadrature with the loop, smoothed.
+    i: f64,
+    q: f64,
+    level: f64,
+}
+
+impl Pilot {
+    fn new(rate: f64) -> Self {
+        let wn = std::f64::consts::TAU * PILOT_LOOP_HZ / rate;
+        // The detector's gain: half a nominal 9 % pilot, in full-scale units.
+        let gain = 0.5 * 0.09;
+        Self {
+            phase: 0.0,
+            step: std::f64::consts::TAU * PILOT_HZ / rate,
+            integral: 0.0,
+            kp: 2.0 * PILOT_LOOP_DAMPING * wn / gain,
+            ki: wn * wn / gain,
+            i: 0.0,
+            q: 0.0,
+            level: one_pole(rate, PILOT_LEVEL_HZ),
+        }
+    }
+
+    /// Follow one sample of the baseband; the subcarrier at twice the pilot,
+    /// in phase with it.
+    fn follow(&mut self, mpx: f64) -> f64 {
+        let (sin, cos) = self.phase.sin_cos();
+        let error = mpx * cos;
+        self.integral += self.ki * error;
+        self.i += self.level * (mpx * sin - self.i);
+        self.q += self.level * (error - self.q);
+        let subcarrier = (2.0 * self.phase).sin();
+        self.phase = (self.phase + self.step + self.kp * error + self.integral)
+            .rem_euclid(std::f64::consts::TAU);
+        subcarrier
+    }
+
+    /// The pilot's deviation, Hz, while the loop holds it in phase.
+    fn locked_hz(&self) -> Option<f64> {
+        let hz = 2.0 * self.i * WFM_PEAK_HZ;
+        (self.i > 0.0 && self.q.abs() < 0.5 * self.i && hz >= PILOT_FOLLOWED_HZ).then_some(hz)
+    }
+}
+
+struct Wfm {
+    previous: Option<Complex<f32>>,
+    pilot: Pilot,
+    /// Sum in the real part, difference in the imaginary: one filter for
+    /// both keeps them in phase, which is what keeps left and right apart.
+    /// A mono broadcast's difference is zero, so its left and right come out
+    /// the same, and a change between the two passes through the filter
+    /// rather than switching.
+    audio: StreamingDecimator,
+    packed: Vec<Complex<f32>>,
+    filtered: Vec<Complex<f32>>,
+    deemphasis: f64,
+    held: [f64; 2],
+}
+
+enum Kind {
+    Am(Am),
+    Nfm(Nfm),
+    Wfm(Box<Wfm>),
+}
+
+/// Turns a channel's samples into sound, block after block.
+pub struct Demodulator {
+    rate_hz: f64,
+    audio_hz: f64,
+    kind: Kind,
+}
+
+impl Demodulator {
+    /// A demodulator for `mode` on a channel at `channel_rate_hz`,
+    /// `bandwidth_hz` wide, or why it cannot be.
+    pub fn new(
+        mode: ListenMode,
+        channel_rate_hz: f64,
+        bandwidth_hz: f64,
+        deemphasis: Deemphasis,
+    ) -> Result<Self, String> {
+        if !channel_rate_hz.is_finite() || channel_rate_hz < mode.channel_rate_hz() {
+            return Err(format!(
+                "{mode:?} needs a channel of at least {} kS/s, not {} kS/s",
+                mode.channel_rate_hz() / 1e3,
+                channel_rate_hz / 1e3
+            ));
+        }
+        let rate = channel_rate_hz;
+        let (kind, audio_hz) = match mode {
+            ListenMode::Am => (
+                Kind::Am(Am {
+                    carrier: None,
+                    follow: one_pole(rate, AM_CARRIER_HZ),
+                }),
+                rate,
+            ),
+            ListenMode::Nfm => (
+                Kind::Nfm(Nfm {
+                    // The rated deviation is a fifth of the channel: 2.5 kHz in
+                    // 12.5, 5 kHz in 25 (ETSI EN 300 086).
+                    rated_hz: bandwidth_hz / 5.0,
+                    previous: None,
+                    filters: [
+                        Biquad::new(rate, VOICE_LOW_HZ, BUTTERWORTH_4[0], true),
+                        Biquad::new(rate, VOICE_LOW_HZ, BUTTERWORTH_4[1], true),
+                        Biquad::new(rate, VOICE_HIGH_HZ, std::f64::consts::FRAC_1_SQRT_2, false),
+                    ],
+                }),
+                rate,
+            ),
+            ListenMode::Wfm => {
+                let d = (rate / WFM_SOUND_HZ).floor().max(1.0) as usize;
+                let edge = (WFM_AUDIO_STOP_HZ - WFM_AUDIO_HZ) / rate;
+                let cutoff = (WFM_AUDIO_HZ + WFM_AUDIO_STOP_HZ) / 2.0 / rate;
+                let audio_hz = rate / d as f64;
+                let tau = match deemphasis {
+                    Deemphasis::Us50 => 50e-6,
+                    Deemphasis::Us75 => 75e-6,
+                };
+                (
+                    Kind::Wfm(Box::new(Wfm {
+                        previous: None,
+                        pilot: Pilot::new(rate),
+                        audio: StreamingDecimator::new(
+                            design_lowpass_to_spec(cutoff, edge, 60.0),
+                            d,
+                        ),
+                        packed: Vec::new(),
+                        filtered: Vec::new(),
+                        deemphasis: 1.0 - (-1.0 / (tau * audio_hz)).exp(),
+                        held: [0.0; 2],
+                    })),
+                    audio_hz,
+                )
+            }
+        };
+        Ok(Self {
+            rate_hz: rate,
+            audio_hz,
+            kind,
+        })
+    }
+
+    /// The rate of the sound it makes.
+    pub fn audio_rate_hz(&self) -> f64 {
+        self.audio_hz
+    }
+
+    /// The next block of the channel, as sound in `sound`.
+    pub fn process(&mut self, iq: &[Complex<f32>], sound: &mut Sound) {
+        sound.left.clear();
+        sound.right.clear();
+        sound.rate_hz = self.audio_hz;
+        sound.stereo = false;
+        sound.pilot_hz = None;
+        let rate = self.rate_hz;
+        match &mut self.kind {
+            Kind::Am(am) => {
+                for z in iq {
+                    let envelope = z.norm() as f64;
+                    let carrier = am.carrier.get_or_insert(envelope);
+                    *carrier += am.follow * (envelope - *carrier);
+                    let level = if *carrier > 0.0 {
+                        (envelope - *carrier) / *carrier
+                    } else {
+                        0.0
+                    };
+                    sound.left.push(level as f32);
+                }
+            }
+            Kind::Nfm(nfm) => {
+                for &z in iq {
+                    let Some(previous) = nfm.previous.replace(z) else {
+                        continue;
+                    };
+                    let mut x = turn_hz(z, previous, rate) / nfm.rated_hz;
+                    for filter in &mut nfm.filters {
+                        x = filter.run(x);
+                    }
+                    sound.left.push(x as f32);
+                }
+            }
+            Kind::Wfm(wfm) => {
+                wfm.packed.clear();
+                for &z in iq {
+                    let Some(previous) = wfm.previous.replace(z) else {
+                        continue;
+                    };
+                    let mpx = turn_hz(z, previous, rate) / WFM_PEAK_HZ;
+                    let subcarrier = wfm.pilot.follow(mpx);
+                    let stereo = wfm
+                        .pilot
+                        .locked_hz()
+                        .is_some_and(|hz| hz >= PILOT_STEREO_HZ);
+                    let difference = if stereo { 2.0 * mpx * subcarrier } else { 0.0 };
+                    wfm.packed.push(Complex::new(mpx as f32, difference as f32));
+                }
+                wfm.audio.process(&wfm.packed, &mut wfm.filtered);
+                for z in &wfm.filtered {
+                    let (sum, difference) = (z.re as f64, z.im as f64);
+                    wfm.held[0] += wfm.deemphasis * (sum + difference - wfm.held[0]);
+                    wfm.held[1] += wfm.deemphasis * (sum - difference - wfm.held[1]);
+                    sound.left.push(wfm.held[0] as f32);
+                    sound.right.push(wfm.held[1] as f32);
+                }
+                sound.pilot_hz = wfm.pilot.locked_hz().map(|hz| hz as f32);
+                sound.stereo = sound
+                    .pilot_hz
+                    .is_some_and(|hz| hz as f64 >= PILOT_STEREO_HZ);
+            }
+        }
+        if !matches!(self.kind, Kind::Wfm(_)) {
+            sound.right.extend_from_slice(&sound.left);
+        }
+    }
+
+    /// Forget the stream so far.
+    pub fn reset(&mut self) {
+        let rate = self.rate_hz;
+        match &mut self.kind {
+            Kind::Am(am) => am.carrier = None,
+            Kind::Nfm(nfm) => {
+                nfm.previous = None;
+                nfm.filters.iter_mut().for_each(Biquad::reset);
+            }
+            Kind::Wfm(wfm) => {
+                wfm.previous = None;
+                wfm.pilot = Pilot::new(rate);
+                wfm.audio.reset();
+                wfm.held = [0.0; 2];
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::f64::consts::TAU;
+
+    /// An FM signal at `rate` whose deviation in Hz at each sample is `dev(t)`.
+    fn fm(rate: f64, seconds: f64, dev: impl Fn(f64) -> f64) -> Vec<Complex<f32>> {
+        let mut phase = 0.0_f64;
+        (0..(rate * seconds) as usize)
+            .map(|n| {
+                let z = Complex::new(phase.cos() as f32, phase.sin() as f32);
+                phase += TAU * dev(n as f64 / rate) / rate;
+                z
+            })
+            .collect()
+    }
+
+    /// Amplitude of the `hz` component of `x`, over its second half.
+    fn level(x: &[f32], rate: f64, hz: f64) -> f64 {
+        let x = &x[x.len() / 2..];
+        let (mut re, mut im) = (0.0, 0.0);
+        for (n, &v) in x.iter().enumerate() {
+            let p = TAU * hz * n as f64 / rate;
+            re += v as f64 * p.cos();
+            im += v as f64 * p.sin();
+        }
+        2.0 * (re * re + im * im).sqrt() / x.len() as f64
+    }
+
+    fn db(ratio: f64) -> f64 {
+        20.0 * ratio.max(1e-12).log10()
+    }
+
+    fn sound_of(mode: ListenMode, rate: f64, bw: f64, iq: &[Complex<f32>]) -> Sound {
+        let mut demod = Demodulator::new(mode, rate, bw, Deemphasis::Us50).unwrap();
+        let mut sound = Sound::default();
+        demod.process(iq, &mut sound);
+        assert!(!sound.left.is_empty(), "no sound");
+        assert_eq!(sound.left.len(), sound.right.len());
+        assert_eq!(sound.rate_hz, demod.audio_rate_hz());
+        sound
+    }
+
+    #[test]
+    fn am_gives_back_its_tone_at_its_depth() {
+        let rate = 24_000.0;
+        let iq: Vec<_> = (0..(rate as usize))
+            .map(|n| {
+                let a = 0.3 * (1.0 + 0.5 * (TAU * 1_000.0 * n as f64 / rate).sin());
+                Complex::new(a as f32, 0.0)
+            })
+            .collect();
+        let sound = sound_of(ListenMode::Am, rate, 8_000.0, &iq);
+        let at = level(&sound.left, sound.rate_hz, 1_000.0);
+        assert!((db(at / 0.5)).abs() < 0.5, "{at}");
+        let tail = &sound.left[sound.left.len() / 2..];
+        let mean = tail.iter().map(|&v| v as f64).sum::<f64>() / tail.len() as f64;
+        assert!(mean.abs() < 0.01, "the carrier is left in: {mean}");
+    }
+
+    #[test]
+    fn nfm_reads_its_rated_deviation_as_full_scale_and_drops_the_tone_squelch() {
+        let rate = 48_000.0;
+        // 1 kHz voice at the 12.5 kHz channel's rated 2.5 kHz, under a 100 Hz
+        // CTCSS tone at 500 Hz.
+        let iq = fm(rate, 1.0, |t| {
+            2_500.0 * (TAU * 1_000.0 * t).sin() + 500.0 * (TAU * 100.0 * t).sin()
+        });
+        let sound = sound_of(ListenMode::Nfm, rate, 12_500.0, &iq);
+        let voice = level(&sound.left, sound.rate_hz, 1_000.0);
+        assert!(db(voice).abs() < 1.0, "{voice}");
+        let tone = level(&sound.left, sound.rate_hz, 100.0);
+        assert!(db(tone / 0.2) < -20.0, "the tone squelch is heard: {tone}");
+    }
+
+    #[test]
+    fn wfm_mono_is_de_emphasised_and_the_same_in_both_ears() {
+        let rate = 384_000.0;
+        let tau = 50e-6;
+        let mut heard = Vec::new();
+        for hz in [1_000.0, 5_000.0] {
+            let iq = fm(rate, 0.5, |t| 37_500.0 * (TAU * hz * t).sin());
+            let sound = sound_of(ListenMode::Wfm, rate, 200_000.0, &iq);
+            assert!(!sound.stereo && sound.pilot_hz.is_none());
+            assert_eq!(sound.left, sound.right);
+            heard.push(level(&sound.left, sound.rate_hz, hz));
+        }
+        let response = |hz: f64| 1.0 / (1.0 + (TAU * hz * tau).powi(2)).sqrt();
+        let expected = db(response(5_000.0) / response(1_000.0));
+        let measured = db(heard[1] / heard[0]);
+        assert!(
+            (measured - expected).abs() < 0.7,
+            "{measured} dB against {expected} dB"
+        );
+        assert!(
+            (db(heard[0] / (0.5 * response(1_000.0)))).abs() < 0.7,
+            "{}",
+            heard[0]
+        );
+    }
+
+    /// A stereo broadcast: `left` and `right` in Hz of deviation, a pilot at
+    /// `pilot` Hz, the difference on the 38 kHz subcarrier.
+    fn stereo(
+        rate: f64,
+        seconds: f64,
+        pilot: f64,
+        left: impl Fn(f64) -> f64,
+        right: impl Fn(f64) -> f64,
+    ) -> Vec<Complex<f32>> {
+        fm(rate, seconds, |t| {
+            let (l, r) = (left(t), right(t));
+            let w = TAU * 19_000.0 * t;
+            (l + r) / 2.0 + pilot * w.sin() + (l - r) / 2.0 * (2.0 * w).sin()
+        })
+    }
+
+    #[test]
+    fn wfm_stereo_keeps_left_and_right_apart() {
+        let rate = 384_000.0;
+        let iq = stereo(
+            rate,
+            1.0,
+            6_750.0,
+            |t| 30_000.0 * (TAU * 1_000.0 * t).sin(),
+            |_| 0.0,
+        );
+        let sound = sound_of(ListenMode::Wfm, rate, 200_000.0, &iq);
+        assert!(sound.stereo);
+        let pilot = sound.pilot_hz.unwrap();
+        assert!((pilot - 6_750.0).abs() < 400.0, "{pilot}");
+        let left = level(&sound.left, sound.rate_hz, 1_000.0);
+        let right = level(&sound.right, sound.rate_hz, 1_000.0);
+        assert!(db(left / right) > 30.0, "{} dB apart", db(left / right));
+    }
+
+    #[test]
+    fn a_weak_pilot_is_mono() {
+        let rate = 384_000.0;
+        // 1 % injection: half the 4 % a stereo pilot needs, and then some.
+        let iq = stereo(
+            rate,
+            0.5,
+            750.0,
+            |t| 30_000.0 * (TAU * 1_000.0 * t).sin(),
+            |_| 0.0,
+        );
+        let sound = sound_of(ListenMode::Wfm, rate, 200_000.0, &iq);
+        assert!(!sound.stereo);
+        assert_eq!(sound.left, sound.right);
+    }
+
+    #[test]
+    fn wfm_sound_comes_out_near_48_khz_whatever_the_channel_rate() {
+        for rate in [384_000.0, 400_000.0, 416_666.0] {
+            let demod =
+                Demodulator::new(ListenMode::Wfm, rate, 200_000.0, Deemphasis::Us75).unwrap();
+            assert!(
+                (48_000.0..=52_100.0).contains(&demod.audio_rate_hz()),
+                "{}",
+                demod.audio_rate_hz()
+            );
+        }
+    }
+
+    #[test]
+    fn blocks_of_any_size_make_the_same_sound_as_one() {
+        let rate = 384_000.0;
+        let iq = stereo(
+            rate,
+            0.3,
+            6_750.0,
+            |t| 20_000.0 * (TAU * 700.0 * t).sin(),
+            |t| 10_000.0 * (TAU * 1_300.0 * t).sin(),
+        );
+        let mut whole =
+            Demodulator::new(ListenMode::Wfm, rate, 200_000.0, Deemphasis::Us50).unwrap();
+        let mut once = Sound::default();
+        whole.process(&iq, &mut once);
+        let mut parts =
+            Demodulator::new(ListenMode::Wfm, rate, 200_000.0, Deemphasis::Us50).unwrap();
+        let (mut left, mut right, mut sound) = (Vec::new(), Vec::new(), Sound::default());
+        for chunk in iq.chunks(9_999) {
+            parts.process(chunk, &mut sound);
+            left.extend_from_slice(&sound.left);
+            right.extend_from_slice(&sound.right);
+        }
+        assert!(!once.left.is_empty());
+        assert_eq!(once.left.len(), left.len());
+        for (a, b) in once
+            .left
+            .iter()
+            .zip(&left)
+            .chain(once.right.iter().zip(&right))
+        {
+            assert!((a - b).abs() < 1e-4);
+        }
+    }
+
+    #[test]
+    fn a_channel_too_slow_for_its_mode_is_refused() {
+        assert!(Demodulator::new(ListenMode::Wfm, 100_000.0, 200_000.0, Deemphasis::Us50).is_err());
+        assert!(Demodulator::new(ListenMode::Nfm, 8_000.0, 12_500.0, Deemphasis::Us50).is_err());
+    }
+}
