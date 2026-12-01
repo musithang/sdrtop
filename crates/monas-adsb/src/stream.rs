@@ -15,6 +15,13 @@ pub enum FrameOutcome {
     Ambiguous,
 }
 
+/// Payload decision model behind an event.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PpmMethod {
+    HalfCellEnergy,
+    DelayedPulse,
+}
+
 /// One outcome after comparing the timings for a preamble neighborhood.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StreamEvent {
@@ -22,6 +29,7 @@ pub struct StreamEvent {
     pub first_pair: u64,
     /// The selected timing, with its fractional edge relative to first_pair.
     pub preamble: PreambleMatch,
+    pub method: PpmMethod,
     pub outcome: FrameOutcome,
 }
 
@@ -162,16 +170,40 @@ impl Receiver {
             let Some(matches) = matches else {
                 continue;
             };
+            let mut crc_rejected = None;
             for &preamble in matches.as_slice() {
                 let outcome = decode(&self.slicer, power, preamble.start_sample);
+                if matches!(outcome, FrameOutcome::CrcRejected { .. }) && crc_rejected.is_none() {
+                    crc_rejected = Some(preamble);
+                }
                 let event = StreamEvent {
                     first_pair,
                     preamble,
+                    method: PpmMethod::HalfCellEnergy,
                     outcome,
                 };
                 match &mut self.group {
                     Some(group) => group.consider(event),
                     None => self.group = Some(CandidateGroup::new(event)),
+                }
+            }
+            let rejected = self
+                .group
+                .as_mut()
+                .filter(|group| !matches!(group.best.outcome, FrameOutcome::Accepted(_)))
+                .zip(crc_rejected);
+            if let Some((group, preamble)) = rejected {
+                if let Some(frame) = self
+                    .slicer
+                    .slice_delayed_pulse(power)
+                    .and_then(|bytes| Df17Frame::try_from(bytes.as_slice()).ok())
+                {
+                    group.consider(StreamEvent {
+                        first_pair,
+                        preamble,
+                        method: PpmMethod::DelayedPulse,
+                        outcome: FrameOutcome::Accepted(frame),
+                    });
                 }
             }
         }
@@ -233,7 +265,12 @@ impl CandidateGroup {
         {
             self.conflicting_frames |= old != new;
         }
-        let rank = priority(event.outcome).cmp(&priority(self.best.outcome));
+        let rank = priority(event.outcome)
+            .cmp(&priority(self.best.outcome))
+            .then_with(|| {
+                (event.method == PpmMethod::HalfCellEnergy)
+                    .cmp(&(self.best.method == PpmMethod::HalfCellEnergy))
+            });
         if rank.is_gt() || (rank.is_eq() && event.preamble.contrast > self.best.preamble.contrast) {
             self.best = event;
         }
@@ -264,7 +301,9 @@ fn priority(outcome: FrameOutcome) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ppm::tests::{sampled_power, ARCHIVED_FRAME, PUBLISHED_FRAME};
+    use crate::ppm::tests::{
+        delayed_pulse_fixture, sampled_power, ARCHIVED_FRAME, PUBLISHED_FRAME,
+    };
 
     const RATES: [f64; 4] = [2_400_000.0, 2_500_000.0, 6_000_000.0, 10_000_000.0];
     const FIRST_PAIR: u64 = (1 << 53) + 37;
@@ -291,6 +330,18 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn emits_one_crc_valid_delayed_pulse_frame_at_eof() {
+        let power = delayed_pulse_fixture();
+        let expected = run(2_000_000.0, &[&power]);
+        let frames = accepted(&expected.0);
+        assert_eq!(frames.len(), 1);
+        assert_eq!(frames[0].0.method, PpmMethod::DelayedPulse);
+        assert_eq!(frames[0].0.first_pair, FIRST_PAIR);
+        assert_eq!(frames[0].1.bytes(), &ARCHIVED_FRAME);
+        assert_eq!(run(2_000_000.0, &[&power[..52], &power[52..]]), expected);
     }
 
     #[test]
@@ -456,6 +507,7 @@ mod tests {
         let event = StreamEvent {
             first_pair: FIRST_PAIR,
             preamble: PreambleMatch::default(),
+            method: PpmMethod::HalfCellEnergy,
             outcome: FrameOutcome::Accepted(first),
         };
         let mut group = CandidateGroup::new(event);

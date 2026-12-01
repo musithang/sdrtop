@@ -18,7 +18,7 @@ pub use message::{
 };
 pub use ppm::{BitEvidence, PpmError, PpmSlicer};
 pub use preamble::{PreambleDetector, PreambleMatch, PreambleMatches};
-pub use stream::{FrameOutcome, Receiver, ReceiverError, ReceiverStats, StreamEvent};
+pub use stream::{FrameOutcome, PpmMethod, Receiver, ReceiverError, ReceiverStats, StreamEvent};
 
 /// A complete DF17 squitter whose Mode S CRC has a zero remainder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -91,6 +91,33 @@ impl PpmSlicer {
             .ceil() as usize
     }
 
+    /// At 2 MS/s each nominal PPM half-cell has just one sample. Fit a
+    /// two-tap power model whose second tap describes spill into the next
+    /// sample, using the four pulse cells and two trailing preamble cells.
+    pub(crate) fn slice_delayed_pulse(&self, power: &[f32]) -> Option<[u8; 14]> {
+        let frame_cells = PREAMBLE_HALF_CELLS + 2 * FRAME_BITS;
+        if self.half_cell_samples != 1.0 {
+            return None;
+        }
+        let power = power.get(..frame_cells)?;
+        let main = [0, 2, 7, 9]
+            .into_iter()
+            .map(|i| f64::from(power[i]))
+            .sum::<f64>()
+            / 4.0;
+        let tail = (f64::from(power[3]) + f64::from(power[10])) / 2.0;
+        // This alternative specifically models a substantial delayed
+        // component behind a stronger main tap.
+        if tail <= main * 0.25 || tail >= main {
+            return None;
+        }
+        Some(decode_delayed_pairs(
+            &power[PREAMBLE_HALF_CELLS..],
+            main,
+            tail,
+        ))
+    }
+
     pub(crate) fn downlink_format(&self, power: &[f32], start: f64) -> Result<u8, PpmError> {
         if self.boundary(start, PREAMBLE_HALF_CELLS + 10) > power.len() as f64 {
             return Err(PpmError::IncompleteFrame);
@@ -115,6 +142,38 @@ impl PpmSlicer {
             late_energy: integrate(power, middle, self.boundary(start, first_half + 2))?,
         })
     }
+}
+
+fn decode_delayed_pairs(power: &[f32], main: f64, tail: f64) -> [u8; 14] {
+    // Viterbi states are the previous bit. Its late cell was on for a
+    // zero and can contribute tail power to the current early cell.
+    // Before the payload the preamble's last cell is nominally quiet.
+    let mut costs = [f64::INFINITY, 0.0];
+    let mut backtrack = [[0; 2]; FRAME_BITS];
+    for (pair, previous) in power.as_chunks::<2>().0.iter().zip(&mut backtrack) {
+        let [early, late] = pair.map(f64::from);
+        let mut next = [0.0; 2];
+        for bit in 0..2 {
+            let (early_target, late_target) = if bit == 0 { (0.0, main) } else { (main, tail) };
+            let after_zero = costs[0] + (early - (early_target + tail)).powi(2);
+            let after_one = costs[1] + (early - early_target).powi(2);
+            let (cost, from) = if after_zero < after_one {
+                (after_zero, 0)
+            } else {
+                (after_one, 1)
+            };
+            previous[bit] = from;
+            next[bit] = cost + (late - late_target).powi(2);
+        }
+        costs = next;
+    }
+    let mut selected = usize::from(costs[1] < costs[0]);
+    let mut bytes = [0; 14];
+    for (bit, previous) in backtrack.iter().enumerate().rev() {
+        bytes[bit / 8] |= (selected as u8) << (7 - bit % 8);
+        selected = previous[selected];
+    }
+    bytes
 }
 
 pub(crate) fn half_cell_samples(rate_hz: f64) -> Result<f64, PpmError> {
@@ -198,6 +257,36 @@ pub(crate) mod tests {
         } else {
             false
         }
+    }
+
+    pub(crate) fn delayed_pulse_fixture() -> Vec<f32> {
+        let ideal = sampled_power(&ARCHIVED_FRAME, 2_000_000.0, 0.0, 1);
+        let mut delayed = ideal.clone();
+        for (next, previous) in delayed[1..].iter_mut().zip(&ideal) {
+            *next += 0.9 * previous;
+        }
+        // Bit 11 is a zero after a zero. Spill and a small injection
+        // make its nominally off early half stronger than its late half.
+        delayed[PREAMBLE_HALF_CELLS + 2 * 11] += 0.25;
+        delayed
+    }
+
+    #[test]
+    fn sequence_decisions_account_for_spill_from_the_previous_bit() {
+        let rate = 2_000_000.0;
+        let slicer = PpmSlicer::new(rate).unwrap();
+        let delayed = delayed_pulse_fixture();
+        let ordinary = slicer.slice_frame(&delayed, 0.0, None).unwrap();
+        assert_ne!(ordinary, ARCHIVED_FRAME);
+        assert!(Df17Frame::try_from(ordinary.as_slice()).is_err());
+        assert_eq!(slicer.slice_delayed_pulse(&delayed), Some(ARCHIVED_FRAME));
+        assert_eq!(slicer.slice_delayed_pulse(&delayed[..239]), None);
+        assert_eq!(
+            slicer.slice_delayed_pulse(&sampled_power(&ARCHIVED_FRAME, rate, 0.0, 1)),
+            None
+        );
+        let airspy = PpmSlicer::new(2_500_000.0).unwrap();
+        assert_eq!(airspy.slice_delayed_pulse(&delayed), None);
     }
 
     #[test]

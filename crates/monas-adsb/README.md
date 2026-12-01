@@ -13,6 +13,9 @@ window overlap and can return the two measured half-cell energies per bit.
 The streaming receiver scans a sequence of envelope blocks with absolute
 sample positions. It retains the working window across block boundaries
 and reports CRC-checked frames and other candidate outcomes.
+At 2 MS/s, the receiver can retry a rejected DF17 candidate with a
+two-tap pulse model. Each accepted frame records which bit decision
+method supplied its CRC-checked payload.
 
 To replay a 1090 MHz `ci16_le` or `cu8` recording, pass its SigMF metadata
 path to `cargo run -p monas-adsb --example replay_sigmf -- <capture.sigmf-meta>`.

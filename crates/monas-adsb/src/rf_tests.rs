@@ -258,7 +258,7 @@ fn captures_clipped_strong_and_weaker_overlapping_bursts() {
 
 #[test]
 fn seeded_noise_and_impulses_have_no_crc_valid_events() {
-    for rate in R2_RATES {
+    for rate in [2_000_000.0].into_iter().chain(R2_RATES) {
         let mut iq = Rng::new(0x1090).noise(32_768, 0.02);
         for index in [256, 511, 2_048, 4_097, 20_013] {
             iq[index] += Complex::new(0.7, 0.2);
