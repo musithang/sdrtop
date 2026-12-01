@@ -25,6 +25,13 @@ window read 85 mHz off. The page refuses such windows and says why.
 `enf_trace` does not yet check this; its decimation happens to start its
 first window later.
 
+`server.py` serves the folder and answers `/grid?day=YYYY-MM-DD`, with an
+optional `&region=`, by asking Energy-Charts for that UTC day's frequency at
+one-second resolution. It passes on the day and the region and nothing
+else, keeps a day that has ended for as long as it runs, and says plainly
+when Energy-Charts fails or has no data. A recording that crosses midnight
+UTC needs both days, and the page fetches one; drop a longer log instead.
+
 The search is a port of `match.py`, number for number: `test/engine.mjs`
 holds the page to the same candidates, correlations and gains. Only the
 start's sigma differs a little, because the two draw their bootstrap

@@ -31,10 +31,24 @@ reason there is none, the trace, the search, the fit, and the rules the
 answer had to pass. When one fails, the page says which one and gives no
 estimate. Your files stay in the browser.
 
+## Start it
+
+You need only Python 3 and a copy of this repository:
+
+```sh
+cd research/enf
+python3 -I server.py
+```
+
+and open <http://127.0.0.1:7380/> (it prints that too). The server is there
+to fetch the grid's log for you: when you ask for a day, it asks
+Energy-Charts for that day's frequency and nothing else, and your recording
+never leaves the browser. Opening `index.html` straight from disk works as
+well, except for the fetching.
+
 ## Try the demo
 
-Open `index.html` in a browser (no server needed) and press **Try the
-demo**, or open it as `index.html?demo`. It makes up five minutes of a room
+Press **Try the demo**, or open <http://127.0.0.1:7380/?demo>. It makes up five minutes of a room
 that hums at 100 and 200 Hz beside a motor turning a little slow, hides its
 start somewhere in an hour of the real Freiburg log, and then goes looking.
 It finds it 0.07 s from where it was hidden, which is easy to do when the
@@ -48,19 +62,21 @@ room never existed.
    Mine turns out to be a very good motor and a very bad clock, and a motor
    runs a few percent slower than the mains, so its hum falls just outside
    where the grid can be.
-2. **Fetch the grid's frequency** for the day from Energy-Charts:
+2. **Drop it on the page.** If its name or its container carries a date,
+   the page fetches that day of the Freiburg log by itself. Otherwise pick
+   the day (in UTC) and press **Fetch from Energy-Charts**. Freiburg serves
+   for anywhere on the continental European grid. Britain, Ireland, the
+   Nordic countries and the Baltics run grids of their own and need a log of
+   theirs, which you can drop on the page as JSON or as a CSV of
+   `unix_s,frequency_hz`.
+3. **Read the answer.** The page shows the file's own time beside the
+   grid's, and **near the file's own time** searches only two minutes
+   either side of it. Without a server, fetch the day yourself:
 
    ```sh
-   curl -fsSL 'https://api.energy-charts.info/v2/frequency?region=DE-Freiburg&start=2026-11-29T00%3A00Z&end=2026-11-30T00%3A00Z' \
+   curl -fsSL 'https://api.energy-charts.info/frequency?region=DE-Freiburg&start=2026-11-29T00%3A00Z&end=2026-11-30T00%3A00Z' \
      -o grid.json
    ```
-
-   with your own date. Freiburg serves for anywhere on the continental
-   European grid. Britain, Ireland, the Nordic countries and the Baltics
-   run grids of their own and need a log of theirs.
-3. **Drop both on the page.** If the file's name or its container carries a
-   time, the page shows it beside the grid's answer, and **near the file's
-   own time** searches only two minutes either side of it.
 
 Be patient with short clips. Under 170 seconds of trace a stretch of grid
 looks too much like too many others, so the page shows the best start and
@@ -95,11 +111,11 @@ work, what was measured along the way and what went wrong is in
 
 | File | |
 |---|---|
-| `index.html` | The page: open it, drop a recording and a log, or try the demo |
+| `index.html`, `server.py` | The page, and the little server that serves it and fetches the grid's log |
 | `METHOD.md` | How the numbers are made, the measurements behind the rules, and the command-line recipe |
 | `match.py`, `optical.py` | Search a reference for a trace; read mains flicker from rolling-shutter video |
 | `fixtures.py`, `video_fixture.py` | Make test recordings, with a known start, from a downloaded log |
-| `test/` | `node test/static.mjs` and `node test/engine.mjs`: PASS or FAIL. `python3 -B -m unittest discover -s research/enf` from the repository root runs the Python tests |
+| `test/` | `node test/static.mjs`, `node test/engine.mjs` and `node test/server.mjs`: PASS or FAIL. `python3 -B -m unittest discover -s research/enf` from the repository root runs the Python tests |
 
 The demo's log is the grid frequency Fraunhofer ISE measured in Freiburg on
 9 November 2026 from 19:00 to 20:00 UTC, from Energy-Charts.info, under

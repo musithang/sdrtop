@@ -37,7 +37,7 @@
   .drop:hover, .drop.over { border-color: var(--foszfor); background: #111311; }
   .drop.done { border-style: solid; border-color: var(--racs); }
   .drop .k { font-size: 12px; letter-spacing: 0.16em; color: var(--hamu); }
-  .drop .v { font-size: 18px; margin-top: 8px; word-break: break-all; }
+  .drop .v { font-size: 18px; margin-top: 8px; overflow-wrap: anywhere; }
   .drop .s { color: var(--dim); font-size: 13px; margin-top: 8px; }
   .drop input { display: none; }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin-top: 18px; }
@@ -47,6 +47,7 @@
   .chip.on { color: var(--foszfor); border-color: var(--foszfor); }
   .chip:disabled { opacity: 0.4; cursor: default; }
   .note { color: var(--dim); font-size: 13.5px; }
+  input[type=date].chip { color: var(--foszfor); color-scheme: dark; padding: 5px 10px; }
   .status { color: var(--dim); font-size: 13.5px; min-height: 1.6em; margin-top: 14px; }
   .status .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--vivo); margin-right: 10px; vertical-align: 1px; animation: pulse 1.4s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity: 0.2; } }
@@ -56,6 +57,7 @@
   .player[hidden] { display: none; }
   .player.solo { grid-template-columns: 1fr; }
   .player video, .player audio { width: 100%; display: block; background: #000; border: 1px solid var(--racs); border-radius: 4px; }
+  .player video { max-height: 440px; object-fit: contain; }
   .player audio { background: transparent; border: none; }
   dl.facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; font-size: 13.5px; }
   dl.facts dt { color: var(--hamu); }
@@ -66,6 +68,9 @@
   .chart canvas { display: block; width: 100%; }
   .chart canvas.over { position: absolute; inset: 0; pointer-events: none; }
   .caption { color: var(--dim); font-size: 12.5px; margin-top: 10px; min-height: 1.5em; }
+  ol.cands { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 28px; margin-bottom: 10px; font-size: 13px; color: var(--foszfor); }
+  ol.cands li b { display: inline-block; width: 1.4em; color: var(--hamu); }
+  ol.cands li span { color: var(--hamu); margin-left: 10px; }
 
   .strips { display: grid; gap: 18px 22px; }
   .strip { cursor: pointer; border: 1px solid transparent; border-radius: 4px; padding: 6px 8px 4px; transition: border-color .15s; }
@@ -77,14 +82,14 @@
   .colhead { font-size: 12px; letter-spacing: 0.16em; color: var(--hamu); }
 
   .verdict { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px; }
-  .big { font-size: 56px; font-weight: 300; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; }
+  .big { font-size: clamp(34px, 4.2vw, 56px); font-weight: 300; white-space: nowrap; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; }
   .big small { font-size: 22px; color: var(--dim); letter-spacing: 0; margin-left: 10px; }
   .sub { color: var(--dim); margin-top: 14px; font-size: 14px; max-width: 520px; }
   .badge { display: inline-block; font-size: 12px; letter-spacing: 0.16em; border: 1px solid var(--hamu); color: var(--dim); border-radius: 3px; padding: 3px 9px; margin-bottom: 18px; }
   .badge.ok { border-color: var(--foszfor); color: var(--foszfor); }
   table.checks { width: 100%; border-collapse: collapse; font-size: 13.5px; }
   table.checks td { padding: 7px 0; border-bottom: 1px solid var(--racs); vertical-align: top; }
-  table.checks td:first-child { width: 22px; }
+  table.checks td:first-child { width: 26px; padding-right: 10px; }
   table.checks td.v { text-align: right; white-space: nowrap; padding-left: 16px; }
   table.checks td.l { color: var(--hamu); text-align: right; white-space: nowrap; padding-left: 16px; width: 1%; }
   table.checks .fail td { color: var(--foszfor); }
@@ -96,6 +101,7 @@
   footer { border-top: 1px solid var(--racs); padding: 28px 0 0; color: var(--hamu); font-size: 12.5px; display: flex; justify-content: space-between; gap: 32px; }
   footer p { max-width: 760px; }
 
+  @media (max-width: 1180px) { .verdict { grid-template-columns: 1fr; } }
   @media (max-width: 900px) {
     main { padding: 40px 18px; }
     header { flex-direction: column; }
@@ -127,6 +133,12 @@
         <label class="drop" id="drop-ref"><input type="file" id="in-ref" accept=".json,.csv,application/json,text/csv">
           <div class="k">THE GRID</div><div class="v" id="ref-name">A day of grid frequency</div>
           <div class="s" id="ref-note">Energy-Charts' JSON as downloaded, or a CSV of <b>unix_s,frequency_hz</b>.</div></label>
+      </div>
+      <div class="row" id="fetch-row">
+        <span class="note">Or fetch the grid for</span>
+        <input type="date" id="grid-day" class="chip">
+        <button class="chip" id="grid-fetch">Fetch from Energy-Charts</button>
+        <span class="note" id="grid-note">The Freiburg log, for anywhere on the continental European grid.</span>
       </div>
       <div class="row">
         <button class="chip" id="demo">Try the demo</button>
@@ -197,7 +209,7 @@
 </section>
 
 <footer>
-  <p>Your files stay in this browser: nothing is uploaded and nothing is kept. The demo's reference is the grid frequency Fraunhofer ISE measured in
+  <p>Your files stay in this browser: nothing is uploaded and nothing is kept. Fetching the grid sends Energy-Charts a date, through server.py, and nothing else. The demo's reference is the grid frequency Fraunhofer ISE measured in
     Freiburg on 9 November 2026 from 19:00 to 20:00 UTC, from Energy-Charts.info, under CC BY 4.0.</p>
   <p>The method is in METHOD.md beside this page.</p>
 </footer>
@@ -887,6 +899,10 @@ async function loadMedia(file) {
     Object.assign(state, { name: file.name, samples, duration: audio.duration, hint, demoTruth: null });
     $("media-name").textContent = file.name; $("drop-media").classList.add("done");
     $("media-note").textContent = `${mmss(audio.duration)} of sound, ${samples.length} channel${samples.length > 1 ? "s" : ""}`;
+    suggestDay(hint.best);
+    // The file's own date, when it has one and no grid is loaded yet. The
+    // search runs once the recording has been measured.
+    if (SERVED && hint.best && !state.reference) await fetchGrid(", the file's own date", false);
     await analyze();
   } catch (e) {
     fail(`${file.name} could not be read as sound here (${e.message || e}). A WAV made with ffmpeg always works.`);
@@ -906,7 +922,7 @@ function showReference() {
   const r = state.reference.rows, first = r[0][0], last = r[r.length - 1][0];
   $("ref-name").textContent = state.refName; $("drop-ref").classList.add("done");
   $("ref-note").textContent = state.reference.clock === "utc"
-    ? `${r.length} readings, ${day(first)} ${clock(first, false)} to ${clock(last, false)} UTC`
+    ? `${r.length} readings, ${day(first)} ${clock(first, false)} to ${day(last) === day(first) ? "" : day(last) + " "}${clock(last, false)} UTC`
     : `${r.length} readings, ${first} to ${last} s on its own clock`;
   updateRange();
 }
@@ -926,6 +942,37 @@ async function demo() {
     showReference();
     await analyze();
   } finally { state.busy--; }
+}
+
+// ---- Fetching the grid ----
+// Only when the page is served by server.py, which passes a date and a
+// region to Energy-Charts and nothing else.
+const SERVED = /^https?:$/.test(location.protocol);
+function suggestDay(unix) {
+  if (unix && !$("grid-day").dataset.chosen) $("grid-day").value = day(unix);
+}
+async function fetchGrid(why = "", searchAfter = true) {
+  const d = $("grid-day").value;
+  if (!d || !SERVED) return;
+  state.busy++;
+  try {
+    status(`Fetching ${d} from Energy-Charts${why}`, true);
+    const r = await fetch(`grid?day=${encodeURIComponent(d)}`), text = await r.text();
+    if (!r.ok) {
+      let message = text;
+      try { message = JSON.parse(text).error; } catch { /* the server's words as they came */ }
+      fail(`No grid for ${d}: ${message}`);
+      return;
+    }
+    Object.assign(state, { reference: ENF.parseReference(text), refName: `Freiburg, ${d}` });
+    showReference();
+  } catch (e) {
+    fail(`The grid could not be fetched (${e.message}). Is server.py still running?`);
+    return;
+  } finally { state.busy--; }
+  if (!searchAfter) return;
+  if (state.samples) await search();
+  else status("Now a recording, to search the grid for.");
 }
 
 // ---- Measuring ----
@@ -1020,7 +1067,7 @@ function drawSpectrum() {
   const box = { l: 56, t: 34, w: w - 72, h: h - 68 };
   const lo = sp.f0, hi = sp.f0 + sp.df * (sp.db.length - 1);
   const top = Math.max(...sp.db), floor = top - 70;
-  const { X, Y } = axes(ctx, box, lo, hi, floor - top, 0, { xLabel: "Hz", yLabel: "dB below the strongest line", xTicks: 9 });
+  const { X, Y } = axes(ctx, box, lo, hi, floor - top, 0, { xLabel: "Hz", yLabel: "dB below the strongest line", xTicks: Math.max(4, Math.floor(box.w / 90)) });
   const span = ENF.sharedSpan(ALL_HARMONICS), found = [];
   for (const hm of ALL_HARMONICS) {
     const c = nominal * hm, s = ENF.GRID_SEARCH_HZ * hm;
@@ -1054,7 +1101,7 @@ function drawSpectrum() {
   const strong = found.filter(p => p.rise > 15);
   for (const p of strong) {
     const x = X(p.f), y = Y(p.db - top);
-    ctx.strokeStyle = COL.ph; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(x, y - 7, 3.5, 0, 2 * Math.PI);
+    ctx.strokeStyle = COL.ph; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(x, Math.max(box.t + 4, y), 3.5, 0, 2 * Math.PI);
     if (p.inside) { ctx.fillStyle = COL.ph; ctx.fill(); } else ctx.stroke();
   }
   const outside = strong.filter(p => !p.inside), inside = strong.filter(p => p.inside);
@@ -1138,7 +1185,7 @@ function traceScale() {
 }
 function drawTrace() {
   const { ctx, w, h } = surface($("c-trace"), 230), box = traceBox(w, h), [y0, y1] = traceScale();
-  const { X, Y } = axes(ctx, box, 0, state.duration, y0, y1, { xLabel: "seconds into the recording", yLabel: `mHz from ${state.nominal} Hz`, xFormat: v => v.toFixed(0) });
+  const { X, Y } = axes(ctx, box, 0, state.duration, y0, y1, { xLabel: "seconds into the recording", yLabel: `mHz from ${state.nominal} Hz`, xFormat: v => v.toFixed(0), xTicks: Math.max(4, Math.floor(box.w / 90)) });
   for (const s of state.sources) if (state.selected.has(key(s.channel, s.harmonic)))
     for (const win of s.windows) if (win.hz !== null) dot(ctx, X(win.t), Y((win.hz - state.nominal) * 1000), 1.4, "rgba(107,112,104,0.8)");
   ctx.strokeStyle = COL.ph; ctx.lineWidth = 1.2; ctx.beginPath();
@@ -1160,13 +1207,13 @@ function drawTrace() {
 
 // ---- 05: the search ----
 function drawSearch() {
-  const rep = state.report, { ctx, w, h } = surface($("c-search"), 250), box = { l: 64, t: 26, w: w - 80, h: h - 60 };
+  const rep = state.report, { ctx, w, h } = surface($("c-search"), 270), box = { l: 64, t: 30, w: w - 110, h: h - 82 };
   if (!rep.landscape) { $("cap-search").textContent = "No search ran: " + reasonText(rep.reason); return; }
   const utc = rep.timeBase === "utc", fmt = v => utc ? clock(v, false).slice(0, 5) : v.toFixed(0);
-  const { X, Y } = axes(ctx, box, rep.first, rep.last + 1, -0.25, 1, { xLabel: utc ? "start, UTC" : "start, s", yLabel: "fit (correlation)", xFormat: fmt, xTicks: 8 });
+  const { X, Y } = axes(ctx, box, rep.first, rep.last + 1, -0.25, 1, { xLabel: utc ? "start, UTC" : "start, s", yLabel: "fit (correlation)", xFormat: fmt, xTicks: Math.max(3, Math.floor(box.w / 120)) });
   ctx.strokeStyle = "rgba(230,226,214,0.35)"; ctx.setLineDash([3, 4]);
   ctx.beginPath(); ctx.moveTo(box.l, Y(0.85) + 0.5); ctx.lineTo(box.l + box.w, Y(0.85) + 0.5); ctx.stroke(); ctx.setLineDash([]);
-  ctx.fillStyle = COL.ha; ctx.textAlign = "right"; ctx.fillText("0.85", box.l + box.w, Y(0.85) - 8);
+  ctx.fillStyle = COL.ha; ctx.textAlign = "left"; ctx.fillText("0.85", box.l + box.w + 4, Y(0.85));
   // Each pixel column: its highest fit, drawn as a bar from the floor.
   const L = rep.landscape, n = L.length, cols = Math.max(1, Math.round(box.w));
   ctx.fillStyle = "rgba(169,166,156,0.55)";
@@ -1175,21 +1222,27 @@ function drawSearch() {
     for (let i = Math.floor(c * n / cols); i < Math.max(Math.floor((c + 1) * n / cols), Math.floor(c * n / cols) + 1) && i < n; i++) if (L[i] > m) m = L[i];
     if (m > -0.25) ctx.fillRect(box.l + c, Y(m), 1, Y(-0.25) - Y(m));
   }
-  const cand = rep.candidates.slice(0, 3);
+  const cand = rep.candidates.slice(0, 3), placed = [];
   cand.forEach((c, i) => {
     const x = X(c.start), y = Y(c.correlation);
     if (i === 0) dot(ctx, x, y, 4.5, rep.status === "candidate" ? COL.vi : COL.ph);
     else { ctx.strokeStyle = COL.ph; ctx.beginPath(); ctx.arc(x, y, 3.5, 0, 2 * Math.PI); ctx.stroke(); }
-    ctx.fillStyle = i === 0 ? COL.ph : COL.dim; ctx.textAlign = x > box.l + box.w - 120 ? "right" : "left";
-    ctx.fillText(`${startText(c.start)} · ${c.correlation.toFixed(3)}`, x + (ctx.textAlign === "left" ? 9 : -9), y - 10 - i * 2);
+    // A number beside each marker; the list under the plot says what it is.
+    let ly = Math.max(box.t + 6, y - 9);
+    while (placed.some(([px, py]) => Math.abs(px - x) < 16 && Math.abs(py - ly) < 13)) ly -= 13;
+    placed.push([x, ly]);
+    ctx.fillStyle = i === 0 ? COL.ph : COL.dim; ctx.textAlign = "left";
+    ctx.fillText(String(i + 1), x + 8, ly);
   });
   if (state.demoTruth !== null) {
-    const x = X(state.demoTruth), y = box.t + box.h + 26;
-    ctx.fillStyle = COL.dim; ctx.beginPath(); ctx.moveTo(x, y - 6); ctx.lineTo(x - 4, y + 1); ctx.lineTo(x + 4, y + 1); ctx.fill();
-    ctx.textAlign = "left"; ctx.fillText("where the demo hid it", x + 9, y - 2);
+    const x = X(state.demoTruth), y = box.t + box.h + 36;
+    ctx.fillStyle = COL.dim; ctx.beginPath(); ctx.moveTo(x, y - 7); ctx.lineTo(x - 4, y); ctx.lineTo(x + 4, y); ctx.fill();
   }
   const lead = cand.length > 1 ? (cand[0].correlation - cand[1].correlation).toFixed(3) : "no runner-up";
-  $("cap-search").textContent = `${n.toLocaleString("en")} starts tried. The best fits ${cand[0].correlation.toFixed(3)}, ahead of the next distinct start by ${lead}; 0.05 is the least that counts.`;
+  const where = rep.timeBase === "utc" ? " UTC" : "";
+  $("cap-search").innerHTML = `<ol class="cands">${cand.map((c, i) => `<li><b>${i + 1}</b> ${startText(c.start)}${where}<span>fit ${c.correlation.toFixed(3)} · gain ${c.gain.toFixed(2)}</span></li>`).join("")}</ol>`
+    + `${n.toLocaleString("en")} starts tried. The best leads the next distinct start by ${lead}; 0.05 is the least that counts.`
+    + (state.demoTruth !== null ? " The triangle under the axis is where the demo hid it." : "");
 }
 
 // ---- 06: side by side ----
@@ -1205,7 +1258,7 @@ function drawFit() {
   for (let t = 0; t <= state.duration; t += 0.5) { const y = ENF.referenceAt(start + t, readings); curve.push([t, y === null ? null : (y - my) * 1000]); }
   const all = pts.flatMap(p => [(p[1] - mx) * 1000, (p[2] - my) * 1000]), lim = Math.max(8, ...all.map(Math.abs)) * 1.15;
   const top = { l: 64, t: 24, w: w - 80, h: 180 }, bottom = { l: 64, t: 236, w: w - 80, h: 34 };
-  const { X, Y } = axes(ctx, top, 0, state.duration, -lim, lim, { yLabel: "mHz from each one's mean", xFormat: v => v.toFixed(0) });
+  const { X, Y } = axes(ctx, top, 0, state.duration, -lim, lim, { yLabel: "mHz from each one's mean", xFormat: v => v.toFixed(0), xTicks: Math.max(4, Math.floor(top.w / 90)), yTicks: 6 });
   ctx.strokeStyle = COL.ha; ctx.lineWidth = 1.6; ctx.beginPath();
   let on = false;
   for (const [t, v] of curve) { if (v === null) { on = false; continue; } on ? ctx.lineTo(X(t), Y(v)) : ctx.moveTo(X(t), Y(v)); on = true; }
@@ -1245,14 +1298,18 @@ function drawVerdict() {
       <div class="sub">${r.timeBase === "utc" ? day(e.start) + ", " : ""}${sigma}, one sigma from the trace's own noise. It does not cover the reference's own timing.</div>`;
   } else {
     const c = r.candidates[0];
-    html = `<div class="badge">NO ESTIMATE</div><div class="big" style="font-size:40px">${reasonText(r.reason)}</div>`
+    html = `<div class="badge">NO ESTIMATE</div><div class="big" style="font-size:clamp(22px, 2.4vw, 32px); white-space: normal; line-height: 1.25">${reasonText(r.reason)}</div>`
       + (c ? `<div class="sub">The best start was ${startText(c.start)}${r.timeBase === "utc" ? " UTC" : ""}, fitting ${c.correlation.toFixed(3)}.</div>` : "");
   }
   const best = r.estimate ? r.estimate.start : r.candidates[0] && r.candidates[0].start;
+  const near = !r.estimate && nearFile(r);
+  if (near) html += `<div class="sub">Near the file's own time the best start is <b>${clock(near.start, false)}</b> UTC, fitting ${near.fit.toFixed(3)}, `
+    + `${near.rank === 1 ? "the best start of the whole search" : `behind ${near.rank - 1} other peak${near.rank > 2 ? "s" : ""} in the whole search`}. `
+    + `That is ${(near.start - state.hint.best >= 0 ? "+" : "") + (near.start - state.hint.best).toFixed(0)} s from what the file says, to the whole second.</div>`;
   if (best !== undefined && state.demoTruth !== null)
     html += `<div class="sub">The demo hid its start at <b>${startText(state.demoTruth)}</b>, ${Math.abs(best - state.demoTruth).toFixed(3)} s from the grid's answer.</div>`;
   const hint = state.hint;
-  if (best !== undefined && hint && r.timeBase === "utc") {
+  if (r.estimate && hint && r.timeBase === "utc") {
     if (hint.began) html += `<div class="sub">The container's own times say about ${clock(hint.began)}, ${(best - hint.began >= 0 ? "+" : "") + (best - hint.began).toFixed(2)} s from it.</div>`;
     if (hint.named) html += `<div class="sub">The file name says ${clock(hint.named)}, ${(best - hint.named >= 0 ? "+" : "") + (best - hint.named).toFixed(2)} s from it.</div>`;
   }
@@ -1260,8 +1317,27 @@ function drawVerdict() {
   $("checks").innerHTML = r.checks.map(c => `<tr class="${c.pass ? "pass" : "fail"}"><td><span class="mark"></span></td><td>${c.name}</td><td class="v">${c.value}</td><td class="l">${c.limit}</td></tr>`).join("");
 }
 
+/** The best whole-second start within NEAR_S of the file's own time, and how
+ *  many peaks of the whole search fit better. */
+function nearFile(r) {
+  const h = state.hint, L = r.landscape;
+  if (!h || !h.best || !L || r.timeBase !== "utc") return null;
+  let start = null, fit = -Infinity;
+  for (let t = Math.max(r.first, Math.floor(h.best - NEAR_S)); t <= Math.min(r.last, Math.ceil(h.best + NEAR_S)); t++) {
+    const v = L[t - r.first];
+    if (v > fit) { fit = v; start = t; }
+  }
+  if (start === null) return null;
+  let rank = 1;
+  for (let i = 0; i < L.length; i++) {
+    const v = L[i];
+    if (v > fit && !(L[i - 1] > v) && !(L[i + 1] > v) && Math.abs(r.first + i - start) > 1) rank++;
+  }
+  return { start, fit, rank };
+}
+
 // ---- The playhead ----
-function mediaTime() { const el = $("player-el"); return el ? el.currentTime : null; }
+function mediaTime() { const el = $("player-el"); return el && (el.played.length || el.currentTime > 0) ? el.currentTime : null; }
 function drawPlayheads() {
   const t = mediaTime();
   for (const [id, box] of [["o-trace", traceBox], ["o-fit", (w) => ({ l: 64, t: 24, w: w - 80, h: 246 })]]) {
@@ -1325,6 +1401,13 @@ addEventListener("drop", e => {
   for (const f of e.dataTransfer.files) /\.(json|csv)$/i.test(f.name) ? loadReference(f) : loadMedia(f);
 });
 $("demo").addEventListener("click", () => !state.busy && demo());
+$("grid-day").value = day(Date.now() / 1000);
+$("grid-day").addEventListener("change", () => { $("grid-day").dataset.chosen = "1"; });
+$("grid-fetch").addEventListener("click", () => !state.busy && fetchGrid());
+if (!SERVED) {
+  $("grid-fetch").disabled = true;
+  $("grid-note").innerHTML = "Fetching needs the page served: run <b>python3 -I server.py</b> in this folder.";
+}
 document.querySelectorAll("[data-nominal]").forEach(b => b.addEventListener("click", async () => {
   if (state.busy) return;
   state.nominal = +b.dataset.nominal;

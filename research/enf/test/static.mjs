@@ -25,8 +25,12 @@ for (const m of page.matchAll(/https?:\/\/[^\s"'<>)]+/g)) {
   const before = page.slice(Math.max(0, m.index - 8), m.index);
   if (!/xmlns(:\w+)?="$/.test(before)) fail.push(`index.html fetches or links ${m[0]}`);
 }
-for (const word of ["localStorage", "sessionStorage", "document.cookie", "indexedDB", "fonts.googleapis", "WebSocket", "fetch(", "XMLHttpRequest", "sendBeacon"])
+for (const word of ["localStorage", "sessionStorage", "document.cookie", "indexedDB", "fonts.googleapis", "WebSocket", "XMLHttpRequest", "sendBeacon"])
   if (page.includes(word)) fail.push(`index.html uses ${word}`);
+// Its one request is for a day of the grid, from server.py beside it.
+for (const m of page.matchAll(/fetch\(([^,)]*)/g))
+  if (!m[1].startsWith("`grid?day=")) fail.push(`index.html fetches ${m[1]}`);
+if (!/if urllib\.parse\.urlsplit\(self\.path\)\.path == "\/grid":/.test(read("server.py"))) fail.push("server.py fetches for paths other than /grid");
 
 // The measurement runs in node with no page around it.
 const engine = page.split('<script id="engine">')[1]?.split("</script>")[0] ?? "";
