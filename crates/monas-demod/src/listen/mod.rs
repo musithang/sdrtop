@@ -2,13 +2,16 @@
 // Copyright (C) 2026 MusiThang <viktor.laszlo92@protonmail.com>
 
 //! Listening: the chain that turns one channel of the radio's stream into
-//! sound. [`Channel`] cuts the channel out; [`Demodulator`] makes it audible.
+//! sound. [`Channel`] cuts the channel out, [`Demodulator`] makes it audible,
+//! and [`Squelch`] keeps it quiet between transmissions.
 
 mod channel;
 mod demod;
+mod squelch;
 
 pub use channel::{Channel, ListenMode};
 pub use demod::{Deemphasis, Demodulator, Sound};
+pub use squelch::{Squelch, SquelchKind, SquelchState};
 
 #[cfg(test)]
 mod tests {

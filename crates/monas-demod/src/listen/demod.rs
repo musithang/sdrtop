@@ -8,6 +8,7 @@ use num_complex::Complex;
 use monas_dsp::fir::{design_lowpass_to_spec, StreamingDecimator};
 
 use super::ListenMode;
+use crate::{ctcss_detect, CTCSS_WINDOW_S};
 
 /// The time constant broadcast FM's pre-emphasis used on the way out, undone
 /// here on the way in.
@@ -31,6 +32,12 @@ pub struct Sound {
     pub stereo: bool,
     /// The broadcast pilot's deviation, Hz, while it is followed; WFM only.
     pub pilot_hz: Option<f32>,
+    /// How much the demodulator amplified the channel to reach full scale,
+    /// dB: AM's carrier brought up to its depth. None where nothing was
+    /// added, as FM, whose level does not depend on the signal's strength.
+    pub gain_db: Option<f32>,
+    /// The CTCSS tone on the channel, Hz, from the last half second; NFM only.
+    pub tone_hz: Option<f32>,
 }
 
 /// Broadcast FM's peak deviation, the swing full scale stands for (ITU-R
@@ -56,6 +63,16 @@ const WFM_SOUND_HZ: f64 = 48_000.0;
 /// (CTCSS), which is for the receiver and not for the ear.
 const VOICE_LOW_HZ: f64 = 300.0;
 const VOICE_HIGH_HZ: f64 = 3_000.0;
+/// The most AM's carrier is ever amplified: a carrier further down is noise
+/// as much as signal, and is heard as quiet as it is rather than made loud.
+const AM_MAX_GAIN_DB: f64 = 60.0;
+/// The tone squelch is read from the discriminator brought down to about
+/// this rate (the highest standard tone is 254.1 Hz), after a low-pass that
+/// keeps voice from folding onto the tones.
+const TONE_RATE_HZ: f64 = 3_000.0;
+const TONE_LOWPASS_HZ: f64 = 300.0;
+/// How often the tone is decided.
+const TONE_EVERY_S: f64 = 0.25;
 /// How slowly AM's carrier level is followed: slow enough to leave a 50 Hz
 /// voice alone, fast enough to follow a fade.
 const AM_CARRIER_HZ: f64 = 5.0;
@@ -128,6 +145,68 @@ struct Nfm {
     rated_hz: f64,
     previous: Option<Complex<f32>>,
     filters: [Biquad; 3],
+    tone: Tone,
+}
+
+/// The CTCSS tone, read from the last half second of the discriminator.
+struct Tone {
+    lowpass: Biquad,
+    every: usize,
+    sum: f64,
+    summed: usize,
+    rate_hz: f64,
+    ring: std::collections::VecDeque<f32>,
+    window: Vec<f32>,
+    decide_every: usize,
+    since: usize,
+    heard: Option<f32>,
+}
+
+impl Tone {
+    fn new(rate: f64) -> Self {
+        let every = (rate / TONE_RATE_HZ).floor().max(1.0) as usize;
+        let rate_hz = rate / every as f64;
+        let n = (CTCSS_WINDOW_S * rate_hz).round() as usize;
+        Self {
+            lowpass: Biquad::new(
+                rate,
+                TONE_LOWPASS_HZ,
+                std::f64::consts::FRAC_1_SQRT_2,
+                false,
+            ),
+            every,
+            sum: 0.0,
+            summed: 0,
+            rate_hz,
+            ring: std::collections::VecDeque::with_capacity(n),
+            window: (0..n)
+                .map(|i| (0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / n as f64).cos()) as f32)
+                .collect(),
+            decide_every: (TONE_EVERY_S * rate_hz).round() as usize,
+            since: 0,
+            heard: None,
+        }
+    }
+
+    /// Take one sample of the discriminator, Hz.
+    fn take(&mut self, hz: f64) {
+        self.sum += self.lowpass.run(hz);
+        self.summed += 1;
+        if self.summed < self.every {
+            return;
+        }
+        if self.ring.len() == self.window.len() {
+            self.ring.pop_front();
+        }
+        self.ring.push_back((self.sum / self.every as f64) as f32);
+        (self.sum, self.summed) = (0.0, 0);
+        self.since += 1;
+        if self.ring.len() == self.window.len() && self.since >= self.decide_every {
+            self.since = 0;
+            let audio: Vec<f32> = self.ring.iter().copied().collect();
+            self.heard = ctcss_detect(&audio, &self.window, self.rate_hz).map(|m| m.tone_hz);
+        }
+    }
 }
 
 /// The pilot, followed by a phase-locked loop.
@@ -198,7 +277,7 @@ struct Wfm {
 
 enum Kind {
     Am(Am),
-    Nfm(Nfm),
+    Nfm(Box<Nfm>),
     Wfm(Box<Wfm>),
 }
 
@@ -235,7 +314,7 @@ impl Demodulator {
                 rate,
             ),
             ListenMode::Nfm => (
-                Kind::Nfm(Nfm {
+                Kind::Nfm(Box::new(Nfm {
                     // The rated deviation is a fifth of the channel: 2.5 kHz in
                     // 12.5, 5 kHz in 25 (ETSI EN 300 086).
                     rated_hz: bandwidth_hz / 5.0,
@@ -245,7 +324,8 @@ impl Demodulator {
                         Biquad::new(rate, VOICE_LOW_HZ, BUTTERWORTH_4[1], true),
                         Biquad::new(rate, VOICE_HIGH_HZ, std::f64::consts::FRAC_1_SQRT_2, false),
                     ],
-                }),
+                    tone: Tone::new(rate),
+                })),
                 rate,
             ),
             ListenMode::Wfm => {
@@ -293,32 +373,43 @@ impl Demodulator {
         sound.rate_hz = self.audio_hz;
         sound.stereo = false;
         sound.pilot_hz = None;
+        sound.gain_db = None;
+        sound.tone_hz = None;
         let rate = self.rate_hz;
         match &mut self.kind {
             Kind::Am(am) => {
+                let ceiling = 10f64.powf(AM_MAX_GAIN_DB / 20.0);
+                let gain = |carrier: f64| {
+                    if carrier > 0.0 {
+                        (1.0 / carrier).min(ceiling)
+                    } else {
+                        ceiling
+                    }
+                };
                 for z in iq {
                     let envelope = z.norm() as f64;
                     let carrier = am.carrier.get_or_insert(envelope);
                     *carrier += am.follow * (envelope - *carrier);
-                    let level = if *carrier > 0.0 {
-                        (envelope - *carrier) / *carrier
-                    } else {
-                        0.0
-                    };
-                    sound.left.push(level as f32);
+                    sound
+                        .left
+                        .push(((envelope - *carrier) * gain(*carrier)) as f32);
                 }
+                sound.gain_db = am.carrier.map(|c| (20.0 * gain(c).log10()) as f32);
             }
             Kind::Nfm(nfm) => {
                 for &z in iq {
                     let Some(previous) = nfm.previous.replace(z) else {
                         continue;
                     };
-                    let mut x = turn_hz(z, previous, rate) / nfm.rated_hz;
+                    let hz = turn_hz(z, previous, rate);
+                    nfm.tone.take(hz);
+                    let mut x = hz / nfm.rated_hz;
                     for filter in &mut nfm.filters {
                         x = filter.run(x);
                     }
                     sound.left.push(x as f32);
                 }
+                sound.tone_hz = nfm.tone.heard;
             }
             Kind::Wfm(wfm) => {
                 wfm.packed.clear();
@@ -362,6 +453,7 @@ impl Demodulator {
             Kind::Nfm(nfm) => {
                 nfm.previous = None;
                 nfm.filters.iter_mut().for_each(Biquad::reset);
+                nfm.tone = Tone::new(rate);
             }
             Kind::Wfm(wfm) => {
                 wfm.previous = None;
@@ -570,6 +662,59 @@ mod tests {
         {
             assert!((a - b).abs() < 1e-4);
         }
+    }
+
+    fn am(rate: f64, carrier: f64, depth: f64) -> Vec<Complex<f32>> {
+        (0..(rate as usize))
+            .map(|n| {
+                let a = carrier * (1.0 + depth * (TAU * 1_000.0 * n as f64 / rate).sin());
+                Complex::new(a as f32, 0.0)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn am_says_how_much_it_amplified_the_carrier() {
+        let sound = sound_of(ListenMode::Am, 24_000.0, 8_000.0, &am(24_000.0, 0.01, 0.5));
+        let gain = sound.gain_db.unwrap();
+        assert!((gain - 40.0).abs() < 0.5, "{gain} dB");
+        assert!(db(level(&sound.left, sound.rate_hz, 1_000.0) / 0.5).abs() < 0.5);
+    }
+
+    #[test]
+    fn am_never_amplifies_by_more_than_its_ceiling() {
+        let sound = sound_of(ListenMode::Am, 24_000.0, 8_000.0, &am(24_000.0, 1e-5, 0.5));
+        let gain = sound.gain_db.unwrap();
+        assert!((gain - 60.0).abs() < 0.1, "{gain} dB");
+        // A carrier 100 dB down comes out 40 dB under its depth, as quiet as it is.
+        let heard = level(&sound.left, sound.rate_hz, 1_000.0);
+        assert!(db(heard / 0.5) < -35.0, "{heard}");
+    }
+
+    #[test]
+    fn fm_adds_no_gain() {
+        let iq = fm(48_000.0, 0.2, |t| 2_500.0 * (TAU * 1_000.0 * t).sin());
+        assert_eq!(
+            sound_of(ListenMode::Nfm, 48_000.0, 12_500.0, &iq).gain_db,
+            None
+        );
+    }
+
+    #[test]
+    fn nfm_names_the_tone_squelch_it_hears() {
+        let rate = 48_000.0;
+        let with = fm(rate, 1.0, |t| {
+            2_000.0 * (TAU * 1_000.0 * t).sin() + 500.0 * (TAU * 100.0 * t).sin()
+        });
+        assert_eq!(
+            sound_of(ListenMode::Nfm, rate, 12_500.0, &with).tone_hz,
+            Some(100.0)
+        );
+        let without = fm(rate, 1.0, |t| 2_000.0 * (TAU * 1_000.0 * t).sin());
+        assert_eq!(
+            sound_of(ListenMode::Nfm, rate, 12_500.0, &without).tone_hz,
+            None
+        );
     }
 
     #[test]
