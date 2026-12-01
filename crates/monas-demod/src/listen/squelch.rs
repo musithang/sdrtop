@@ -62,6 +62,12 @@ impl Squelch {
         self.kind
     }
 
+    /// A new threshold or a new kind, taken over while it runs: whether it
+    /// is open and where its ramp stands carry on, so moving it never clicks.
+    pub fn set_kind(&mut self, kind: SquelchKind) {
+        self.kind = kind;
+    }
+
     /// Let `sound` through or silence it. `snr_db` is the channel over its
     /// own noise, when the noise could be measured.
     pub fn gate(&mut self, snr_db: Option<f64>, sound: &mut Sound) -> SquelchState {
@@ -224,6 +230,39 @@ mod tests {
             SquelchState::Closed(why) => assert!(why.contains("noise"), "{why}"),
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn moving_the_threshold_while_it_runs_neither_clicks_nor_forgets() {
+        let mut squelch = Squelch::new(SquelchKind::Snr { open_db: 12.0 }, RATE);
+        let mut heard = Vec::new();
+        let mut take = |squelch: &mut Squelch, snr: f64| {
+            let mut sound = block(0.5);
+            let state = squelch.gate(Some(snr), &mut sound);
+            heard.extend_from_slice(&sound.left);
+            state
+        };
+        assert!(open(&take(&mut squelch, 15.0)));
+        // Raised over the signal: still open through the hang, then shut.
+        squelch.set_kind(SquelchKind::Snr { open_db: 25.0 });
+        assert_eq!(squelch.kind(), SquelchKind::Snr { open_db: 25.0 });
+        assert!(open(&take(&mut squelch, 15.0)));
+        let states: Vec<_> = (0..5).map(|_| take(&mut squelch, 15.0)).collect();
+        assert!(!open(states.last().unwrap()));
+        // Lowered under it again: open.
+        squelch.set_kind(SquelchKind::Snr { open_db: 6.0 });
+        assert!(open(&take(&mut squelch, 15.0)));
+        // Turned off: open whatever the channel does.
+        squelch.set_kind(SquelchKind::Off);
+        assert!(open(&take(&mut squelch, -10.0)));
+        let step = heard
+            .windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0, f32::max);
+        assert!(
+            step <= 0.5 / (0.005 * RATE as f32) + 1e-6,
+            "a step of {step}"
+        );
     }
 
     #[test]
