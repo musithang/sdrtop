@@ -1,48 +1,54 @@
 # The method
 
-How the page and the command-line tools turn a recording into a trace, how
-the trace is searched for in the grid's log, and what the result does and
-does not show. If you only want to run it, the [README](README.md) is enough.
+How the page and the command-line tools get from a recording to a time, and
+what that time is worth. If you only want to run it, the [README](README.md)
+is enough. Most of what follows are my notes from building it, numbers
+included, because the numbers are where it went wrong in interesting ways.
 
 ## The page
 
-The page decodes the sound at 8 kHz and follows every harmonic of 50 Hz (or
-60 Hz) from the first to the eighth on every channel. Each harmonic is mixed
-to zero, averaged down to 320 S/s, filtered with a 255-tap Blackman-windowed
-sinc and decimated to 32 S/s. The chain is the same for every harmonic, so
-all windows share their times. Each four-second Hann window, two seconds
-apart, is transformed four times zero-padded. A line counts only inside
-±0.25 Hz of the grid at that harmonic. The rest of a ±3.25 Hz span sets the
-noise floor, and the refusals match `enf_trace`: no line over the
-false-alarm threshold, a blend, a possible sidelobe of a stronger line
-outside the band, or a refined line outside it. The chosen strips are
-averaged window by window with weights of one over each sigma squared.
+The page decodes the sound at 8 kHz and then follows every harmonic of 50 Hz
+(or 60 Hz), from the first to the eighth, on every channel. Each one gets
+mixed down to zero, averaged to 320 samples a second, filtered with a
+255-tap Blackman-windowed sinc and thinned to 32 a second. Every harmonic
+goes through exactly the same chain, so their windows start and end at the
+same moments, which is what lets the page average them later. Each window
+is four seconds of Hann, two seconds after the last one, transformed with
+four times zero padding. A line only counts if it sits within ±0.25 Hz of
+the grid at that harmonic; the rest of the ±3.25 Hz span is there to
+measure the noise. It refuses the same things `enf_trace` refuses: nothing
+over the false-alarm threshold, two lines blended into one, something that
+might just be the sidelobe of a louder line outside the band, or a refined
+peak that wandered out of it. The strips you pick are averaged window by
+window, each reading weighted by one over its sigma squared.
 
-A file often opens with a fraction of a second of digital silence while its
-encoder starts. A window that reaches into it, counting the filter's reach
-of about 0.4 s, hears the hum switch on, and on a phone video that one
-window read 85 mHz off. The page refuses such windows and says why.
-`enf_trace` does not yet check this; its decimation happens to start its
-first window later.
+One thing the command line doesn't do yet. Plenty of files start with a
+fraction of a second of digital silence while the encoder wakes up, and a
+window that reaches into it (the filter looks about 0.4 s further back than
+the window itself) hears the hum switch on out of nowhere. On my phone
+video that one window was 85 mHz off. The page throws such windows away and
+says why. `enf_trace` gets away with it only because its decimation happens
+to start the first window a little later.
 
-`server.py` serves the folder and answers `/grid?day=YYYY-MM-DD`, with an
-optional `&region=`, by asking Energy-Charts for that UTC day's frequency at
-one-second resolution. It passes on the day and the region and nothing
-else, keeps a day that has ended for as long as it runs, and says plainly
-when Energy-Charts fails or has no data. A recording that crosses midnight
-UTC needs both days, and the page fetches one; drop a longer log instead.
+`server.py` serves the folder, and when the page asks for
+`/grid?day=YYYY-MM-DD` (with an optional `&region=`) it fetches that UTC day
+from Energy-Charts, one reading a second. The day and the region are all it
+tells them. A day that is already over it keeps for as long as it runs, and
+if Energy-Charts is down or has nothing for that day, the page hears so in
+plain words. A recording that runs across midnight UTC needs two days and
+the page only fetches one, so for those, drop a longer log on it yourself.
 
-The search is a port of `match.py`, number for number: `test/engine.mjs`
-holds the page to the same candidates, correlations and gains. Only the
-start's sigma differs a little, because the two draw their bootstrap
-replicates from different random generators.
+The search is `match.py` ported to JavaScript, number for number, and
+`test/engine.mjs` checks that the two pick the same candidates with the same
+correlations and gains. Only the ± comes out a little different, because
+each rolls its bootstrap dice with its own random generator.
 
-With a short trace, where exactly the windows fall matters. On a
-two-minute phone video, moving every window by 0.3 s at a time moved the
-correlation at the right start between 0.72 and 0.84, while the start itself
-stayed within half a second. Which of several near-equal candidates leads
-can then change with nothing else changed, which is what the 170-second rule
-is for.
+With a short trace it matters exactly where the windows fall. I shifted
+every window of a two-minute phone video by 0.3 s at a time, and the
+correlation at the right start went anywhere from 0.72 to 0.84 while the
+start itself barely moved, half a second at most. So which of several
+almost equally good candidates comes first can flip for no reason you could
+point at, and that is what the 170-second rule is there for.
 
 ## Make the test material
 
