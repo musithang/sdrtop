@@ -24,6 +24,11 @@ original stream indices from the capture segments.
 The `--mean-dc` flag subtracts the capture's complex mean for offline
 comparison. Accepted frames go to stdout as TSV, and receiver counters
 go to stderr.
+`--timing` adds processing time per recorded IQ second and block latency
+percentiles. It times IQ conversion, power calculation and decoder work.
+File I/O, TSV formatting and the optional mean pass are outside the timed
+blocks. The report separates full blocks from shorter segment tails and
+compares each block with the duration of its own IQ.
 
 Airborne altitude follows the DO-260C Q-bit encoding. It distinguishes
 barometric and geometric sources and exposes 100-foot Gillham codes as

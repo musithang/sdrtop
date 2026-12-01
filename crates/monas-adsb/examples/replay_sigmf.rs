@@ -5,11 +5,11 @@
 
 use std::error::Error;
 use std::fs::{self, File};
-use std::io::{BufReader, Read};
+use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use monas_adsb::{FrameOutcome, Receiver, StreamEvent};
+use monas_adsb::{Df17Frame, FrameOutcome, PreambleMatch, Receiver, StreamEvent};
 use monas_dsp::sample::{decode, SampleFormat, SampleGeometry};
 use serde_json::Value;
 
@@ -162,28 +162,91 @@ fn mean_dc(capture: &Capture, data: &Path) -> Result<(f32, f32)> {
     ))
 }
 
-fn print_accepted(event: StreamEvent) {
+struct AcceptedFrame {
+    first_pair: u64,
+    preamble: PreambleMatch,
+    frame: Df17Frame,
+}
+
+fn collect_accepted(event: StreamEvent, accepted: &mut Vec<AcceptedFrame>) {
     if let FrameOutcome::Accepted(frame) = event.outcome {
-        print!(
+        accepted.push(AcceptedFrame {
+            first_pair: event.first_pair,
+            preamble: event.preamble,
+            frame,
+        });
+    }
+}
+
+fn write_accepted(accepted: &mut Vec<AcceptedFrame>, output: &mut impl Write) -> io::Result<()> {
+    for event in accepted.drain(..) {
+        write!(
+            output,
             "{}\t{:.3}\t{:.6}\t",
             event.first_pair, event.preamble.start_sample, event.preamble.contrast
-        );
-        for byte in frame.bytes() {
-            print!("{byte:02X}");
+        )?;
+        for byte in event.frame.bytes() {
+            write!(output, "{byte:02X}")?;
         }
-        println!();
+        writeln!(output)?;
     }
+    Ok(())
+}
+
+#[derive(Default)]
+struct BlockTiming {
+    durations_us: Vec<f64>,
+    budget_ratios: Vec<f64>,
+    over_budget: usize,
+    total: Duration,
+}
+
+impl BlockTiming {
+    fn record(&mut self, elapsed: Duration, pairs: usize, rate: f64) {
+        let seconds = elapsed.as_secs_f64();
+        let budget_ratio = seconds * rate / pairs as f64;
+        self.durations_us.push(seconds * 1_000_000.0);
+        self.budget_ratios.push(budget_ratio);
+        self.over_budget += usize::from(budget_ratio > 1.0);
+        self.total += elapsed;
+    }
+
+    fn report(mut self, label: &str) {
+        let blocks = self.durations_us.len();
+        if blocks == 0 {
+            return;
+        }
+        let [p50, p95, p99, max] = percentiles(&mut self.durations_us);
+        let [r50, r95, r99, rmax] = percentiles(&mut self.budget_ratios);
+        eprintln!(
+            "{label} blocks: {blocks}, latency µs p50/p95/p99/max {p50:.1}/{p95:.1}/{p99:.1}/{max:.1}, \
+             processing/IQ time p50/p95/p99/max {r50:.3}/{r95:.3}/{r99:.3}/{rmax:.3}, \
+             over budget {}/{blocks}",
+            self.over_budget
+        );
+    }
+}
+
+fn percentiles(values: &mut [f64]) -> [f64; 4] {
+    values.sort_unstable_by(f64::total_cmp);
+    [50, 95, 99, 100].map(|percent| values[(values.len() * percent).div_ceil(100) - 1])
 }
 
 fn main() -> Result<()> {
     let mut args = std::env::args_os().skip(1);
-    let usage = "usage: replay_sigmf CAPTURE.sigmf-meta [--mean-dc]";
+    let usage = "usage: replay_sigmf CAPTURE.sigmf-meta [--mean-dc] [--timing]";
     let meta = PathBuf::from(args.next().ok_or(usage)?);
-    let remove_mean = match args.next() {
-        None => false,
-        Some(flag) if flag == "--mean-dc" && args.next().is_none() => true,
-        _ => return Err(usage.into()),
-    };
+    let mut remove_mean = false;
+    let mut timing = false;
+    for flag in args {
+        if flag == "--mean-dc" && !remove_mean {
+            remove_mean = true;
+        } else if flag == "--timing" && !timing {
+            timing = true;
+        } else {
+            return Err(usage.into());
+        }
+    }
     if meta.extension().is_none_or(|ext| ext != "sigmf-meta") {
         return Err(usage.into());
     }
@@ -199,9 +262,14 @@ fn main() -> Result<()> {
     let mut receiver = Receiver::new(capture.rate).map_err(|error| format!("{error:?}"))?;
     let mut power = Vec::with_capacity(BLOCK_PAIRS);
     let mut iq = Vec::with_capacity(BLOCK_PAIRS);
-    println!("first_pair\tphase\tcontrast\tdf17_hex");
+    let mut accepted = Vec::new();
+    let mut output = BufWriter::new(io::stdout().lock());
+    let mut full_blocks = BlockTiming::default();
+    let mut partial_blocks = BlockTiming::default();
+    writeln!(output, "first_pair\tphase\tcontrast\tdf17_hex")?;
     let start = Instant::now();
     capture.blocks(BufReader::new(File::open(data)?), |first_pair, bytes| {
+        let started = timing.then(Instant::now);
         decode(bytes, capture.geometry, BLOCK_PAIRS, &mut iq);
         power.clear();
         power.extend(
@@ -209,16 +277,45 @@ fn main() -> Result<()> {
                 .map(|sample| (sample.re - dc_i).powi(2) + (sample.im - dc_q).powi(2)),
         );
         receiver
-            .push_power(first_pair, &power, print_accepted)
+            .push_power(first_pair, &power, |event| {
+                collect_accepted(event, &mut accepted)
+            })
             .map_err(|error| format!("{error:?}"))?;
+        if let Some(started) = started {
+            let elapsed = started.elapsed();
+            let group = if power.len() == BLOCK_PAIRS {
+                &mut full_blocks
+            } else {
+                &mut partial_blocks
+            };
+            group.record(elapsed, power.len(), capture.rate);
+        }
+        write_accepted(&mut accepted, &mut output)?;
         Ok(())
     })?;
-    receiver.finish(print_accepted);
+    let finishing = timing.then(Instant::now);
+    receiver.finish(|event| collect_accepted(event, &mut accepted));
+    let finish_time = finishing.map(|started| started.elapsed());
+    write_accepted(&mut accepted, &mut output)?;
+    output.flush()?;
     eprintln!(
         "{} pairs at {} pairs/s in {} segments, DC subtracted ({dc_i:.8}, {dc_q:.8}), {:.3} s replay",
         capture.pairs, capture.rate, capture.segments.len(), start.elapsed().as_secs_f64()
     );
     eprintln!("{:?}", receiver.stats());
+    if let Some(finish_time) = finish_time {
+        let covered_seconds = capture.pairs as f64 / capture.rate;
+        let processing_seconds =
+            (full_blocks.total + partial_blocks.total + finish_time).as_secs_f64();
+        eprintln!(
+            "{covered_seconds:.3} s of IQ, {processing_seconds:.3} s processing, \
+             {:.3} s processing per IQ second, EOF flush {:.1} µs",
+            processing_seconds / covered_seconds,
+            finish_time.as_secs_f64() * 1_000_000.0,
+        );
+        full_blocks.report("Full");
+        partial_blocks.report("Partial");
+    }
     Ok(())
 }
 
@@ -226,6 +323,17 @@ fn main() -> Result<()> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn timing_uses_each_blocks_own_budget_and_nearest_rank_percentiles() {
+        let mut blocks = BlockTiming::default();
+        blocks.record(Duration::from_micros(20), 20, 2_000_000.0);
+        blocks.record(Duration::from_micros(100), 200, 2_000_000.0);
+        blocks.record(Duration::from_micros(30), 120, 2_000_000.0);
+        assert_eq!(blocks.over_budget, 1);
+        assert_eq!(blocks.total, Duration::from_micros(150));
+        assert_eq!(percentiles(&mut blocks.budget_ratios), [1.0, 2.0, 2.0, 2.0]);
+    }
 
     fn metadata() -> Value {
         json!({
