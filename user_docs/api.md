@@ -60,6 +60,7 @@ dB here, a header that could not be read.
 | `GET /v1/ft8` | The FT8 decodes held, each with what it measured beside what it said: the CSV export's account, as JSON. | group of [`Decodes`](#decodes) |
 | `GET /v1/doppler` | The doppler lab's rows newer than `since`, each carrier's and the differential's, with what every frequency is relative to. | group of [`Doppler`](#doppler) |
 | `GET /v1/floor` | The floor lab's exposure: its depth, the band in cells, the lines chance does not explain and the grids they fall on, relative to a floor it names. | group of [`Floor`](#floor) |
+| `GET /v1/listen` | What is listened to and what was heard: the listening frequency and the radio's centre apart, the channel's level over its own noise, the squelch and why, and where the sound stands on its way out. | group of [`Listen`](#listen) |
 | `GET /v1/net/band` | The 2.4 GHz band's occupancy, one megahertz to a cell: the occupancy export's account, unobserved cells unobserved rather than zero. | group of [`Band`](#band) or absent |
 | `GET /v1/net/census` | The census of transmitters, in the panel's order, addresses shown as the panel shows them: the census export's account. | group of [`Census`](#census) |
 | `GET /v1/net/ble` | The LE 1M and 2M packet list as it is showing, newest first, each with what was measured of it: the BLE export's account. `?since=N` sends only packets numbered after `N`. | group of [`Packets`](#packets) |
@@ -99,6 +100,10 @@ dB here, a header that could not be read.
 | `"command": "doppler"` | `carriers`: list of [`CarrierSetting`](#carriersetting) | The carriers the doppler lab watches, one to four, each with its span and resolution (the ionosphere's when left out); the first is the one the others are differenced against. |
 | `"command": "floor"` | *(the fields of)* [`FloorSetting`](#floorsetting) | The floor lab's bin width, and a span to serve at full resolution; an exposure under way starts again when the width changes. |
 | `"command": "floor_reset"` |  | Start the floor's exposure again, from nothing. |
+| `"command": "listen"` | *(the fields of)* [`ListenSetting`](#listensetting) | Listen to a channel: this mode at this frequency, anywhere in the captured span. The radio is retuned, and the reply says where, when the channel leaves the span or sits on its centre. |
+| `"command": "listen_off"` |  | Stop listening. |
+| `"command": "squelch"` | *(the fields of)* [`SquelchSetting`](#squelchsetting) | What opens the squelch. |
+| `"command": "volume"` | `level`: number<br>`muted`: boolean | The sound's level, from silence at 0 to full scale at 1, and whether it is muted. |
 
 The reply:
 
@@ -243,6 +248,26 @@ The floor lab's readings, for their route.
 | `zoom` | [`ZoomView`](#zoomview) or absent |  |
 | `feed` | [`pager::Feed`](#pagerfeed) |  |
 
+### Listen
+
+The listening readings, for their route.
+
+| Field | Type | |
+|---|---|---|
+| `tuned` | [`Tuned`](#tuned) or absent | What is listened to, as the last listen command set it. |
+| `centre_hz` | integer | The radio's centre, Hz. |
+| `level` | [`ChannelLevel`](#channellevel) or absent | The channel's power and noise, once measured. |
+| `squelch` | [`SquelchView`](#squelchview) or absent | Whether the squelch is open, and why. |
+| `stereo` | boolean or absent | Whether left and right differ: a broadcast whose pilot is locked. |
+| `pilot_hz` | number or absent | The broadcast pilot's deviation, Hz, while it is followed. |
+| `gain_db` | number or absent | What the AM demodulator added to bring the carrier to full scale, dB. |
+| `tone_hz` | number or absent | The CTCSS tone on the channel, Hz. |
+| `peak_dbfs` | number or absent | The loudest sample of the last block's sound after the squelch, dB under full scale. |
+| `volume` | number | The sound's level, from silence at 0 to full scale at 1. |
+| `muted` | boolean | Whether the sound is muted, whatever the volume. |
+| `output` | [`OutputView`](#outputview) | Where the sound stands on its way out. |
+| `feed` | [`pager::Feed`](#pagerfeed) | The listening feed's account: each gap a fade in the sound. |
+
 ### Band
 
 The band's occupancy, one megahertz to a cell.
@@ -339,6 +364,27 @@ What the floor is asked to do: its bin width, and an optional span to serve at f
 | `bin_hz` | number | The bin width, Hz: 0.25 to 10. |
 | `zoom` | [`ZoomSpan`](#zoomspan) or null | A span served at full resolution, for a closer look. |
 
+### ListenSetting
+
+What is to be heard, as the listen command takes it.
+
+| Field | Type | |
+|---|---|---|
+| `mode` | [`Demodulation`](#demodulation) | How the channel is turned into sound. |
+| `hz` | integer | The listening frequency, Hz. |
+| `bandwidth_hz` | number or null | The channel's width edge to edge, Hz; the mode's own when left out (AM 8 kHz, NFM 12.5 kHz, WFM 200 kHz). |
+| `deemphasis_us` | integer or null | Broadcast FM's de-emphasis, 50 or 75 µs; 50 when left out, as Europe and most of the world transmit. Only WFM uses it. |
+
+### SquelchSetting
+
+What opens the squelch, as the squelch command takes it.
+
+| Name | Fields | |
+|---|---|---|
+| `"by": "off"` |  | Always open. |
+| `"by": "snr"` | `db`: number | Open while the channel stands `db` over its own noise. |
+| `"by": "tone"` | `hz`: number | Open while this CTCSS tone, Hz, is on the channel; NFM only. |
+
 ### LogLevel
 
 Severity of a log line, used by the log panel to pick a status lamp + colour. Derived from the message text (see `LogLevel::infer`) so the ~86 existing `push_log` call sites keep working unchanged.
@@ -367,6 +413,7 @@ The sample feeds, each one's refusals.
 | `ft8` | [`server::Feed`](#serverfeed) |  |
 | `doppler` | [`server::Feed`](#serverfeed) |  |
 | `floor` | [`server::Feed`](#serverfeed) |  |
+| `listen` | [`server::Feed`](#serverfeed) |  |
 
 ### Process
 
@@ -677,6 +724,50 @@ The band at full resolution over the chosen span.
 | `excess_db` | list of number | Each bin's excess over the floor, dB. |
 | `spread` | list of number | Each bin's spread. |
 
+### Tuned
+
+What is listened to.
+
+| Field | Type | |
+|---|---|---|
+| `mode` | [`Demodulation`](#demodulation) | How the channel is turned into sound. |
+| `hz` | integer | The listening frequency, Hz. |
+| `bandwidth_hz` | number | The channel's width edge to edge, Hz. |
+| `deemphasis_us` | integer | Broadcast FM's de-emphasis, µs; WFM only uses it. |
+| `offset_hz` | integer | How far the channel sits from the radio's centre, Hz. |
+
+### ChannelLevel
+
+The channel's level.
+
+| Field | Type | |
+|---|---|---|
+| `channel_dbfs` | number | Everything inside the channel, dB under full scale. |
+| `noise_dbfs` | number | What the channel would hold with nothing on it, from the floor beside it, dB under full scale. |
+| `snr_db` | number | What is on the channel over that noise, dB. |
+
+### SquelchView
+
+Whether the squelch lets the sound through, and why.
+
+| Field | Type | |
+|---|---|---|
+| `setting` | [`SquelchSetting`](#squelchsetting) | What opens it. |
+| `open` | boolean | Whether the sound goes through. |
+| `why` | string | Why it is open or shut: the level it stands at against the one it opens at, the tone heard or missing. |
+
+### OutputView
+
+Where the sound stands on its way out.
+
+| Field | Type | |
+|---|---|---|
+| `taken` | boolean | Whether a sink takes the sound. |
+| `latency_s` | number or absent | Sound waiting for the sink, seconds. |
+| `clock` | [`ClockView`](#clockview) or absent | How much faster the sink's clock runs than the radio's, over the last minute of it playing. |
+| `underruns` | integer | Times the sink found nothing to play, this run. |
+| `overruns` | integer | Times sound was dropped unplayed because too much waited, this run. |
+
 ### Cell
 
 One megahertz of the band.
@@ -873,6 +964,12 @@ An absolute frequency span, Hz.
 |---|---|---|
 | `from_hz` | integer |  |
 | `to_hz` | integer |  |
+
+### Demodulation
+
+How a channel is turned into sound.
+
+One of: `"am"`, `"nfm"`, `"wfm"`.
 
 ### server::Feed
 
@@ -1090,6 +1187,15 @@ A line: its offset in Hz, and that offset's standard uncertainty.
 |---|---|---|
 | `hz` | number |  |
 | `sigma_hz` | number |  |
+
+### ClockView
+
+How much faster the sink's clock runs than the radio's, ppm, with its standard error.
+
+| Field | Type | |
+|---|---|---|
+| `ppm` | number | Positive when the sink runs fast. |
+| `sigma_ppm` | number | The standard error, from the scatter over the minute measured. |
 
 ### Sigma
 

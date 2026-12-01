@@ -345,6 +345,11 @@ impl Types {
             "doppler_settings".into(),
             format!("{root}/monas/src/signal/doppler/settings.rs"),
         ));
+        // What listening takes, as its commands write it.
+        files.push((
+            "listen_settings".into(),
+            format!("{root}/monas/src/signal/listen/settings.rs"),
+        ));
         // The floor's setting, as the floor command takes it.
         files.push((
             "floor_settings".into(),

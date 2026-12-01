@@ -132,6 +132,7 @@ pub fn router(access: Access) -> Router {
         .route("/v1/ft8", get(ft8))
         .route("/v1/doppler", get(doppler))
         .route("/v1/floor", get(floor))
+        .route("/v1/listen", get(listen))
         .route("/v1/net/band", get(net_band))
         .route("/v1/net/census", get(net_census))
         .route("/v1/net/ble", get(net_ble))
@@ -217,6 +218,7 @@ pub struct Feeds {
     pub ft8: Feed,
     pub doppler: Feed,
     pub floor: Feed,
+    pub listen: Feed,
 }
 
 /// One feed's refusals, lately and over the session.
@@ -264,6 +266,7 @@ async fn health(State(access): State<Access>) -> Json<Health> {
                 ft8: feed(m.ft8.feed.refused, m.ft8.feed.refused_session),
                 doppler: feed(m.doppler.feed.refused, m.doppler.feed.refused_session),
                 floor: feed(m.floor.feed.refused, m.floor.feed.refused_session),
+                listen: feed(m.listen.feed.refused, m.listen.feed.refused_session),
             },
             process: Process {
                 cpu_pct: m.system.process_cpu_pct,
@@ -331,6 +334,19 @@ async fn doppler(
         &state,
         crate::engine::view::Clock::now(),
         q.since,
+    ))
+}
+
+/// What is listened to and what was heard: the listening frequency and the
+/// radio's centre apart, the channel's level over its own noise, the
+/// squelch and why, and where the sound stands on its way out.
+async fn listen(
+    State(access): State<Access>,
+) -> Json<crate::engine::view::Group<crate::engine::view::listen::Listen>> {
+    let state = access.engine.snapshot();
+    Json(crate::engine::view::listen::listen(
+        &state,
+        crate::engine::view::Clock::now(),
     ))
 }
 
@@ -859,6 +875,36 @@ mod tests {
                 .is_some_and(|w| w.contains("our oscillator")),
             "{json}"
         );
+    }
+
+    /// The listen route answers with nothing listened to as absent, saying
+    /// how to start, and after a listen command with what was asked.
+    #[tokio::test]
+    async fn the_listen_route_answers_before_and_after_a_listen_command() {
+        let (engine, _) = engine_on(Bench::new());
+        let app = router(Access::loopback(engine.clone()));
+        let (status, json) = ask(app.clone(), get("/v1/listen")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            json["testimony"]["absent"]
+                .as_str()
+                .is_some_and(|w| w.contains("send the listen command")),
+            "{json}"
+        );
+        let hz = engine.snapshot().radio.frequency + 300_000;
+        let reply = engine.apply(
+            serde_json::from_value(
+                serde_json::json!({"command": "listen", "mode": "nfm", "hz": hz}),
+            )
+            .unwrap(),
+        );
+        assert!(
+            matches!(reply, crate::engine::command::Reply::Applied { .. }),
+            "{reply:?}"
+        );
+        let (_, json) = ask(app, get("/v1/listen")).await;
+        assert_eq!(json["tuned"]["value"]["hz"], hz, "{json}");
+        assert_eq!(json["tuned"]["value"]["mode"], "nfm", "{json}");
     }
 
     /// The floor route answers off its mode as absent, saying so, with what

@@ -10,11 +10,13 @@
 //! - `worker`: blocks off the feed, through the chain, into the ring.
 //! - `ring`: the sound waiting for its sink, with a target latency, and what
 //!   ran short or over.
+//! - `settings`: what the commands ask of it, and whether it can be done.
 //! - `clock`: the sink's clock as the ring's fill shows it, followed in parts
 //!   per million, so two clocks that never agree make no glitch.
 
 pub mod clock;
 pub mod ring;
+pub mod settings;
 pub mod worker;
 
 pub use monas_demod::listen::*;

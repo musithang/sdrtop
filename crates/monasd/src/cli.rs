@@ -113,6 +113,8 @@ Everything is under http://ADDR/v1, JSON in and out:
                        differential our oscillator cancels from (?since=N)
   GET  /v1/floor       the floor exposed in fine bins: its depth, the lines
                        chance does not explain, their grids, steady or fading
+  GET  /v1/listen      the channel listened to: its level over its noise,
+                       the squelch and why, the sound's latency and clock
   GET  /v1/net/band    2.4 GHz occupancy by MHz, duty with its uncertainty
   GET  /v1/net/census  the transmitters heard, each with its readings
   GET  /v1/net/ble     BLE packets and their physics (?since=N: newer)

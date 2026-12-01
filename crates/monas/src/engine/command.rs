@@ -71,6 +71,23 @@ pub enum Command {
     },
     /// Start the floor's exposure again, from nothing.
     FloorReset,
+    /// Listen to a channel: this mode at this frequency, anywhere in the
+    /// captured span. The radio is retuned, and the reply says where, when
+    /// the channel leaves the span or sits on its centre.
+    Listen {
+        #[serde(flatten)]
+        setting: crate::signal::listen::settings::ListenSetting,
+    },
+    /// Stop listening.
+    ListenOff,
+    /// What opens the squelch.
+    Squelch {
+        #[serde(flatten)]
+        setting: crate::signal::listen::settings::SquelchSetting,
+    },
+    /// The sound's level, from silence at 0 to full scale at 1, and whether
+    /// it is muted.
+    Volume { level: f32, muted: bool },
 }
 
 /// The highest pager address: an address is 21 bits.
@@ -261,6 +278,45 @@ pub fn plan(m: &SdrMetrics, command: &Command) -> Result<Planned, String> {
             Ok(Planned::as_asked(command))
         }
         Command::FloorReset => Ok(Planned::as_asked(command)),
+        Command::Listen { setting } => {
+            let decided = listen_plan(m, setting)?;
+            let mut notes = Vec::new();
+            if let Some(centre) = decided.centre_hz {
+                notes.push(format!(
+                    "the radio moves to {:.6} MHz to hold the channel",
+                    centre as f64 / 1e6
+                ));
+            }
+            if decided.tone_squelch_off {
+                notes.push("the tone squelch goes off: it opens only on NFM".to_string());
+            }
+            Ok(Planned {
+                command: command.clone(),
+                note: (!notes.is_empty()).then(|| notes.join("; ")),
+            })
+        }
+        Command::Squelch { setting } => {
+            let kind = setting.resolve()?;
+            match (kind, m.listen.tuning) {
+                (crate::signal::listen::SquelchKind::Tone { .. }, Some(t))
+                    if t.mode != crate::signal::listen::ListenMode::Nfm =>
+                {
+                    Err(format!(
+                        "a tone squelch opens only on NFM, and this is {}",
+                        crate::signal::listen::settings::name(t.mode.into())
+                    ))
+                }
+                _ => Ok(Planned::as_asked(command)),
+            }
+        }
+        Command::Volume { level, .. } => {
+            if level.is_finite() && (0.0..=1.0).contains(level) {
+                Ok(Planned::as_asked(command))
+            } else {
+                Err(format!("a volume runs from 0 to 1, not {level}"))
+            }
+        }
+        Command::ListenOff => Ok(Planned::as_asked(command)),
         Command::Agc { .. }
         | Command::Boost { .. }
         | Command::Reset
@@ -268,6 +324,75 @@ pub fn plan(m: &SdrMetrics, command: &Command) -> Result<Planned, String> {
         | Command::Stream { .. }
         | Command::DcBlock { .. } => Ok(Planned::as_asked(command)),
     }
+}
+
+/// What a listen command comes to: the tuning, where the radio must move
+/// to hold it, and whether a tone squelch has to go.
+struct ListenPlan {
+    tuning: crate::state::listen::ListenTuning,
+    centre_hz: Option<u64>,
+    tone_squelch_off: bool,
+}
+
+/// Decide a listen command against the state: refused with the reason
+/// (a radio with no samples, a frequency it does not tune, a setting the
+/// mode does not take, a stream too slow for it), or the tuning, with the
+/// retune the channel needs to be heard.
+fn listen_plan(
+    m: &SdrMetrics,
+    setting: &crate::signal::listen::settings::ListenSetting,
+) -> Result<ListenPlan, String> {
+    let caps = &m.caps;
+    if caps.acquisition != crate::hardware::AcquisitionKind::IqSamples {
+        return Err(
+            "this radio gives power traces, not samples: there is no signal to listen to"
+                .to_string(),
+        );
+    }
+    let mhz = |hz: u64| hz as f64 / 1e6;
+    if !caps.tunes(setting.hz) {
+        return Err(format!(
+            "{:.6} MHz is not a frequency this radio tunes ({})",
+            mhz(setting.hz),
+            caps.bands_text()
+        ));
+    }
+    let rate = m.radio.config_sample_rate;
+    let tuning = setting.resolve(rate)?;
+    let centre_hz = crate::signal::listen::centre_for(
+        setting.hz as f64,
+        m.radio.frequency as f64,
+        rate,
+        tuning.bandwidth_hz,
+    )
+    .map(|c| c.round().max(0.0) as u64);
+    if let Some(c) = centre_hz.filter(|&c| !caps.tunes(c)) {
+        return Err(format!(
+            "{:.6} MHz can be heard only with the radio at {:.6} MHz, which it does not tune",
+            mhz(setting.hz),
+            mhz(c)
+        ));
+    }
+    let tone_squelch_off = matches!(
+        m.listen.squelch,
+        crate::signal::listen::SquelchKind::Tone { .. }
+    ) && tuning.mode != crate::signal::listen::ListenMode::Nfm;
+    Ok(ListenPlan {
+        tuning,
+        centre_hz,
+        tone_squelch_off,
+    })
+}
+
+/// What is being listened to, as the replies say it: "NFM at 145.500000
+/// MHz, 12.5 kHz wide".
+fn listen_words(t: &crate::state::listen::ListenTuning) -> String {
+    format!(
+        "{} at {:.6} MHz, {} kHz wide",
+        crate::signal::listen::settings::name(t.mode.into()),
+        t.hz as f64 / 1e6,
+        t.bandwidth_hz / 1e3
+    )
 }
 
 /// What a planned floor setting will do at the tuning: "1 Hz bins over
@@ -527,6 +652,80 @@ impl Engine {
                         "pager text {}, {}",
                         if masked { "masked" } else { "shown" },
                         mine.map_or("every address".to_string(), |r| format!("address {r} only"))
+                    ),
+                }
+            }
+            Command::Listen { setting } => {
+                // Decided again under the lock it was planned under: the
+                // tuning to set, and the retune it needs.
+                let decided = match listen_plan(&self.lock(), &setting) {
+                    Ok(d) => d,
+                    Err(reason) => return Reply::Refused { reason },
+                };
+                let mut moved = String::new();
+                if let Some(centre) = decided.centre_hz {
+                    match device.set_frequency(centre) {
+                        Ok(tuned) => {
+                            self.lock().radio.frequency = tuned;
+                            moved = format!(", the radio retuned to {:.6} MHz", tuned as f64 / 1e6);
+                        }
+                        Err(e) => return refused(e),
+                    }
+                }
+                let mut m = self.lock();
+                let mut squelch = "";
+                if decided.tone_squelch_off {
+                    m.listen.squelch = crate::signal::listen::SquelchKind::Off;
+                    squelch = "; the tone squelch goes off: it opens only on NFM";
+                }
+                m.listen.tuning = Some(decided.tuning);
+                Reply::Applied {
+                    detail: format!(
+                        "listening to {}{moved}{squelch}",
+                        listen_words(&decided.tuning)
+                    ),
+                }
+            }
+            Command::ListenOff => {
+                let mut m = self.lock();
+                m.listen.tuning = None;
+                m.listen.heard = None;
+                m.listen.silent_why = None;
+                Reply::Applied {
+                    detail: "not listening".to_string(),
+                }
+            }
+            Command::Squelch { setting } => {
+                // Planned: a level in range, or a standard tone on NFM.
+                let Ok(kind) = setting.resolve() else {
+                    return Reply::Refused {
+                        reason: "the squelch changed under the command".to_string(),
+                    };
+                };
+                self.lock().listen.squelch = kind;
+                Reply::Applied {
+                    detail: match kind {
+                        crate::signal::listen::SquelchKind::Off => "the squelch is off".to_string(),
+                        crate::signal::listen::SquelchKind::Snr { open_db } => {
+                            format!("the squelch opens {open_db} dB over the noise")
+                        }
+                        crate::signal::listen::SquelchKind::Tone { hz } => {
+                            format!("the squelch opens on the {hz} Hz tone")
+                        }
+                    },
+                }
+            }
+            Command::Volume { level, muted } => {
+                {
+                    let mut m = self.lock();
+                    m.listen.volume = level;
+                    m.listen.muted = muted;
+                }
+                Reply::Applied {
+                    detail: format!(
+                        "volume {:.0} %{}",
+                        level * 100.0,
+                        if muted { ", muted" } else { "" }
                     ),
                 }
             }
@@ -799,6 +998,166 @@ mod tests {
     }
 
     /// The bench tuned as the HF+ on 31 m: 9 980 kHz at 192 kS/s.
+    fn on_2m() -> (super::super::Engine, Arc<Bench>) {
+        let (engine, bench) = engine_on(Bench::new());
+        {
+            let mut m = engine.lock();
+            m.radio.frequency = 145_000_000;
+            m.radio.config_sample_rate = 2_400_000.0;
+        }
+        (engine, bench)
+    }
+
+    fn listen(mode: &str, hz: u64) -> Command {
+        serde_json::from_value(serde_json::json!({"command": "listen", "mode": mode, "hz": hz}))
+            .unwrap()
+    }
+
+    /// A channel inside the span is heard where the radio is: nothing is
+    /// retuned, and the reply says what is listened to.
+    #[test]
+    fn a_channel_in_the_span_is_listened_to_without_a_retune() {
+        let (engine, bench) = on_2m();
+        let Reply::Applied { detail } = engine.apply(listen("nfm", 145_500_000)) else {
+            panic!("refused")
+        };
+        assert_eq!(detail, "listening to NFM at 145.500000 MHz, 12.5 kHz wide");
+        assert!(bench.tuned.lock().unwrap().is_empty());
+        let t = engine.snapshot().listen.tuning.unwrap();
+        assert_eq!((t.hz, t.bandwidth_hz), (145_500_000, 12_500.0));
+    }
+
+    /// A channel outside the span, or on its centre, moves the radio so the
+    /// channel sits a quarter of the span in, and the reply says where.
+    #[test]
+    fn a_channel_off_the_span_or_on_its_centre_retunes_the_radio_and_says_so() {
+        let (engine, bench) = on_2m();
+        let Reply::Applied { detail } = engine.apply(listen("nfm", 147_000_000)) else {
+            panic!("refused")
+        };
+        assert!(
+            detail.ends_with("the radio retuned to 147.600000 MHz"),
+            "{detail}"
+        );
+        assert_eq!(engine.snapshot().radio.frequency, 147_600_000);
+        let Reply::Applied { detail } = engine.apply(listen("nfm", 147_600_000)) else {
+            panic!("refused")
+        };
+        // On the centre it stays on its own side: the radio moves below it.
+        assert!(detail.contains("retuned to 147.000000 MHz"), "{detail}");
+        assert_eq!(*bench.tuned.lock().unwrap(), vec![147_600_000, 147_000_000]);
+        let planned = plan(&engine.snapshot(), &listen("nfm", 150_000_000)).unwrap();
+        assert!(
+            planned
+                .note
+                .is_some_and(|n| n.contains("the radio moves to")),
+            "the plan says the retune before it is made"
+        );
+    }
+
+    #[test]
+    fn a_listen_that_cannot_be_heard_is_refused_with_why() {
+        let (engine, _) = on_2m();
+        let refused = |c: Command| match engine.apply(c) {
+            Reply::Refused { reason } => reason,
+            other => panic!("applied: {other:?}"),
+        };
+        assert!(refused(listen("nfm", 1)).contains("not a frequency this radio tunes"));
+        let wide: Command = serde_json::from_value(serde_json::json!(
+            {"command": "listen", "mode": "am", "hz": 145_100_000, "bandwidth_hz": 50_000.0}
+        ))
+        .unwrap();
+        assert!(refused(wide).contains("AM takes a bandwidth from 3 to 10 kHz"));
+        engine.lock().radio.config_sample_rate = 250_000.0;
+        assert!(refused(listen("wfm", 145_000_000)).contains("at least 384 kS/s"));
+        assert_eq!(engine.snapshot().listen.tuning, None);
+    }
+
+    #[test]
+    fn a_radio_with_no_samples_has_nothing_to_listen_to() {
+        let mut m = SdrMetrics::fixture();
+        let mut caps = (*m.caps).clone();
+        caps.acquisition = crate::hardware::AcquisitionKind::PowerTrace;
+        m.caps = Arc::new(caps);
+        let why = plan(&m, &listen("am", 100_000_000)).unwrap_err();
+        assert!(why.contains("power traces, not samples"), "{why}");
+    }
+
+    /// A tone squelch is NFM's: refused on another mode, and turned off,
+    /// said, when the mode changes away from NFM.
+    #[test]
+    fn a_tone_squelch_belongs_to_nfm() {
+        let (engine, _) = on_2m();
+        let tone: Command = serde_json::from_value(
+            serde_json::json!({"command": "squelch", "by": "tone", "hz": 88.5}),
+        )
+        .unwrap();
+        engine.apply(listen("am", 145_100_000));
+        let Reply::Refused { reason } = engine.apply(tone.clone()) else {
+            panic!("applied")
+        };
+        assert!(reason.contains("only on NFM, and this is AM"), "{reason}");
+        engine.apply(listen("nfm", 145_100_000));
+        let Reply::Applied { detail } = engine.apply(tone) else {
+            panic!("refused")
+        };
+        assert_eq!(detail, "the squelch opens on the 88.5 Hz tone");
+        let Reply::Applied { detail } = engine.apply(listen("am", 145_100_000)) else {
+            panic!("refused")
+        };
+        assert!(detail.contains("the tone squelch goes off"), "{detail}");
+        assert_eq!(
+            engine.snapshot().listen.squelch,
+            crate::signal::listen::SquelchKind::Off
+        );
+    }
+
+    #[test]
+    fn volume_runs_from_zero_to_one_and_listen_off_stops() {
+        let (engine, _) = on_2m();
+        assert!(matches!(
+            engine.apply(Command::Volume {
+                level: 1.5,
+                muted: false
+            }),
+            Reply::Refused { .. }
+        ));
+        let Reply::Applied { detail } = engine.apply(Command::Volume {
+            level: 0.25,
+            muted: true,
+        }) else {
+            panic!("refused")
+        };
+        assert_eq!(detail, "volume 25 %, muted");
+        let m = engine.snapshot();
+        assert_eq!((m.listen.volume, m.listen.muted), (0.25, true));
+        engine.apply(listen("nfm", 145_500_000));
+        engine.apply(Command::ListenOff);
+        assert_eq!(engine.snapshot().listen.tuning, None);
+    }
+
+    #[test]
+    fn the_listen_commands_read_as_a_client_writes_them() {
+        let c: Command = serde_json::from_str(
+            r#"{"command":"listen","mode":"wfm","hz":100000000,"deemphasis_us":75}"#,
+        )
+        .unwrap();
+        let Command::Listen { setting } = c else {
+            panic!("{c:?}")
+        };
+        assert_eq!(setting.deemphasis_us, Some(75));
+        let c: Command =
+            serde_json::from_str(r#"{"command":"squelch","by":"snr","db":10}"#).unwrap();
+        assert_eq!(
+            c,
+            Command::Squelch {
+                setting: crate::signal::listen::settings::SquelchSetting::Snr { db: 10.0 }
+            }
+        );
+        let c: Command = serde_json::from_str(r#"{"command":"listen_off"}"#).unwrap();
+        assert_eq!(c, Command::ListenOff);
+    }
+
     fn on_31m() -> super::super::Engine {
         let (engine, _) = engine_on(Bench::new());
         {
