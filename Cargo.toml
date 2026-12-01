@@ -59,6 +59,10 @@ serialport = { version = "4", default-features = false }
 axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "json", "query", "ws"] }
 # The API's tests drive the router in memory, with no socket.
 tower = { version = "0.5", features = ["util"] }
+# Local sound: ALSA on Linux (PipeWire and PulseAudio serve it), CoreAudio on
+# macOS, WASAPI on Windows. Behind Monas's `audio` feature, because on Linux
+# it links libasound at build time.
+cpal = "0.18"
 
 [profile.dev.package."*"]
 opt-level = 3

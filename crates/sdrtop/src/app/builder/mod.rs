@@ -65,7 +65,15 @@ impl App {
         )?;
 
         // The terminal keeps its run for the life of the process.
-        let _run = crate::engine::start::run(&state, &device, &rx_ctx, feeds, bt_channels);
+        let run = crate::engine::start::run(&state, &device, &rx_ctx, feeds, bt_channels);
+        // And plays what is listened to through the speakers, with nothing
+        // to set: the engine opens the default output while something is
+        // listened to, and says why when it cannot.
+        drop(monas::audio::speakers::follow(
+            Arc::clone(&state),
+            run.sound(),
+        ));
+        let _run = run;
 
         Ok(app)
     }

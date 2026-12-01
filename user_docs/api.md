@@ -266,6 +266,7 @@ The listening readings, for their route.
 | `volume` | number | The sound's level, from silence at 0 to full scale at 1. |
 | `muted` | boolean | Whether the sound is muted, whatever the volume. |
 | `output` | [`OutputView`](#outputview) | Where the sound stands on its way out. |
+| `sinks` | list of [`SinkView`](#sinkview) | Where the sound goes; empty when nowhere. |
 | `feed` | [`pager::Feed`](#pagerfeed) | The listening feed's account: each gap a fade in the sound. |
 
 ### Band
@@ -767,6 +768,15 @@ Where the sound stands on its way out.
 | `clock` | [`ClockView`](#clockview) or absent | How much faster the sink's clock runs than the radio's, over the last minute of it playing. |
 | `underruns` | integer | Times the sink found nothing to play, this run. |
 | `overruns` | integer | Times sound was dropped unplayed because too much waited, this run. |
+
+### SinkView
+
+One place the sound goes.
+
+| Field | Type | |
+|---|---|---|
+| `sink` | string | Which sink: `speakers`, ... |
+| `playing_on` | string or absent | What it plays on, or why it cannot. |
 
 ### Cell
 

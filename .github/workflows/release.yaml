@@ -96,7 +96,14 @@ jobs:
             #
             # Changing this list is a deliberate act, and the edit belongs in the
             # same commit as the dependency that caused it.
-            expected="libc.so.6 libgcc_s.so.1 libm.so.6"
+            #
+            # sdrtop plays through the speakers, so it links libasound, which
+            # every desktop Linux has; monasd never plays, and asks for nothing
+            # more than it did.
+            case "$program" in
+              sdrtop) expected="libasound.so.2 libc.so.6 libgcc_s.so.1 libm.so.6" ;;
+              *) expected="libc.so.6 libgcc_s.so.1 libm.so.6" ;;
+            esac
             actual=$(readelf -d "$bin" \
               | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p' | sort | tr '\n' ' ')
             actual=${actual% }

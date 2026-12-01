@@ -725,15 +725,27 @@ if [ -z "$BINARY" ]; then
     # two that cost no build time are asked for here, as the tarball has them;
     # the link-time optimisation is left out, because on a Raspberry Pi it
     # costs more memory and time than the megabytes it saves.
+    # sdrtop plays through the speakers when it is built with its `audio`
+    # feature, which on Linux needs the ALSA headers; macOS has its sound
+    # built in. Without the headers it is built silent, and says how to fix
+    # that, rather than failing the whole install over sound.
+    sound_args=""
+    if [ "$OS" = Darwin ] || pkg-config --exists alsa 2>/dev/null; then
+        sound_args="--features audio"
+    else
+        warn "no ALSA headers (libasound2-dev, alsa-lib-devel or alsa-lib): sdrtop is built without sound; install them and run this again to hear it"
+    fi
     run_cargo_install() {
         crate=${1:-$CRATE}
+        features=""
+        [ "$crate" = sdrtop ] && features=$sound_args
         (
             # The status file preserves Cargo's result across the tee pipeline
-            # shellcheck disable=SC2086 # deliberate: $src_args is an argument list
+            # shellcheck disable=SC2086 # deliberate: $src_args and $features are argument lists
             if PATH="$WORK/cargo/bin:$PATH" CARGO_TERM_COLOR=never \
                 CARGO_TARGET_DIR="$WORK/target" \
                 CARGO_PROFILE_RELEASE_STRIP=true CARGO_PROFILE_RELEASE_PANIC=abort \
-                cargo install "$crate" --locked --root "$WORK/cargo" $src_args; then
+                cargo install "$crate" --locked --root "$WORK/cargo" $src_args $features; then
                 echo 0 > "$WORK/cargo.status"
             else
                 echo "$?" > "$WORK/cargo.status"

@@ -7,6 +7,7 @@
 //! listening frequency is here, and may sit anywhere in the captured span. A
 //! move of the listening frequency inside the span costs no retune.
 
+use std::collections::BTreeMap;
 use std::time::Instant;
 
 use crate::signal::listen::clock::ClockReading;
@@ -77,6 +78,9 @@ pub struct ListenState {
     /// span does not hold, a stream too slow for the mode.
     pub silent_why: Option<String>,
     pub output: Output,
+    /// Where the sound goes, by sink (`speakers`, ...): what each plays
+    /// on, or why it cannot. A sink not wanted is not here.
+    pub sinks: BTreeMap<String, Result<String, String>>,
     /// The feed's account. Its gaps are each a fade in the sound.
     pub feed: PagerFeed,
 }
@@ -91,6 +95,7 @@ impl Default for ListenState {
             heard: None,
             silent_why: None,
             output: Output::default(),
+            sinks: BTreeMap::new(),
             feed: PagerFeed::default(),
         }
     }

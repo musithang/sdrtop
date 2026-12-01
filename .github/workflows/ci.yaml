@@ -89,6 +89,8 @@ jobs:
           case "$(candidate librtlsdr2)" in ''|'(none)') rtl=librtlsdr0 ;; esac
           echo "rtl-sdr runtime: $rtl"
           sudo apt-get install -y libhackrf0 "$rtl" libairspy0 libairspyhf1 libsoapysdr0.8 soapysdr0.8-module-rtlsdr soapysdr0.8-module-hackrf
+          # Local sound (sdrtop's `audio` feature) links libasound.
+          sudo apt-get install -y libasound2-dev pkg-config
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
@@ -102,6 +104,14 @@ jobs:
 
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
+
+      # The release builds sdrtop with local sound, the default build without
+      # it: both must lint, and the sound's own tests run with it on.
+      - name: Clippy with local sound
+        run: cargo clippy -p sdrtop --features audio --all-targets -- -D warnings
+
+      - name: Test with local sound
+        run: "cargo test -p monas --features audio --locked audio::"
 
       # A doc comment that links to the item it talks about goes stale without
       # a sound when that item is renamed, removed or gated behind cfg(test):
@@ -181,6 +191,10 @@ jobs:
 
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
+
+      # CoreAudio, which needs nothing installed.
+      - name: Clippy with local sound
+        run: cargo clippy -p sdrtop --features audio --all-targets -- -D warnings
 
       - name: Test
         run: cargo test --workspace --locked
@@ -263,3 +277,10 @@ jobs:
       # that is where a dependency's MSRV bump usually lands first.
       - name: Check on the declared MSRV
         run: cargo check --workspace --locked --all-targets
+
+      # cpal's own MSRV is below ours today; this is where a bump would show.
+      - name: Check local sound on the declared MSRV
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev pkg-config
+          cargo check -p sdrtop --features audio --locked --all-targets

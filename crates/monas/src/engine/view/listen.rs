@@ -92,6 +92,15 @@ pub struct OutputView {
     pub overruns: u64,
 }
 
+/// One place the sound goes.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SinkView {
+    /// Which sink: `speakers`, ...
+    pub sink: String,
+    /// What it plays on, or why it cannot.
+    pub playing_on: Reading<String>,
+}
+
 /// The listening readings, for their route.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Listen {
@@ -120,6 +129,8 @@ pub struct Listen {
     pub muted: bool,
     /// Where the sound stands on its way out.
     pub output: OutputView,
+    /// Where the sound goes; empty when nowhere.
+    pub sinks: Vec<SinkView>,
     /// The listening feed's account: each gap a fade in the sound.
     pub feed: Feed,
 }
@@ -226,6 +237,17 @@ pub fn listen(m: &SdrMetrics, clock: Clock) -> Group<Listen> {
         volume: l.volume,
         muted: l.muted,
         output,
+        sinks: l
+            .sinks
+            .iter()
+            .map(|(sink, s)| SinkView {
+                sink: sink.clone(),
+                playing_on: match s {
+                    Ok(on) => Reading::Value(on.clone()),
+                    Err(why) => Reading::Absent(why.clone()),
+                },
+            })
+            .collect(),
         feed: Feed::of(&l.feed),
     };
     let mut testimony = Testimony::resolve(
@@ -349,6 +371,22 @@ mod tests {
             })
         );
         assert_eq!((r.output.underruns, r.feed.gaps), (3, 2));
+    }
+
+    #[test]
+    fn each_sink_says_what_it_plays_on_or_why_not() {
+        let mut m = listening(ListenMode::Wfm);
+        m.listen.sinks.insert(
+            "speakers".into(),
+            Err("there is no sound output device".into()),
+        );
+        let r = listen(&m, clock()).readings;
+        assert_eq!(r.sinks.len(), 1);
+        assert_eq!(r.sinks[0].sink, "speakers");
+        assert_eq!(
+            r.sinks[0].playing_on.absent(),
+            Some("there is no sound output device")
+        );
     }
 
     #[test]
