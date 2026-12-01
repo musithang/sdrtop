@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 MusiThang <viktor.laszlo92@protonmail.com>
 
-//! Extract the electrical network frequency trace from one PCM WAV channel.
+//! Extract the electrical network frequency trace from PCM WAV channels and
+//! mains harmonics, averaged window by window when there are several.
 
 use anyhow::{bail, ensure, Context, Result};
 use monas::signal::doppler::{track::RealTracker, CarrierSetting};
@@ -10,8 +11,9 @@ use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 const USAGE: &str =
-    "cargo run -p monas --example enf_trace -- FILE.wav CHANNEL HARMONIC [--nominal-hz 50|60]\n\
-     CHANNEL is one-based. HARMONIC is 1 to 8. The grid is 50 Hz unless given.";
+    "cargo run -p monas --example enf_trace -- FILE.wav CHANNELS HARMONICS [--nominal-hz 50|60]\n\
+     CHANNELS are one-based and HARMONICS 1 to 8, each one value or a list such as 1,2.\n\
+     The grid is 50 Hz unless given.";
 /// The highest mains harmonic followed.
 const MAX_HARMONIC: u64 = 8;
 /// How far from nominal, in grid Hz, a reading may lie. A synchronous grid
@@ -124,69 +126,183 @@ fn tone_setting(nominal_hz: u64, harmonic: u64) -> Result<(CarrierSetting, f64)>
     Ok((setting, search_hz))
 }
 
-/// A tracker for one harmonic at the file's rate, with the narrowest noise
-/// margin whose decimation keeps the mirrored tone out of the span.
-fn tracker_for(nominal_hz: u64, harmonic: u64, rate_hz: f64) -> Result<RealTracker> {
-    let (setting, search_hz) = tone_setting(nominal_hz, harmonic)?;
+/// Trackers for the harmonics at the file's rate, one each, sharing the
+/// narrowest span that holds them all and keeps every mirrored tone out of
+/// it. The span sets the decimation and its filter, so trackers that share
+/// it date their windows identically and their readings can be averaged.
+fn trackers_for(nominal_hz: u64, harmonics: &[u64], rate_hz: f64) -> Result<Vec<RealTracker>> {
+    let settings = harmonics
+        .iter()
+        .map(|&harmonic| tone_setting(nominal_hz, harmonic))
+        .collect::<Result<Vec<_>>>()?;
+    let span_hz = settings
+        .iter()
+        .map(|(setting, _)| setting.span_hz)
+        .fold(0.0, f64::max);
     let mut refusal = String::new();
-    for widening in MARGIN_WIDENINGS_HZ {
-        let widened = CarrierSetting {
-            span_hz: setting.span_hz + widening,
-            ..setting
-        };
-        match RealTracker::new(widened, rate_hz).and_then(|t| t.search_within(search_hz)) {
-            Ok(tracker) => return Ok(tracker),
-            Err(why) => refusal = why,
+    'widen: for widening in MARGIN_WIDENINGS_HZ {
+        let mut trackers = Vec::with_capacity(settings.len());
+        for &(setting, search_hz) in &settings {
+            let widened = CarrierSetting {
+                span_hz: span_hz + widening,
+                ..setting
+            };
+            match RealTracker::new(widened, rate_hz).and_then(|t| t.search_within(search_hz)) {
+                Ok(tracker) => trackers.push(tracker),
+                Err(why) => {
+                    refusal = why;
+                    continue 'widen;
+                }
+            }
         }
+        return Ok(trackers);
     }
     bail!(refusal)
 }
 
+/// A comma-separated list of distinct values.
+fn parse_list<T: std::str::FromStr + PartialEq>(text: &str, what: &str) -> Result<Vec<T>> {
+    let mut values = Vec::new();
+    for part in text.split(',') {
+        let value: T = part
+            .trim()
+            .parse()
+            .ok()
+            .with_context(|| format!("invalid {what} {part:?}"))?;
+        ensure!(!values.contains(&value), "{what} {part} is listed twice");
+        values.push(value);
+    }
+    Ok(values)
+}
+
+/// One window of several sources: their readings in grid Hz, each weighted
+/// by the inverse of its variance. A harmonic's error in grid hertz shrinks
+/// by its order, so equal weights let a weaker harmonic spoil a stronger one.
+fn write_combined(
+    out: &mut impl Write,
+    elapsed: f64,
+    readings: &[(f64, f64)],
+    first_refusal: Option<&str>,
+) -> Result<()> {
+    if readings.is_empty() {
+        let why = format!(
+            "no source gave a line; the first: {}",
+            first_refusal.unwrap_or("none")
+        );
+        writeln!(out, "{elapsed:.9},,,\"{}\",0", why.replace('"', "\"\""))?;
+        return Ok(());
+    }
+    let weight = |sigma: f64| 1.0 / (sigma * sigma).max(f64::MIN_POSITIVE);
+    let total: f64 = readings.iter().map(|&(_, sigma)| weight(sigma)).sum();
+    let hz = readings
+        .iter()
+        .map(|&(hz, sigma)| weight(sigma) * hz)
+        .sum::<f64>()
+        / total;
+    // The sources' sigmas combined as if independent. Channels of one
+    // microphone are not, so this is a lower bound.
+    let sigma = total.sqrt().recip();
+    writeln!(out, "{elapsed:.9},{hz:.9},{sigma:.6e},,{}", readings.len())?;
+    Ok(())
+}
+
 fn extract(
     reader: &mut (impl Read + Seek),
-    channel: u16,
-    harmonic: u64,
+    channels: &[u16],
+    harmonics: &[u64],
     nominal_hz: u64,
     out: &mut impl Write,
 ) -> Result<()> {
-    tone_setting(nominal_hz, harmonic)?;
-    let wave = WaveData::locate(reader)?;
     ensure!(
-        (1..=wave.channels).contains(&channel),
-        "channel must be between 1 and {}",
-        wave.channels
+        !channels.is_empty() && !harmonics.is_empty(),
+        "give at least one channel and one harmonic"
     );
-    let mut tracker = tracker_for(nominal_hz, harmonic, f64::from(wave.rate_hz))?;
+    for &harmonic in harmonics {
+        tone_setting(nominal_hz, harmonic)?;
+    }
+    let wave = WaveData::locate(reader)?;
+    for &channel in channels {
+        ensure!(
+            (1..=wave.channels).contains(&channel),
+            "channel must be between 1 and {}",
+            wave.channels
+        );
+    }
+    // One tracker per channel and harmonic, channel by channel.
+    let mut sources = Vec::with_capacity(channels.len() * harmonics.len());
+    for index in 0..channels.len() {
+        let trackers = trackers_for(nominal_hz, harmonics, f64::from(wave.rate_hz))?;
+        sources.extend(
+            trackers
+                .into_iter()
+                .zip(harmonics)
+                .map(|(t, &h)| (index, h, t)),
+        );
+    }
+    let single = sources.len() == 1;
 
     let frame_bytes = usize::from(wave.channels) * 2;
-    let channel_byte = usize::from(channel - 1) * 2;
     let block_frames = (32_768 / frame_bytes).max(1);
     let mut remaining = wave.bytes as usize / frame_bytes;
     let mut bytes = vec![0; block_frames * frame_bytes];
-    let mut samples = Vec::with_capacity(block_frames);
+    let mut samples = vec![Vec::with_capacity(block_frames); channels.len()];
     let mut windows = 0;
 
-    writeln!(out, "elapsed_s,frequency_hz,tone_sigma_hz,reason")?;
+    if single {
+        writeln!(out, "elapsed_s,frequency_hz,tone_sigma_hz,reason")?;
+    } else {
+        writeln!(out, "elapsed_s,frequency_hz,tone_sigma_hz,reason,sources")?;
+    }
     while remaining > 0 {
         let count = remaining.min(block_frames);
         let block = &mut bytes[..count * frame_bytes];
         reader.read_exact(block).context("reading WAV samples")?;
-        samples.clear();
-        samples.extend(block.chunks_exact(frame_bytes).map(|frame| {
-            let sample = i16::from_le_bytes([frame[channel_byte], frame[channel_byte + 1]]);
-            f32::from(sample) / 32_768.0
-        }));
-        for window in tracker.push(&samples) {
+        for (channel, samples) in channels.iter().zip(&mut samples) {
+            let channel_byte = usize::from(channel - 1) * 2;
+            samples.clear();
+            samples.extend(block.chunks_exact(frame_bytes).map(|frame| {
+                let sample = i16::from_le_bytes([frame[channel_byte], frame[channel_byte + 1]]);
+                f32::from(sample) / 32_768.0
+            }));
+        }
+        let lines: Vec<_> = sources
+            .iter_mut()
+            .map(|(index, _, tracker)| tracker.push(&samples[*index]))
+            .collect();
+        let count_windows = lines[0].len();
+        ensure!(
+            lines.iter().all(|l| l.len() == count_windows),
+            "the sources' measurement windows do not align"
+        );
+        for window in 0..count_windows {
             windows += 1;
-            let elapsed = window.elapsed_s;
-            match window.line {
-                Ok(line) => writeln!(
-                    out,
-                    "{elapsed:.9},{:.9},{:.6e},",
-                    nominal_hz as f64 + line.hz / harmonic as f64,
-                    line.sigma_hz / harmonic as f64
-                )?,
-                Err(reason) => writeln!(out, "{elapsed:.9},,,\"{}\"", reason.replace('"', "\"\""))?,
+            let elapsed = lines[0][window].elapsed_s;
+            ensure!(
+                lines
+                    .iter()
+                    .all(|l| (l[window].elapsed_s - elapsed).abs() < 1e-9),
+                "the sources' measurement windows do not align"
+            );
+            let mut readings = Vec::new();
+            let mut first_refusal = None;
+            for (source, (_, harmonic, _)) in lines.iter().zip(&sources) {
+                match &source[window].line {
+                    Ok(line) => readings.push((
+                        nominal_hz as f64 + line.hz / *harmonic as f64,
+                        line.sigma_hz / *harmonic as f64,
+                    )),
+                    Err(why) => {
+                        first_refusal.get_or_insert(why.as_str());
+                    }
+                }
+            }
+            if !single {
+                write_combined(out, elapsed, &readings, first_refusal)?;
+            } else if let Some(&(hz, sigma)) = readings.first() {
+                writeln!(out, "{elapsed:.9},{hz:.9},{sigma:.6e},")?;
+            } else {
+                let why = first_refusal.unwrap_or_default();
+                writeln!(out, "{elapsed:.9},,,\"{}\"", why.replace('"', "\"\""))?;
             }
         }
         remaining -= count;
@@ -219,21 +335,13 @@ fn main() -> Result<()> {
             .context("invalid nominal frequency")?,
         None => 50,
     };
-    let channel = channel
-        .to_str()
-        .context("invalid channel")?
-        .parse()
-        .context("invalid channel")?;
-    let harmonic = harmonic
-        .to_str()
-        .context("invalid harmonic")?
-        .parse()
-        .context("invalid harmonic")?;
+    let channels = parse_list(channel.to_str().context("invalid channel")?, "channel")?;
+    let harmonics = parse_list(harmonic.to_str().context("invalid harmonic")?, "harmonic")?;
     let path = Path::new(path);
     let mut wav =
         BufReader::new(File::open(path).with_context(|| format!("opening {}", path.display()))?);
     let mut out = BufWriter::new(io::stdout().lock());
-    extract(&mut wav, channel, harmonic, nominal, &mut out)?;
+    extract(&mut wav, &channels, &harmonics, nominal, &mut out)?;
     out.flush()?;
     Ok(())
 }
@@ -245,6 +353,10 @@ mod tests {
     use std::io::Cursor;
 
     fn wav(rate_hz: u32, samples: &[i16]) -> Cursor<Vec<u8>> {
+        wav_channels(rate_hz, 1, samples)
+    }
+
+    fn wav_channels(rate_hz: u32, channels: u16, samples: &[i16]) -> Cursor<Vec<u8>> {
         let data_bytes = (samples.len() * 2) as u32;
         let mut bytes = Vec::new();
         bytes.extend_from_slice(b"RIFF");
@@ -252,10 +364,10 @@ mod tests {
         bytes.extend_from_slice(b"WAVEfmt ");
         bytes.extend_from_slice(&16u32.to_le_bytes());
         bytes.extend_from_slice(&1u16.to_le_bytes());
-        bytes.extend_from_slice(&1u16.to_le_bytes());
+        bytes.extend_from_slice(&channels.to_le_bytes());
         bytes.extend_from_slice(&rate_hz.to_le_bytes());
-        bytes.extend_from_slice(&(rate_hz * 2).to_le_bytes());
-        bytes.extend_from_slice(&2u16.to_le_bytes());
+        bytes.extend_from_slice(&(rate_hz * 2 * u32::from(channels)).to_le_bytes());
+        bytes.extend_from_slice(&(2 * channels).to_le_bytes());
         bytes.extend_from_slice(&16u16.to_le_bytes());
         bytes.extend_from_slice(b"data");
         bytes.extend_from_slice(&data_bytes.to_le_bytes());
@@ -272,6 +384,138 @@ mod tests {
             .skip(1)
             .map(|line| line.split(',').nth(1).unwrap().parse().ok())
             .collect()
+    }
+
+    /// A deterministic white noise sample in [-1, 1).
+    fn hiss(seed: &mut u64) -> f64 {
+        *seed = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (*seed >> 11) as f64 / (1u64 << 52) as f64 - 1.0
+    }
+
+    /// Readings and their scatter about the truth, from the windows that
+    /// `sources` sources read, or from every reading.
+    fn scatter_hz(csv: &[u8], truth_hz: f64, sources: Option<&str>) -> (usize, f64) {
+        let text = String::from_utf8(csv.to_vec()).unwrap();
+        let values: Vec<f64> = text
+            .lines()
+            .skip(1)
+            .filter(|line| sources.is_none_or(|count| line.split(',').nth(4) == Some(count)))
+            .filter_map(|line| line.split(',').nth(1).unwrap().parse().ok())
+            .collect();
+        let mean_square =
+            values.iter().map(|hz| (hz - truth_hz).powi(2)).sum::<f64>() / values.len() as f64;
+        (values.len(), mean_square.sqrt())
+    }
+
+    #[test]
+    fn harmonics_read_together_are_averaged_in_shared_windows() {
+        let rate = 8_000;
+        let samples: Vec<i16> = (0..20 * rate)
+            .map(|sample| {
+                let t = f64::from(sample) / f64::from(rate);
+                let h2 = (TAU * 2.0 * 50.01 * t).sin();
+                let h4 = (TAU * 4.0 * 50.01 * t).sin();
+                (3_000.0 * (h2 + h4)).round() as i16
+            })
+            .collect();
+        let mut out = Vec::new();
+        extract(&mut wav(rate, &samples), &[1], &[2, 4], 50, &mut out).unwrap();
+        let text = String::from_utf8(out.clone()).unwrap();
+        assert!(text.starts_with("elapsed_s,frequency_hz,tone_sigma_hz,reason,sources\n"));
+        assert!(
+            text.lines().skip(1).all(|line| line.ends_with(",2")),
+            "{text}"
+        );
+        for hz in readings(&out) {
+            assert!((hz.unwrap() - 50.01).abs() < 0.001);
+        }
+    }
+
+    /// Scatter about the truth for the second and fourth harmonics read
+    /// alone and together, with the given tone amplitudes in noise.
+    fn harmonic_scatter(second: f64, fourth: f64) -> [(usize, f64); 3] {
+        let rate = 8_000;
+        let mut seed = 0x454E46;
+        let samples: Vec<i16> = (0..120 * rate)
+            .map(|sample| {
+                let t = f64::from(sample) / f64::from(rate);
+                let tones =
+                    second * (TAU * 2.0 * 50.02 * t).sin() + fourth * (TAU * 4.0 * 50.02 * t).sin();
+                (tones + 8_000.0 * hiss(&mut seed)).round() as i16
+            })
+            .collect();
+        [&[2][..], &[4], &[2, 4]].map(|harmonics| {
+            let mut out = Vec::new();
+            extract(&mut wav(rate, &samples), &[1], harmonics, 50, &mut out).unwrap();
+            // Windows only one harmonic read carry that harmonic's precision
+            // alone. Averaging shows in the windows both read.
+            scatter_hz(&out, 50.02, (harmonics.len() > 1).then_some("2"))
+        })
+    }
+
+    #[test]
+    fn harmonics_of_equal_grid_precision_average_down_their_scatter() {
+        // A harmonic's error shrinks by its order in grid hertz, so the second
+        // needs twice the fourth's amplitude to match its precision.
+        let [(_, alone2), (_, alone4), (both, together)] = harmonic_scatter(600.0, 300.0);
+        assert!(both >= 40, "{both} windows read by both");
+        assert!(
+            together < 0.85 * alone2.min(alone4),
+            "{together} against {alone2} and {alone4}"
+        );
+    }
+
+    #[test]
+    fn a_noisier_harmonic_does_not_drag_the_average_down() {
+        let [(_, alone2), (_, alone4), (both, together)] = harmonic_scatter(300.0, 300.0);
+        assert!(both >= 40, "{both} windows read by both");
+        assert!(alone2 > 1.5 * alone4, "{alone2} against {alone4}");
+        assert!(together < alone4, "{together} against {alone4}");
+    }
+
+    #[test]
+    fn a_silent_channel_leaves_the_other_channels_readings_unchanged() {
+        let rate = 8_000;
+        let samples: Vec<i16> = (0..12 * rate)
+            .flat_map(|sample| {
+                let t = f64::from(sample) / f64::from(rate);
+                [(6_000.0 * (TAU * 2.0 * 49.98 * t).sin()).round() as i16, 0]
+            })
+            .collect();
+        let mut alone = Vec::new();
+        extract(
+            &mut wav_channels(rate, 2, &samples),
+            &[1],
+            &[2],
+            50,
+            &mut alone,
+        )
+        .unwrap();
+        let mut together = Vec::new();
+        extract(
+            &mut wav_channels(rate, 2, &samples),
+            &[1, 2],
+            &[2],
+            50,
+            &mut together,
+        )
+        .unwrap();
+        assert_eq!(readings(&alone), readings(&together));
+        let text = String::from_utf8(together).unwrap();
+        assert!(
+            text.lines().skip(1).all(|line| line.ends_with(",1")),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn source_lists_are_parsed_and_checked() {
+        assert_eq!(parse_list::<u16>("1,2", "channel").unwrap(), vec![1, 2]);
+        assert_eq!(parse_list::<u64>("4", "harmonic").unwrap(), vec![4]);
+        assert!(parse_list::<u16>("1,,2", "channel").is_err());
+        assert!(parse_list::<u16>("1,1", "channel").is_err());
     }
 
     #[test]
@@ -306,7 +550,7 @@ mod tests {
             })
             .collect();
         let mut out = Vec::new();
-        extract(&mut wav(rate, &samples), 1, 1, 50, &mut out).unwrap();
+        extract(&mut wav(rate, &samples), &[1], &[1], 50, &mut out).unwrap();
         let readings = readings(&out);
         assert!(readings.len() >= 10);
         for hz in readings {
@@ -325,7 +569,7 @@ mod tests {
             })
             .collect();
         let mut out = Vec::new();
-        extract(&mut wav(rate, &samples), 1, 1, 50, &mut out).unwrap();
+        extract(&mut wav(rate, &samples), &[1], &[1], 50, &mut out).unwrap();
         let readings = readings(&out);
         assert!(!readings.is_empty());
         assert!(readings.iter().all(Option::is_none), "{readings:?}");
@@ -341,7 +585,7 @@ mod tests {
             })
             .collect();
         let mut out = Vec::new();
-        extract(&mut wav(rate, &samples), 1, 3, 50, &mut out).unwrap();
+        extract(&mut wav(rate, &samples), &[1], &[3], 50, &mut out).unwrap();
         let readings = readings(&out);
         assert!(!readings.is_empty());
         assert!(readings.iter().all(Option::is_none), "{readings:?}");
@@ -354,7 +598,8 @@ mod tests {
             for nominal in [50, 60] {
                 for harmonic in 1..=MAX_HARMONIC {
                     let mut out = Vec::new();
-                    let result = extract(&mut wav(rate, &quiet), 1, harmonic, nominal, &mut out);
+                    let result =
+                        extract(&mut wav(rate, &quiet), &[1], &[harmonic], nominal, &mut out);
                     assert!(
                         result.is_ok(),
                         "{rate} S/s, {nominal} Hz grid, harmonic {harmonic}: {result:?}"
@@ -374,7 +619,7 @@ mod tests {
             })
             .collect();
         let mut out = Vec::new();
-        extract(&mut wav(rate, &samples), 1, 1, 60, &mut out).unwrap();
+        extract(&mut wav(rate, &samples), &[1], &[1], 60, &mut out).unwrap();
         let readings = readings(&out);
         assert!(!readings.is_empty());
         for hz in readings {
@@ -392,7 +637,7 @@ mod tests {
             })
             .collect();
         let mut out = Vec::new();
-        extract(&mut wav(rate, &samples), 1, 4, 50, &mut out).unwrap();
+        extract(&mut wav(rate, &samples), &[1], &[4], 50, &mut out).unwrap();
         for hz in readings(&out) {
             assert!((hz.unwrap() - 49.97).abs() < 0.001);
         }
