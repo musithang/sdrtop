@@ -11,6 +11,7 @@ pub mod ft8;
 mod home;
 mod iq;
 mod lab;
+pub mod listen;
 pub mod log;
 mod micro;
 mod net;
@@ -51,6 +52,7 @@ pub use doppler::DopplerState;
 pub use floor::FloorState;
 pub use ft8::{verdict as ft8_verdict, CycleEntry, CycleOutcome, Ft8State, Station};
 pub use home::{Home, StationField};
+pub use listen::ListenState;
 pub use log::{LogEntry, LogLevel};
 #[cfg(any(test, feature = "testing"))]
 pub use net::WifiSurvey;
@@ -155,6 +157,8 @@ pub struct SdrMetrics {
     pub doppler: DopplerState,
     /// The floor lab's long exposure. See [`FloorState`].
     pub floor: FloorState,
+    /// What is listened to, and what was heard. See [`ListenState`].
+    pub listen: ListenState,
     /// Where you listen from and your call. See [`Home`].
     pub home: Home,
     /// What the IQ recorder is doing. See [`RecordState`].

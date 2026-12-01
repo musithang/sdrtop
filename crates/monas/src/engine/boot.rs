@@ -524,6 +524,7 @@ pub fn initial_metrics(cfg: &EngineConfig, boot: Boot) -> anyhow::Result<SdrMetr
             },
             ..Default::default()
         },
+        listen: crate::state::ListenState::default(),
         home,
         record: crate::state::RecordState::default(),
         caps,

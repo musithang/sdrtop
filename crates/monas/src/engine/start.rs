@@ -154,6 +154,9 @@ pub struct Feeds {
     ft8_rx: crossbeam_channel::Receiver<hardware::TimedBlock>,
     doppler_rx: crossbeam_channel::Receiver<hardware::StreamBlock>,
     floor_rx: crossbeam_channel::Receiver<hardware::StreamBlock>,
+    listen_rx: crossbeam_channel::Receiver<hardware::StreamBlock>,
+    /// The sound the listening worker makes, for whatever plays it.
+    sound: Arc<crate::signal::listen::SoundRing>,
     power_rx: crossbeam_channel::Receiver<hardware::PowerTrace>,
 }
 
@@ -190,6 +193,13 @@ pub fn feeds(
     // The floor queue, the doppler's depth for the doppler's reason: a frame
     // is a second or more of blocks, every one of them wanted.
     let (floor_tx, floor_rx) = crossbeam_channel::bounded::<crate::hardware::StreamBlock>(8);
+    // The listen queue is the deepest of the per-block feeds, because a
+    // block lost there is heard: a quarter of a second of blocks at a fast
+    // radio's rate, more at a slow one's, so a stall of the machine is
+    // absorbed rather than faded over.
+    let (listen_tx, listen_rx) = crossbeam_channel::bounded::<crate::hardware::StreamBlock>(
+        crate::signal::listen::worker::FEED_BLOCKS,
+    );
     let (power_tx, power_rx) = crossbeam_channel::bounded::<hardware::PowerTrace>(4);
     let rx_ctx = Arc::new(hardware::RxContext {
         metrics: Arc::clone(state),
@@ -206,6 +216,8 @@ pub fn feeds(
         doppler_feed: hardware::FeedHealth::default(),
         floor_tx,
         floor_feed: hardware::FeedHealth::default(),
+        listen_tx,
+        listen_feed: hardware::FeedHealth::default(),
         power_tx,
         geometry,
         stream_pairs: std::sync::atomic::AtomicU64::new(0),
@@ -223,6 +235,8 @@ pub fn feeds(
             ft8_rx,
             doppler_rx,
             floor_rx,
+            listen_rx,
+            sound: Arc::new(crate::signal::listen::SoundRing::new()),
             power_rx,
         },
     )
@@ -237,9 +251,16 @@ pub fn feeds(
 pub struct Running {
     tasks: Vec<tokio::task::JoinHandle<()>>,
     threads: Vec<std::thread::JoinHandle<()>>,
+    sound: Arc<crate::signal::listen::SoundRing>,
 }
 
 impl Running {
+    /// The sound the listening worker makes, for whatever plays it. A run
+    /// started again has a ring of its own.
+    pub fn sound(&self) -> Arc<crate::signal::listen::SoundRing> {
+        Arc::clone(&self.sound)
+    }
+
     /// Stop the run: the tasks at once, then wait up to `within` for the
     /// threads, which end when their queues close. Their queues close when
     /// the stream context is gone, so the caller lets its own context go
@@ -280,6 +301,7 @@ pub fn run(
     bt_channels: usize,
 ) -> Running {
     let geometry = rx_ctx.geometry;
+    let sound = Arc::clone(&feeds.sound);
     let mut tasks = Vec::new();
     let mut threads = Vec::new();
     match device.capabilities().acquisition {
@@ -348,6 +370,20 @@ pub fn run(
                 .run()
             }));
 
+            // The same, for listening: nothing is forwarded while nothing is
+            // listened to.
+            let listen_state = Arc::clone(state);
+            let listen_ring = Arc::clone(&feeds.sound);
+            threads.push(spawn_worker("listen-worker", move || {
+                crate::signal::listen::ListenWorker::new(
+                    feeds.listen_rx,
+                    listen_state,
+                    geometry,
+                    listen_ring,
+                )
+                .run()
+            }));
+
             tasks.push(tasks::spawn_rx_task(
                 Arc::clone(state),
                 Arc::clone(device),
@@ -376,7 +412,11 @@ pub fn run(
         Arc::clone(device),
     ));
     tasks.push(tasks::spawn_sys_resource_task(Arc::clone(state)));
-    Running { tasks, threads }
+    Running {
+        tasks,
+        threads,
+        sound,
+    }
 }
 
 /// Start what watches a radio another process holds: the USB scan, and the

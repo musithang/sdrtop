@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 MusiThang <viktor.laszlo92@protonmail.com>
+
+//! Listening: what was asked to be heard, and what the worker heard.
+//!
+//! **Two frequencies.** The radio's centre is `radio.frequency`; the
+//! listening frequency is here, and may sit anywhere in the captured span. A
+//! move of the listening frequency inside the span costs no retune.
+
+use std::time::Instant;
+
+use crate::signal::listen::clock::ClockReading;
+use crate::signal::listen::{Deemphasis, Level, ListenMode, SquelchKind, SquelchState};
+use crate::state::PagerFeed;
+
+/// What is to be heard.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ListenTuning {
+    pub mode: ListenMode,
+    /// The listening frequency, Hz.
+    pub hz: u64,
+    /// The channel's width, edge to edge, Hz.
+    pub bandwidth_hz: f64,
+    pub deemphasis: Deemphasis,
+}
+
+/// What the worker heard on its last block.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Heard {
+    pub at: Instant,
+    /// The channel's power and noise, once measured.
+    pub level: Option<Level>,
+    pub squelch: SquelchState,
+    /// Whether left and right differ, and the broadcast pilot's deviation,
+    /// Hz, while it is followed.
+    pub stereo: bool,
+    pub pilot_hz: Option<f32>,
+    /// What the demodulator added to reach full scale, dB, where it adds
+    /// anything (AM).
+    pub gain_db: Option<f32>,
+    /// The CTCSS tone on the channel, Hz.
+    pub tone_hz: Option<f32>,
+    /// The loudest sample of the block's sound after the squelch, dB under
+    /// full scale; None for a block of silence.
+    pub peak_dbfs: Option<f64>,
+}
+
+/// Where the sound stands on its way out.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Output {
+    /// Whether something takes the sound: a sink has pulled from the ring
+    /// lately. Nothing below is measured while nothing is.
+    pub taken: bool,
+    /// Sound waiting in the ring, seconds.
+    pub latency_s: Option<f64>,
+    /// How much faster the sink's clock runs than the radio's, measured
+    /// over the last minute; absent until a minute has run.
+    pub clock: Option<ClockReading>,
+    /// Times the sink found the ring empty, and times the ring was too full
+    /// and dropped its oldest sound.
+    pub underruns: u64,
+    pub overruns: u64,
+}
+
+/// The listening state.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ListenState {
+    /// What is to be heard; None while nothing is, and the feed is off.
+    pub tuning: Option<ListenTuning>,
+    pub squelch: SquelchKind,
+    /// The sound's level, from silence at 0 to full scale at 1.
+    pub volume: f32,
+    pub muted: bool,
+    /// The last block's readings.
+    pub heard: Option<Heard>,
+    /// Why nothing can be heard, when nothing can: a channel the captured
+    /// span does not hold, a stream too slow for the mode.
+    pub silent_why: Option<String>,
+    pub output: Output,
+    /// The feed's account. Its gaps are each a fade in the sound.
+    pub feed: PagerFeed,
+}
+
+impl Default for ListenState {
+    fn default() -> Self {
+        Self {
+            tuning: None,
+            squelch: SquelchKind::Off,
+            volume: 1.0,
+            muted: false,
+            heard: None,
+            silent_why: None,
+            output: Output::default(),
+            feed: PagerFeed::default(),
+        }
+    }
+}

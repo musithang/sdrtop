@@ -1629,6 +1629,12 @@ pub struct RxContext {
     pub floor_tx: crossbeam_channel::Sender<StreamBlock>,
     /// What the floor feed did with the blocks handed to it, for the poll task.
     pub floor_feed: FeedHealth,
+    /// Eighth, independently lossy feed, to the listening worker, while
+    /// something is listened to. Counted as the pager's: a lost block is a
+    /// gap in the sound.
+    pub listen_tx: crossbeam_channel::Sender<StreamBlock>,
+    /// What the listen feed did with the blocks handed to it, for the poll task.
+    pub listen_feed: FeedHealth,
     /// Direct power-spectrum traces from backends that do not publish IQ.
     pub power_tx: crossbeam_channel::Sender<PowerTrace>,
     pub geometry: SampleGeometry,

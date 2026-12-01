@@ -41,6 +41,42 @@ const NOISE_QUANTILE_Z: f64 = -0.524_400_512_708_041_2;
 /// The share of the captured span a channel may use: the radio's own
 /// anti-alias filter rolls off in the outer tenth on each side.
 const USABLE_SPAN: f64 = 0.8;
+/// How far beyond its own edge a channel keeps from the centre, as a share
+/// of the captured span: the DC spike and the slow drift of a zero-IF radio's
+/// offset sit there.
+const DC_GUARD_SHARE: f64 = 0.005;
+
+/// Where to tune the radio so a channel at `listen_hz`, `bandwidth_hz` wide,
+/// can be heard, or None while it can be heard where the radio is.
+///
+/// A channel is heard where it lies inside the usable span and clear of the
+/// centre. Once it is not, the radio moves so the channel sits a quarter of
+/// the span from the centre, on the side that leaves it the most room to
+/// keep going the way it went: one that left by an edge lands across the
+/// centre from it, one that came onto the centre lands back on its own side.
+/// Nothing is asked when no tuning would help: a channel wider than the
+/// usable span.
+pub fn centre_for(listen_hz: f64, centre_hz: f64, rate_hz: f64, bandwidth_hz: f64) -> Option<f64> {
+    let edge = USABLE_SPAN * rate_hz / 2.0 - bandwidth_hz / 2.0;
+    if !(edge >= 0.0 && listen_hz.is_finite() && centre_hz.is_finite()) {
+        return None;
+    }
+    let dc = bandwidth_hz / 2.0 + DC_GUARD_SHARE * rate_hz;
+    // A span too narrow to keep the channel off the centre puts it on it.
+    let avoids_dc = edge >= dc;
+    let offset = listen_hz - centre_hz;
+    if offset.abs() <= edge && (!avoids_dc || offset.abs() >= dc) {
+        return None;
+    }
+    let place = if avoids_dc {
+        (rate_hz / 4.0).clamp(dc, edge)
+    } else {
+        0.0
+    };
+    let side = if offset < 0.0 { -1.0 } else { 1.0 };
+    let side = if offset.abs() > edge { -side } else { side };
+    Some(listen_hz - side * place)
+}
 
 /// A way of turning a channel into sound.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -377,6 +413,65 @@ fn channel_filter(
 mod tests {
     use super::*;
     use std::f64::consts::TAU;
+
+    #[test]
+    fn a_channel_inside_the_span_and_off_the_centre_needs_no_retune() {
+        assert_eq!(centre_for(100.3e6, 100e6, 2.4e6, 200e3), None);
+        assert_eq!(centre_for(145.4e6, 145.5e6, 2.4e6, 12.5e3), None);
+    }
+
+    #[test]
+    fn a_channel_walked_past_the_edge_asks_for_one_retune_and_lands_a_quarter_span_in() {
+        let (rate, bw) = (2.4e6, 200e3);
+        let mut centre = 100e6;
+        let mut retunes = Vec::new();
+        let mut hz = centre + 0.2 * rate;
+        while hz <= 100e6 + 0.5 * rate {
+            if let Some(c) = centre_for(hz, centre, rate, bw) {
+                retunes.push((hz, c));
+                centre = c;
+            }
+            // Wherever the radio sits, the channel can be built there.
+            assert!(Channel::new(rate, hz - centre, ListenMode::Wfm, bw).is_ok());
+            hz += 10e3;
+        }
+        assert_eq!(retunes.len(), 1, "{retunes:?}");
+        let (at, to) = retunes[0];
+        assert!(
+            at - 100e6 > USABLE_SPAN * rate / 2.0 - bw / 2.0,
+            "too early: {at}"
+        );
+        assert!(
+            (to - at - rate / 4.0).abs() < 1.0,
+            "landed {} Hz off",
+            at - to
+        );
+    }
+
+    #[test]
+    fn a_channel_leaving_by_the_lower_edge_lands_above_the_centre() {
+        let (rate, bw) = (2.4e6, 12.5e3);
+        let to = centre_for(100e6 - 1.2e6, 100e6, rate, bw).unwrap();
+        assert!((to - (100e6 - 1.2e6 - rate / 4.0)).abs() < 1.0);
+    }
+
+    #[test]
+    fn a_channel_on_the_spike_is_moved_off_it_and_stays_off() {
+        let (rate, bw) = (2.4e6, 12.5e3);
+        let to = centre_for(100e6 + 1e3, 100e6, rate, bw).unwrap();
+        assert!((100e6 + 1e3 - to - rate / 4.0).abs() < 1.0);
+        assert_eq!(centre_for(100e6 + 1e3, to, rate, bw), None);
+    }
+
+    #[test]
+    fn a_span_with_no_room_beside_the_centre_keeps_the_channel_on_it() {
+        // 250 kHz of broadcast in 384 kS/s: no place clear of the centre.
+        let (rate, bw) = (384e3, 250e3);
+        assert_eq!(centre_for(100e6, 100e6, rate, bw), None);
+        assert_eq!(centre_for(100.1e6, 100e6, rate, bw), Some(100.1e6));
+        // Wider than the usable span: no tuning helps, nothing is asked.
+        assert_eq!(centre_for(100.1e6, 100e6, 250e3, 250e3), None);
+    }
 
     const MODES: [ListenMode; 3] = [ListenMode::Am, ListenMode::Nfm, ListenMode::Wfm];
 

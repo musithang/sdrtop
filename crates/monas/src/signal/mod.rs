@@ -6,6 +6,7 @@ pub mod doppler;
 pub mod fft;
 pub mod floor;
 pub mod ft8;
+pub mod listen;
 pub mod net;
 pub mod noise_slope;
 pub mod pocsag;
