@@ -5,6 +5,10 @@
 
 use num_complex::Complex;
 
+use std::sync::Arc;
+
+use rustfft::{Fft, FftPlanner};
+
 use monas_dsp::fir::{design_lowpass_to_spec, StreamingDecimator};
 use monas_dsp::nco::Nco;
 
@@ -23,6 +27,17 @@ const EDGE_SHARE: f64 = 0.25;
 /// way down is the coarse stage's, whose wide edge makes it cheap at a fast
 /// radio's full rate.
 const FINAL_FACTOR: usize = 4;
+/// Bins across the channel's bandwidth in the spectrum its level is read
+/// from: enough that the floor beside it is many bins wide.
+const METER_BINS_PER_BANDWIDTH: f64 = 16.0;
+/// Spectra averaged into one reading of the level.
+const METER_FRAMES: usize = 16;
+/// The floor beside the channel is this quantile of its bins, low enough
+/// that stations next to the channel (a full broadcast band, say) do not lift
+/// it, and corrected for its bias on pure noise.
+const NOISE_QUANTILE: f64 = 0.3;
+/// The standard normal's quantile at [`NOISE_QUANTILE`].
+const NOISE_QUANTILE_Z: f64 = -0.524_400_512_708_041_2;
 /// The share of the captured span a channel may use: the radio's own
 /// anti-alias filter rolls off in the outer tenth on each side.
 const USABLE_SPAN: f64 = 0.8;
@@ -84,6 +99,18 @@ impl ListenMode {
     }
 }
 
+/// How strong the channel is, and how far over its own noise.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Level {
+    /// Everything inside the channel, dB under full scale.
+    pub channel_dbfs: f64,
+    /// The noise the channel would hold with nothing on it, from the floor
+    /// beside it, dB under full scale.
+    pub noise_dbfs: f64,
+    /// What is on the channel over that noise, dB.
+    pub snr_db: f64,
+}
+
 /// One channel cut out of the radio's stream.
 ///
 /// **Two stages, because one would cost too much.** A channel filter sharp
@@ -103,6 +130,120 @@ pub struct Channel {
     rate_hz: f64,
     mixed: Vec<Complex<f32>>,
     narrowed: Vec<Complex<f32>>,
+    meter: Meter,
+}
+
+/// The level inside the channel against the floor beside it, both read from
+/// one averaged spectrum of the stream before the channel filter, so the two
+/// are measured alike and their ratio needs no calibration.
+struct Meter {
+    fft: Arc<dyn Fft<f32>>,
+    window: Vec<f32>,
+    /// Turns `|X|^2` into the power the bin holds, so white noise of power
+    /// `P` sums to `P` across the spectrum and a tone sums to its own power.
+    scale: f64,
+    rate_hz: f64,
+    bandwidth_hz: f64,
+    frame: Vec<Complex<f32>>,
+    sum: Vec<f64>,
+    frames: usize,
+    level: Option<Level>,
+}
+
+impl Meter {
+    fn new(rate_hz: f64, bandwidth_hz: f64) -> Self {
+        let size = ((METER_BINS_PER_BANDWIDTH * rate_hz / bandwidth_hz).ceil() as usize)
+            .next_power_of_two()
+            .clamp(256, 65_536);
+        let window: Vec<f32> = (0..size)
+            .map(|i| (0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / size as f64).cos()) as f32)
+            .collect();
+        let energy: f64 = window.iter().map(|&w| (w * w) as f64).sum();
+        Self {
+            fft: FftPlanner::new().plan_fft_forward(size),
+            scale: 1.0 / (size as f64 * energy),
+            window,
+            rate_hz,
+            bandwidth_hz,
+            frame: Vec::with_capacity(size),
+            sum: vec![0.0; size],
+            frames: 0,
+            level: None,
+        }
+    }
+
+    fn take(&mut self, x: &[Complex<f32>]) {
+        for &z in x {
+            self.frame.push(z);
+            if self.frame.len() == self.window.len() {
+                self.transform();
+            }
+        }
+    }
+
+    fn transform(&mut self) {
+        for (z, &w) in self.frame.iter_mut().zip(&self.window) {
+            *z *= w;
+        }
+        self.fft.process(&mut self.frame);
+        for (s, z) in self.sum.iter_mut().zip(&self.frame) {
+            *s += z.norm_sqr() as f64 * self.scale;
+        }
+        self.frame.clear();
+        self.frames += 1;
+        if self.frames == METER_FRAMES {
+            self.level = self.read();
+            self.sum.iter_mut().for_each(|s| *s = 0.0);
+            self.frames = 0;
+        }
+    }
+
+    fn read(&self) -> Option<Level> {
+        let n = self.sum.len();
+        let bin = self.rate_hz / n as f64;
+        let half = self.bandwidth_hz / 2.0;
+        let beside = half + EDGE_SHARE * self.bandwidth_hz;
+        let (mut inside, mut inside_bins, mut floor) = (0.0, 0usize, Vec::new());
+        for (k, &s) in self.sum.iter().enumerate() {
+            let f = if k < n / 2 {
+                k as f64
+            } else {
+                k as f64 - n as f64
+            } * bin;
+            let p = s / METER_FRAMES as f64;
+            if f.abs() <= half {
+                inside += p;
+                inside_bins += 1;
+            } else if f.abs() > beside && f.abs() < USABLE_SPAN * self.rate_hz / 2.0 {
+                floor.push(p);
+            }
+        }
+        if inside_bins == 0 || floor.len() < 8 {
+            return None;
+        }
+        floor.sort_by(f64::total_cmp);
+        let quantile = floor[((floor.len() - 1) as f64 * NOISE_QUANTILE) as usize];
+        // An average of K spectra of noise is Gamma-distributed with shape K;
+        // its quantile over its mean, by Wilson and Hilferty.
+        let k = METER_FRAMES as f64;
+        let bias = (1.0 - 1.0 / (9.0 * k) + NOISE_QUANTILE_Z * (1.0 / (9.0 * k)).sqrt()).powi(3);
+        let noise = quantile / bias * inside_bins as f64;
+        if inside <= 0.0 || noise <= 0.0 {
+            return None;
+        }
+        let over = (inside - noise).max(noise * 1e-3);
+        Some(Level {
+            channel_dbfs: 10.0 * inside.log10(),
+            noise_dbfs: 10.0 * noise.log10(),
+            snr_db: 10.0 * (over / noise).log10(),
+        })
+    }
+
+    fn reset(&mut self) {
+        self.frame.clear();
+        self.sum.iter_mut().for_each(|s| *s = 0.0);
+        self.frames = 0;
+    }
 }
 
 impl Channel {
@@ -162,6 +303,7 @@ impl Channel {
             rate_hz,
             mixed: Vec::new(),
             narrowed: Vec::new(),
+            meter: Meter::new(middle_hz, bandwidth_hz),
         })
     }
 
@@ -177,9 +319,13 @@ impl Channel {
         match &mut self.coarse {
             Some(coarse) => {
                 coarse.process(&self.mixed, &mut self.narrowed);
+                self.meter.take(&self.narrowed);
                 self.filter.process(&self.narrowed, out);
             }
-            None => self.filter.process(&self.mixed, out),
+            None => {
+                self.meter.take(&self.mixed);
+                self.filter.process(&self.mixed, out);
+            }
         }
     }
 
@@ -189,7 +335,14 @@ impl Channel {
         self.mode.check_bandwidth(bandwidth_hz)?;
         let last = self.filter.factor();
         self.filter = channel_filter(bandwidth_hz, self.middle_hz, self.rate_hz, last);
+        self.meter = Meter::new(self.middle_hz, bandwidth_hz);
         Ok(())
+    }
+
+    /// The channel's level and its noise, once enough of the stream has
+    /// been seen to measure them.
+    pub fn level(&self) -> Option<Level> {
+        self.meter.level
     }
 
     /// Forget the stream so far: after a dropped block, the next one starts
@@ -199,6 +352,7 @@ impl Channel {
             coarse.reset();
         }
         self.filter.reset();
+        self.meter.reset();
     }
 }
 
@@ -357,6 +511,99 @@ mod tests {
         for (a, b) in once.iter().zip(&joined) {
             assert!((a - b).norm() < 1e-5);
         }
+    }
+
+    /// A carrier of power 1 at `offset`, in noise that puts it `snr_db` over
+    /// the noise inside `bw`, with a neighbour `neighbour` Hz away at power 10.
+    fn scene(
+        rate: f64,
+        offset: f64,
+        bw: f64,
+        snr_db: f64,
+        neighbour: Option<f64>,
+    ) -> Vec<Complex<f32>> {
+        let mut rng = monas_dsp::testkit::Rng::new(7);
+        let noise_in_bw = 10f64.powf(-snr_db / 10.0);
+        let mut x = rng.noise((rate * 0.5) as usize, noise_in_bw * rate / bw);
+        let carrier = tone(rate, offset, 0.5);
+        let other = neighbour.map(|n| tone(rate, offset + n, 0.5));
+        for (k, z) in x.iter_mut().enumerate() {
+            *z += carrier[k];
+            if let Some(o) = &other {
+                *z += o[k] * 10f32.sqrt();
+            }
+        }
+        x
+    }
+
+    fn level_of(rate: f64, offset: f64, mode: ListenMode, input: &[Complex<f32>]) -> Level {
+        let mut channel = Channel::new(rate, offset, mode, mode.default_bandwidth_hz()).unwrap();
+        let mut out = Vec::new();
+        for block in input.chunks(65_536) {
+            channel.process(block, &mut out);
+        }
+        channel.level().expect("a level after half a second")
+    }
+
+    #[test]
+    fn the_channel_is_measured_over_its_own_noise() {
+        for (rate, mode) in [
+            (2_400_000.0, ListenMode::Nfm),
+            (2_400_000.0, ListenMode::Am),
+            (20_000_000.0, ListenMode::Wfm),
+        ] {
+            let bw = mode.default_bandwidth_hz();
+            let level = level_of(
+                rate,
+                200_000.0,
+                mode,
+                &scene(rate, 200_000.0, bw, 20.0, None),
+            );
+            assert!(
+                (level.snr_db - 20.0).abs() < 1.5,
+                "{rate} {mode:?}: {level:?}"
+            );
+            assert!(
+                (level.channel_dbfs - 0.0).abs() < 0.5,
+                "{rate} {mode:?}: {level:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_loud_neighbour_does_not_raise_the_noise() {
+        let rate = 2_400_000.0;
+        let bw = 12_500.0;
+        let alone = level_of(
+            rate,
+            0.0,
+            ListenMode::Nfm,
+            &scene(rate, 0.0, bw, 20.0, None),
+        );
+        let beside = level_of(
+            rate,
+            0.0,
+            ListenMode::Nfm,
+            &scene(rate, 0.0, bw, 20.0, Some(3.0 * bw)),
+        );
+        assert!(
+            (alone.snr_db - beside.snr_db).abs() < 1.0,
+            "{alone:?} {beside:?}"
+        );
+    }
+
+    #[test]
+    fn noise_alone_stands_nowhere_over_itself() {
+        let rate = 2_400_000.0;
+        let mut rng = monas_dsp::testkit::Rng::new(3);
+        let level = level_of(rate, 0.0, ListenMode::Nfm, &rng.noise(1_200_000, 1.0));
+        assert!(level.snr_db < 3.0, "{level:?}");
+    }
+
+    #[test]
+    fn there_is_no_level_before_there_is_enough_to_measure() {
+        let channel = Channel::new(2_400_000.0, 0.0, ListenMode::Nfm, 12_500.0).unwrap();
+        assert_eq!(channel.level(), None);
     }
 
     #[test]

@@ -7,10 +7,12 @@
 
 mod channel;
 mod demod;
+mod rate;
 mod squelch;
 
-pub use channel::{Channel, ListenMode};
+pub use channel::{Channel, Level, ListenMode};
 pub use demod::{Deemphasis, Demodulator, Sound};
+pub use rate::RateConverter;
 pub use squelch::{Squelch, SquelchKind, SquelchState};
 
 #[cfg(test)]
