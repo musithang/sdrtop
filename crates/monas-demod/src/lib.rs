@@ -29,6 +29,8 @@
 // such link, and a broken one fails the doc build as it always did.
 #![allow(rustdoc::private_intra_doc_links)]
 
+pub mod listen;
+
 use std::time::Duration;
 
 use num_complex::Complex;
