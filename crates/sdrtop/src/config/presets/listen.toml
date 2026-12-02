@@ -1,6 +1,7 @@
 # Listen: the radio on the desk. The frequency in big digits, the mode and
-# the station as RDS names it, a dial under a fixed needle, the spectrum and
-# the waterfall with the passband over them, and what you hear, drawn.
+# the station as RDS names it, a dial on the spectrum's own scale over the
+# spectrum and the waterfall with the passband over them, and what you hear,
+# drawn.
 
 section = "listen"
 slot    = 1
@@ -14,7 +15,7 @@ mouse   = true
 panels = [
     { name = "header_slim",  position = "top", height = 4 },
     { name = "listen",       position = "top" },
-    { name = "listen_dial",  position = "top" },
+    { name = "listen_dial",  position = "body" },
     { name = "spectrum",     position = "body" },
     { name = "waterfall",    position = "body" },
     { name = "listen_sound", position = "right", width_pct = 24 },

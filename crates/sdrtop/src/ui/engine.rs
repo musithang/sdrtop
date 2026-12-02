@@ -574,11 +574,31 @@ impl LayoutEngine {
                 .stacked
                 .extend(column(&left_specs, columns[0], &self.registry));
         }
-        if let Some((upper, lower)) = self.bonded_pair(&center_specs) {
+        // A bonded pair at the foot of the column, under panels that each
+        // ask for their own height (the Listen dial over its spectrum): those
+        // stack on top, the instrument takes the rest.
+        let split = center_specs.len().saturating_sub(2);
+        let (lead, pair) = center_specs.split_at(split);
+        let lead_h: Option<u16> = lead
+            .iter()
+            .map(|s| {
+                self.registry
+                    .get(&s.name)
+                    .and_then(|p| p.column_height(columns[1].height))
+            })
+            .sum();
+        if let (Some((upper, lower)), Some(lead_h)) = (self.bonded_pair(pair), lead_h) {
+            let parts = Layout::default()
+                .direction(Direction::Vertical)
+                .constraints([Constraint::Length(lead_h), Constraint::Min(0)])
+                .split(columns[1]);
+            placed
+                .stacked
+                .extend(column(lead, parts[0], &self.registry));
             let halves = Layout::default()
                 .direction(Direction::Vertical)
                 .constraints([Constraint::Min(0), Constraint::Min(0)])
-                .split(columns[1]);
+                .split(parts[1]);
             placed.bonded = Some((upper, lower, [halves[0], halves[1]]));
         } else {
             placed
@@ -759,6 +779,32 @@ mod tests {
         }
     }
 
+    /// A panel with a height of its own in a column, which says where it
+    /// was drawn.
+    struct Sized(&'static str);
+    impl Panel for Sized {
+        fn name(&self) -> &'static str {
+            self.0
+        }
+        fn min_size(&self) -> (u16, u16) {
+            (1, 1)
+        }
+        fn column_height(&self, _column: u16) -> Option<u16> {
+            Some(3)
+        }
+        fn render(
+            &self,
+            f: &mut Frame,
+            area: Rect,
+            _: &crate::ui::View<'_>,
+            _: &crate::Theme,
+            _: bool,
+        ) {
+            let text = format!("{}:plain:{}", self.0, area.height);
+            f.render_widget(ratatui::widgets::Paragraph::new(text), area);
+        }
+    }
+
     fn draw_preset(preset: &str) -> String {
         use crate::ui::panel::Bonding;
         let below = |partner| {
@@ -778,6 +824,14 @@ mod tests {
             ("pair", vec![spec("top"), spec("bottom")]),
             ("one_sided", vec![spec("top"), spec("silent")]),
             ("wrong_partner", vec![spec("top"), spec("stranger")]),
+            (
+                "sized_lead",
+                vec![spec("lead"), spec("top"), spec("bottom")],
+            ),
+            (
+                "unsized_lead",
+                vec![spec("silent"), spec("top"), spec("bottom")],
+            ),
         ] {
             presets.insert(
                 name.to_string(),
@@ -796,6 +850,7 @@ mod tests {
         registry.register(Half("bottom", above("top")));
         registry.register(Half("silent", None));
         registry.register(Half("stranger", above("someone_else")));
+        registry.register(Sized("lead"));
         let engine = LayoutEngine::new(cfg, registry);
         let backend = ratatui::backend::TestBackend::new(60, 20);
         let mut term = ratatui::Terminal::new(backend).unwrap();
@@ -828,6 +883,16 @@ mod tests {
         let one_sided = draw_preset("one_sided");
         assert!(one_sided.contains("top:plain"), "{one_sided}");
         assert!(one_sided.contains("silent:plain"), "{one_sided}");
+
+        // Under a panel with a height of its own (the Listen dial over its
+        // spectrum), the pair still bonds and the panel keeps its height;
+        // under one that shares the column, the three stack.
+        let lead = draw_preset("sized_lead");
+        assert!(lead.contains("lead:plain:3"), "{lead}");
+        assert!(lead.contains("top:bonded:Below"), "{lead}");
+        assert!(lead.contains("bottom:bonded:Above"), "{lead}");
+        let shared = draw_preset("unsized_lead");
+        assert!(shared.contains("top:plain"), "{shared}");
 
         let wrong = draw_preset("wrong_partner");
         assert!(wrong.contains("top:plain"), "{wrong}");

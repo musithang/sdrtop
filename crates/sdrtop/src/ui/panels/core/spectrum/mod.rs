@@ -38,6 +38,30 @@ use crate::ui::chrome::frame;
 use crate::ui::panel::{Bond, Bonding, FrameTone, Panel, PanelChrome, Staleness, Tag};
 
 pub(crate) use labels::detect_peaks;
+/// Columns of dBFS gutter left of the spectrum's canvas.
+pub const GUTTER_W: u16 = 6;
+
+/// The window the spectrum draws now, (left edge, span) in Hz, for a panel
+/// standing over the spectrum in the same column to draw the same scale.
+pub fn drawn_window(state: &crate::ui::View<'_>) -> Option<(f64, f64)> {
+    let fft = state.waterfall.last_fft.as_ref()?;
+    let (zoom, focus) = crate::ui::panels::radio::listen::instrument_window(state);
+    let w = fft.window_at(zoom, focus)?;
+    (w.span_hz > 0.0).then_some((w.left_hz, w.span_hz))
+}
+
+/// The column of a `width`-column canvas showing `left`..`left + span` that
+/// the spectrum paints `hz` in; None off it.
+pub fn hz_to_col(hz: f64, width: u16, left: f64, span: f64) -> Option<u16> {
+    let x = scale::freq_to_canvas_x(hz, left, span, 1.0)?;
+    Some(scale::canvas_x_to_col(x, 1.0, width))
+}
+
+/// The frequency a click on column `col` of such a canvas means.
+pub fn col_to_hz(col: u16, width: u16, left: f64, span: f64) -> Option<f64> {
+    scale::col_to_freq(col, width, left, span)
+}
+
 pub use scale::{fmt_spectrum_step, freq_scale_spans, next_spectrum_step, prev_spectrum_step};
 
 use scale::{col_to_freq, freq_to_canvas_x, obw_bounds};
@@ -322,7 +346,7 @@ impl Rows {
     fn split(inner: Rect, focused: bool, show_freq: bool) -> Self {
         let cols = Layout::default()
             .direction(Direction::Horizontal)
-            .constraints([Constraint::Length(6), Constraint::Min(1)])
+            .constraints([Constraint::Length(GUTTER_W), Constraint::Min(1)])
             .split(inner);
 
         let mut constraints = vec![Constraint::Min(4)];

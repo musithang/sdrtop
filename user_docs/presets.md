@@ -221,8 +221,9 @@ big digits (five rows on a wide screen, three otherwise), each digit one you
 can move, the mode, the bandwidth and the step, the station as its RDS names
 it with what it plays, the level in dB over the channel's own noise, and on
 the right, in columns of their own, the sound (squelch, volume, where it
-goes) and the radio's own gain, a slider per stage. `listen_dial`, a
-scale under a fixed needle, with the stations whose names RDS gave where you
+goes) and the radio's own gain, a slider per stage. `listen_dial`, the
+spectrum's own scale standing over it, the needle where you listen, with
+the stations whose names RDS gave centred over their traces where you
 heard them, and on a band its channels by their names. `listen_sound`, what you hear drawn as a spectrogram, the
 sound's latency, gaps and the sound card's clock, and where it goes; it gives
 its column up under 120 columns. `pager_face`, a POCSAG pager as one looks: the page on its
