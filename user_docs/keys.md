@@ -100,6 +100,7 @@ each view, and the footer shows the numbers for the group you are in.
 | `Tab` | Show or hide the footer bar |
 | `q` | Quit and save settings |
 | `Ctrl+R` | Record the raw IQ stream to a SigMF file pair, or stop ([recording](recording.md)) |
+| `Ctrl+O` | On a screen that takes the mouse, let it go so you can select text, and take it back ([the mouse](#the-mouse)) |
 
 `q` **saves**. Quitting is how your frequency, gains, markers and sweep band
 persist to the [config file](config.md); `Ctrl+C` exits without saving anything.
@@ -165,6 +166,20 @@ whole session, because the alternate screen has no room for a stack trace. See
 [Troubleshooting](troubleshooting.md).
 
 ---
+
+## The mouse
+
+The Tuning desk (`1` in its group) takes the mouse. Click the spectrum or the
+waterfall and the radio tunes to the frequency under the pointer, snapped to
+the step, so you land on 145.500 MHz and not on 145.49731. The wheel over
+either one steps the tuning, exactly as `←` and `→` do in their focus modes.
+Everything else on that screen ignores the mouse for now.
+
+Every other screen leaves the mouse to your terminal, so selecting text works
+the way it always did. On the Tuning desk `Ctrl+O` lets it go for the same
+reason, and `Ctrl+O` again takes it back. Most terminals also let you select
+with `Shift` held down while an app has the mouse, if you'd rather not let go
+at all.
 
 ## Gain
 

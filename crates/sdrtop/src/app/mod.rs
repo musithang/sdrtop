@@ -93,6 +93,59 @@ pub struct App {
     /// the terminal is restored, as a warning, since the session itself
     /// ended as asked.
     pub(super) unsaved: Option<String>,
+    /// Whether the terminal captures the mouse now.
+    pub(super) mouse: MouseCapture,
+}
+
+/// The terminal's mouse capture: on while the layout on screen asks for it
+/// and `Ctrl+O` has not let it go, off everywhere else, so selecting text
+/// with the mouse works on every screen that does not use it.
+pub(super) struct MouseCapture {
+    on: bool,
+    released: bool,
+    /// How capture is switched: the terminal itself, or nothing in a test,
+    /// where the terminal is the one running the tests.
+    out: fn(bool) -> io::Result<()>,
+}
+
+impl MouseCapture {
+    pub(super) fn new() -> Self {
+        Self {
+            on: false,
+            released: false,
+            out: if cfg!(test) {
+                |_| Ok(())
+            } else {
+                switch_mouse_capture
+            },
+        }
+    }
+
+    /// Capture while `wanted` and not let go; switched only when that
+    /// changes.
+    fn follow(&mut self, wanted: bool) -> io::Result<()> {
+        let want = wanted && !self.released;
+        if want != self.on {
+            (self.out)(want)?;
+            self.on = want;
+        }
+        Ok(())
+    }
+
+    pub(super) fn on(&self) -> bool {
+        self.on
+    }
+}
+
+/// Ask the terminal to send the mouse, or to keep it for selecting text.
+fn switch_mouse_capture(on: bool) -> io::Result<()> {
+    use ratatui::crossterm::event::{DisableMouseCapture, EnableMouseCapture};
+    let mut out = io::stdout();
+    if on {
+        ratatui::crossterm::execute!(out, EnableMouseCapture)
+    } else {
+        ratatui::crossterm::execute!(out, DisableMouseCapture)
+    }
 }
 
 impl App {
@@ -140,6 +193,7 @@ impl App {
         // during open may have left the alternate screen dirty before we get here.
         terminal.clear().map_err(backend_error)?;
         self.draw(terminal)?;
+        self.mouse.follow(self.engine.wants_mouse())?;
 
         loop {
             let needs_redraw = match self.events.recv() {
@@ -157,6 +211,15 @@ impl App {
                         self.restore_sweep_tuning();
                         self.end_recording();
                         return Ok(());
+                    } else if Self::is_mouse_key(key) {
+                        // Before the handlers, as the record key is.
+                        self.mouse.released = !self.mouse.released;
+                        self.note(if self.mouse.released {
+                            "Mouse let go: select text as usual; Ctrl+O takes it back"
+                        } else {
+                            "Mouse taken: click to tune, the wheel steps; Ctrl+O lets it go"
+                        });
+                        true
                     } else if Self::is_record_key(key) {
                         // Before the handlers: they match the character
                         // alone, and a plain `r` resets every setting.
@@ -190,6 +253,17 @@ impl App {
                         last_draw.elapsed() >= FRAME_DURATION
                     }
                 }
+                AppEvent::Mouse(event) => {
+                    let size = terminal.size().map_err(backend_error)?;
+                    self.mouse.on()
+                        && input::handle_mouse(
+                            event,
+                            ratatui::layout::Rect::new(0, 0, size.width, size.height),
+                            &self.screen,
+                            self.core.as_ref(),
+                            &self.engine,
+                        )
+                }
                 AppEvent::Tick => true,
                 AppEvent::DeviceOptionComplete(completion) => {
                     if input::complete_device_option(&self.screen, completion) {
@@ -205,6 +279,8 @@ impl App {
                 self.draw(terminal)?;
                 last_draw = Instant::now();
             }
+            // After every event: a key may have changed the layout on screen.
+            self.mouse.follow(self.engine.wants_mouse())?;
         }
     }
 
@@ -255,6 +331,13 @@ impl App {
     }
 
     /// `Ctrl+R`: start or stop recording the raw IQ stream.
+    /// `Ctrl+O`: let the mouse go on a screen that captures it, for
+    /// selecting a number to copy, and take it back.
+    fn is_mouse_key(key: KeyEvent) -> bool {
+        matches!(key.code, KeyCode::Char('o') | KeyCode::Char('O'))
+            && key.modifiers.contains(KeyModifiers::CONTROL)
+    }
+
     fn is_record_key(key: KeyEvent) -> bool {
         matches!(key.code, KeyCode::Char('r') | KeyCode::Char('R'))
             && key.modifiers.contains(KeyModifiers::CONTROL)
@@ -800,6 +883,53 @@ mod tests {
         assert_eq!(got.to_string(), "gone");
         let fmt = backend_error(std::fmt::Error);
         assert_eq!(fmt.kind(), io::ErrorKind::Other);
+    }
+
+    /// **Ctrl+O lets the mouse go, before any handler sees it**: they would
+    /// take it as `o`.
+    #[test]
+    fn the_mouse_key_is_taken_before_the_key_handlers() {
+        let source = include_str!("mod.rs");
+        let run = &source[source.find("pub fn run<").unwrap()..];
+        let mouse = run.find("Self::is_mouse_key(key)").unwrap();
+        let handlers = run.find("input::handle_key(").unwrap();
+        assert!(mouse < handlers, "Ctrl+O would reach the handlers as o");
+        assert!(App::is_mouse_key(KeyEvent::new(
+            KeyCode::Char('o'),
+            KeyModifiers::CONTROL
+        )));
+        assert!(!App::is_mouse_key(KeyEvent::from(KeyCode::Char('o'))));
+    }
+
+    /// **Capture follows the layout, and Ctrl+O's say**: on while asked and
+    /// not let go, switched only when that changes.
+    #[test]
+    fn capture_follows_the_layout_and_the_mouse_key() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static SWITCHES: AtomicUsize = AtomicUsize::new(0);
+        let mut capture = MouseCapture {
+            out: |_| {
+                SWITCHES.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            },
+            ..MouseCapture::new()
+        };
+        capture.follow(false).unwrap();
+        assert!(!capture.on());
+        capture.follow(true).unwrap();
+        capture.follow(true).unwrap();
+        assert!(capture.on());
+        capture.released = true;
+        capture.follow(true).unwrap();
+        assert!(!capture.on(), "let go on a layout that wants it");
+        capture.released = false;
+        capture.follow(false).unwrap();
+        assert!(!capture.on());
+        assert_eq!(
+            SWITCHES.load(Ordering::SeqCst),
+            2,
+            "switched only on a change"
+        );
     }
 
     /// **And it is answered before any handler sees it.** The loop is not

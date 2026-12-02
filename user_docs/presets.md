@@ -65,6 +65,7 @@ panels  = [ ... ]   # exactly as above
 | `title` | What the menu calls it. Defaults to the preset name |
 | `blurb` | The half-line under the title. Optional, and worth writing: it is what tells you which of two similar layouts you want |
 | `about` | A sentence or two for the menu's card: what you will see on this layout. Optional; without it the card leaves that paragraph out |
+| `mouse` | `true` to have sdrtop take the mouse while this layout is on screen, so a click on the spectrum or the waterfall tunes there and the wheel steps. Off unless you ask, because a screen that takes the mouse is one where your terminal can't select text without `Ctrl+O` ([the mouse](keys.md#the-mouse)) |
 
 A few things follow from how these are read:
 

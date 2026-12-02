@@ -33,7 +33,7 @@ mod signal;
 mod sweep;
 mod text;
 
-use ratatui::crossterm::event::{KeyCode, KeyEvent};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, MouseButton, MouseEvent, MouseEventKind};
 
 use crate::event::{DeviceOptionCompletion, DeviceOptionRequest};
 use crate::ui;
@@ -88,6 +88,72 @@ pub(super) fn tune(core: &crate::engine::Engine, hz: u64) -> Result<u64, String>
         Reply::Applied { .. } => Ok(core.with_state(|m| m.radio.frequency)),
         Reply::Refused { reason } => Err(reason),
     }
+}
+
+/// Tune one step up or down within the band: what ← and → do, and the wheel
+/// over a plot. One path, so the two never step differently.
+pub(super) fn step_tune(state: &crate::ui::Screen, core: &crate::engine::Engine, up: bool) {
+    let new_freq = {
+        let m = metrics(state);
+        m.caps
+            .step_within_band(m.radio.frequency, m.spectrum.step_hz, up)
+    };
+    let result = tune(core, new_freq);
+    let mut m = metrics(state);
+    match result {
+        Ok(_) => m.ui.note_mode_action(crate::ui::RailMode::Hunt),
+        Err(e) => m.push_log(format!("Tune error: {e}")),
+    }
+}
+
+/// The mouse, turned into what a key would have done, on a screen of `size`:
+/// a click on a plot tunes to the frequency under it, snapped to the step;
+/// the wheel steps as ← and → do. Anything else, and anything while the
+/// menu is open or text is being typed, does nothing. Whether it changed
+/// anything, so the frame is redrawn only when it did.
+pub fn handle_mouse(
+    event: MouseEvent,
+    size: ratatui::layout::Rect,
+    state: &crate::ui::Screen,
+    core: Option<&crate::engine::Engine>,
+    engine: &ui::LayoutEngine,
+) -> bool {
+    use crate::ui::panel::Target;
+    let wheel = match event.kind {
+        MouseEventKind::Down(MouseButton::Left) => None,
+        MouseEventKind::ScrollUp => Some(true),
+        MouseEventKind::ScrollDown => Some(false),
+        _ => return false,
+    };
+    let (Some(core), hit) = (core, {
+        let m = metrics(state);
+        if m.ui.input_mode != InputMode::Normal || m.ui.menu.is_some() {
+            return false;
+        }
+        engine.hit(size, event.column, event.row, &m.view())
+    }) else {
+        return false;
+    };
+    let Some((_, Target::Frequency(hz))) = hit else {
+        return false;
+    };
+    match wheel {
+        Some(up) => step_tune(state, core, up),
+        None => {
+            let step = metrics(state).spectrum.step_hz.max(1);
+            let snapped = (hz / step as f64).round().max(0.0) as u64 * step;
+            let result = tune(core, snapped);
+            let mut m = metrics(state);
+            match result {
+                Ok(tuned) => {
+                    m.ui.note_mode_action(crate::ui::RailMode::Hunt);
+                    m.push_log(format!("Tuned to {:.6} MHz", tuned as f64 / 1e6));
+                }
+                Err(e) => m.push_log(format!("Tune error: {e}")),
+            }
+        }
+    }
+    true
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -267,5 +333,203 @@ mod tests {
         let folded = fold_key_case(k);
         assert_eq!(folded.code, KeyCode::Char('c'));
         assert_eq!(folded.modifiers, KeyModifiers::SHIFT);
+    }
+}
+
+/// The mouse through the real dispatch: the Tuning desk as it is drawn, every
+/// panel registered, a test radio answering the engine's commands.
+#[cfg(test)]
+mod mouse_tests {
+    use super::*;
+    use crate::engine::testing::Bench;
+    use ratatui::crossterm::event::KeyModifiers;
+    use ratatui::layout::Rect;
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex};
+
+    const SIZE: Rect = Rect {
+        x: 0,
+        y: 0,
+        width: 160,
+        height: 48,
+    };
+
+    struct Desk {
+        screen: crate::ui::Screen,
+        core: crate::engine::Engine,
+        bench: Arc<Bench>,
+        layout: ui::LayoutEngine,
+    }
+
+    /// The Tuning desk on a radio at 100 MHz, 10 MS/s, a 100 kHz step, with
+    /// a spectrum frame and a waterfall row to click on.
+    fn desk() -> Desk {
+        let m = crate::state::SdrMetrics::fixture()
+            .streaming()
+            .with_carrier(1_000_000.0, 30.0);
+        let state = Arc::new(Mutex::new(m));
+        let bench = Arc::new(Bench::new());
+        let core = crate::engine::Engine::new(
+            Arc::clone(&state),
+            Arc::clone(&bench) as Arc<dyn crate::hardware::SdrDevice>,
+        );
+        let (layout, _) = crate::app::App::build_ui("command_rail", &HashMap::new(), None, true);
+        let screen = crate::ui::Screen::new(state, Default::default());
+        Desk {
+            screen,
+            core,
+            bench,
+            layout,
+        }
+    }
+
+    fn at(kind: MouseEventKind, column: u16, row: u16) -> MouseEvent {
+        MouseEvent {
+            kind,
+            column,
+            row,
+            modifiers: KeyModifiers::NONE,
+        }
+    }
+
+    fn area(d: &Desk, panel: &str) -> Rect {
+        let m = metrics(&d.screen);
+        d.layout.area_of(panel, SIZE, &m.view()).unwrap()
+    }
+
+    fn tuned(d: &Desk) -> Vec<u64> {
+        d.bench.tuned.lock().unwrap().clone()
+    }
+
+    #[test]
+    fn the_tuning_desk_captures_the_mouse_and_no_other_layout_does() {
+        let d = desk();
+        assert!(d.layout.wants_mouse());
+        for name in d.layout.preset_names() {
+            let mut layout = crate::app::App::build_ui(&name, &HashMap::new(), None, true).0;
+            layout.set_preset(&name);
+            assert_eq!(layout.wants_mouse(), name == "command_rail", "{name}");
+        }
+    }
+
+    /// A click on a plot tunes to the frequency the column under it draws,
+    /// snapped to the step: on the spectrum and the waterfall alike, and the
+    /// two agree on a column they share.
+    #[test]
+    fn a_click_on_a_plot_tunes_to_the_frequency_its_column_draws() {
+        for panel in ["spectrum", "waterfall"] {
+            let d = desk();
+            let r = area(&d, panel);
+            // Three quarters of the way across the plot: 100 MHz + about
+            // 2.5 MHz of the 10 MHz span, well clear of the gutter.
+            let column = r.x + r.width * 3 / 4;
+            let row = r.y + r.height / 2;
+            let hit = {
+                let m = metrics(&d.screen);
+                d.layout.hit(SIZE, column, row, &m.view())
+            };
+            let Some((name, crate::ui::panel::Target::Frequency(hz))) = hit else {
+                panic!("{panel}: nothing under the pointer");
+            };
+            assert_eq!(name, panel);
+            assert!(handle_mouse(
+                at(MouseEventKind::Down(MouseButton::Left), column, row),
+                SIZE,
+                &d.screen,
+                Some(&d.core),
+                &d.layout
+            ));
+            let snapped = (hz / 100_000.0).round() as u64 * 100_000;
+            assert_eq!(tuned(&d), vec![snapped], "{panel}");
+            assert!(
+                (101_500_000..=103_500_000).contains(&snapped),
+                "{panel}: {snapped} is not three quarters across 95 to 105 MHz"
+            );
+        }
+    }
+
+    #[test]
+    fn the_wheel_steps_as_the_arrow_keys_do() {
+        let d = desk();
+        let r = area(&d, "spectrum");
+        let (column, row) = (r.x + r.width / 2, r.y + r.height / 2);
+        handle_mouse(
+            at(MouseEventKind::ScrollUp, column, row),
+            SIZE,
+            &d.screen,
+            Some(&d.core),
+            &d.layout,
+        );
+        handle_mouse(
+            at(MouseEventKind::ScrollUp, column, row),
+            SIZE,
+            &d.screen,
+            Some(&d.core),
+            &d.layout,
+        );
+        handle_mouse(
+            at(MouseEventKind::ScrollDown, column, row),
+            SIZE,
+            &d.screen,
+            Some(&d.core),
+            &d.layout,
+        );
+        assert_eq!(tuned(&d), vec![100_100_000, 100_200_000, 100_100_000]);
+    }
+
+    /// What has no target does nothing: a drag, a click off the plots, a
+    /// right click, and anything at all while the menu is open.
+    #[test]
+    fn a_click_or_drag_on_nothing_does_nothing() {
+        let d = desk();
+        let rail = area(&d, "command_rail");
+        let plot = area(&d, "spectrum");
+        let (pc, pr) = (plot.x + plot.width / 2, plot.y + plot.height / 2);
+        let nothing = [
+            at(
+                MouseEventKind::Down(MouseButton::Left),
+                rail.x + 2,
+                rail.y + 2,
+            ),
+            at(MouseEventKind::ScrollUp, rail.x + 2, rail.y + 2),
+            at(MouseEventKind::Drag(MouseButton::Left), pc, pr),
+            at(MouseEventKind::Down(MouseButton::Right), pc, pr),
+            at(MouseEventKind::Up(MouseButton::Left), pc, pr),
+        ];
+        for event in nothing {
+            assert!(
+                !handle_mouse(event, SIZE, &d.screen, Some(&d.core), &d.layout),
+                "{event:?}"
+            );
+        }
+        metrics(&d.screen).ui.input_mode = InputMode::FrequencyInput;
+        assert!(!handle_mouse(
+            at(MouseEventKind::Down(MouseButton::Left), pc, pr),
+            SIZE,
+            &d.screen,
+            Some(&d.core),
+            &d.layout
+        ));
+        assert!(tuned(&d).is_empty());
+    }
+
+    /// Every layout that captures the mouse shows a panel that answers it,
+    /// so `mouse = true` on a layout with nothing to click is caught.
+    #[test]
+    fn a_layout_that_captures_the_mouse_shows_a_panel_that_takes_it() {
+        let d = desk();
+        let cfg = crate::config::LayoutConfig::default_config();
+        for (name, preset) in &cfg.presets {
+            if preset.mouse {
+                assert!(
+                    preset.panels.iter().any(|p| d
+                        .layout
+                        .registry()
+                        .get(&p.name)
+                        .is_some_and(|panel| panel.takes_mouse())),
+                    "{name} captures the mouse and nothing on it takes a click"
+                );
+            }
+        }
     }
 }

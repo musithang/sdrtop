@@ -164,6 +164,21 @@ pub fn render_frame(
     if deck {
         corner_accents(f, area, color);
     }
+    debug_assert_eq!(
+        Some(inner).filter(|r| r.width > 0 && r.height > 0),
+        inner_of(area, chrome)
+    );
+    (inner.width > 0 && inner.height > 0).then_some(inner)
+}
+
+/// The rect [`render_frame`] hands its panel, without drawing: what a click
+/// is measured against, so it lands where the panel drew.
+pub fn inner_of(area: Rect, chrome: &PanelChrome) -> Option<Rect> {
+    let inner = if chrome.frame == FrameStyle::Borderless {
+        area
+    } else {
+        Block::default().borders(Borders::ALL).inner(area)
+    };
     (inner.width > 0 && inner.height > 0).then_some(inner)
 }
 

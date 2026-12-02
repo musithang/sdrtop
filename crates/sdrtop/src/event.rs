@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 MusiThang <viktor.laszlo92@protonmail.com>
 
-use ratatui::crossterm::event::{self, Event, KeyEvent};
+use ratatui::crossterm::event::{self, Event, KeyEvent, MouseEvent, MouseEventKind};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::time::Duration;
@@ -25,6 +25,8 @@ pub struct DeviceOptionCompletion {
 
 pub enum AppEvent {
     Key(KeyEvent),
+    /// A click, a wheel turn or a drag, while a layout captures the mouse.
+    Mouse(MouseEvent),
     Tick,
     DeviceOptionComplete(DeviceOptionCompletion),
     InputError(std::io::Error),
@@ -60,6 +62,13 @@ impl EventStream {
                 match event::read() {
                     Ok(Event::Key(key)) => {
                         if event_tx.send(AppEvent::Key(key)).is_err() {
+                            break;
+                        }
+                    }
+                    // Plain movement is not sent: with the mouse captured it
+                    // arrives on every cell crossed, and nothing reads it.
+                    Ok(Event::Mouse(m)) if m.kind != MouseEventKind::Moved => {
+                        if event_tx.send(AppEvent::Mouse(m)).is_err() {
                             break;
                         }
                     }

@@ -25,6 +25,7 @@ use clap::Parser;
 use cli::Cli;
 use config::SdrtopConfig;
 use ratatui::crossterm::{
+    event::DisableMouseCapture,
     execute,
     terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
 };
@@ -267,7 +268,13 @@ async fn main() -> Result<()> {
 
     restore_stderr(saved_stderr);
     disable_raw_mode()?;
-    execute!(terminal.backend_mut(), LeaveAlternateScreen)?;
+    // The mouse back to the terminal whatever the screen was, so a shell
+    // after sdrtop selects text as it should.
+    execute!(
+        terminal.backend_mut(),
+        DisableMouseCapture,
+        LeaveAlternateScreen
+    )?;
     terminal.show_cursor()?;
 
     if let Some(warning) = app.unsaved() {

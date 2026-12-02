@@ -40,7 +40,7 @@ use crate::ui::panel::{Bond, Bonding, FrameTone, Panel, PanelChrome, Staleness, 
 pub(crate) use labels::detect_peaks;
 pub use scale::{fmt_spectrum_step, freq_scale_spans, next_spectrum_step, prev_spectrum_step};
 
-use scale::{freq_to_canvas_x, obw_bounds};
+use scale::{col_to_freq, freq_to_canvas_x, obw_bounds};
 use trace::{LabGhosts, Layers, MarkerRules, Rules, Vertical};
 use view::SpectrumView;
 
@@ -80,6 +80,39 @@ impl Panel for SpectrumPanel {
     }
 
     /// The upper half of the spectrum-over-waterfall instrument.
+    /// The plot and its frequency ruler mean the frequency each column
+    /// draws.
+    fn hit(
+        &self,
+        area: Rect,
+        bond: Bond,
+        column: u16,
+        row: u16,
+        state: &crate::ui::View<'_>,
+        focused: bool,
+    ) -> Option<crate::ui::panel::Target> {
+        let inner = match bond {
+            Bond::None => area,
+            _ => chrome::deck_block_borders(Color::Reset, bond_borders(bond)).inner(area),
+        };
+        let rows = Rows::split(inner, focused, bond != Bond::Below);
+        let canvas = rows.canvas;
+        let ruler = rows.frequency.unwrap_or(canvas);
+        let inside_rows =
+            (canvas.y..canvas.bottom()).contains(&row) || (ruler.y..ruler.bottom()).contains(&row);
+        if !inside_rows || !(canvas.x..canvas.right()).contains(&column) {
+            return None;
+        }
+        let fft = state.waterfall.last_fft.as_ref()?;
+        let view = SpectrumView::from_frame(fft, None, state.waterfall.hz_zoom as usize)?;
+        col_to_freq(column - canvas.x, canvas.width, view.left_hz, view.bw)
+            .map(crate::ui::panel::Target::Frequency)
+    }
+
+    fn takes_mouse(&self) -> bool {
+        true
+    }
+
     fn bonding(&self) -> Option<Bonding> {
         Some(Bonding {
             role: Bond::Below,

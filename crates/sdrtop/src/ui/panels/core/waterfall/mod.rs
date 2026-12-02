@@ -137,6 +137,37 @@ impl Panel for WaterfallPanel {
             .tag_if(wf.scroll_offset > 0, Tag::Scroll(wf.scroll_offset))
     }
 
+    /// The grid means the frequency each column draws: the one a cursor at
+    /// that frequency is drawn in.
+    fn hit(
+        &self,
+        area: Rect,
+        bond: Bond,
+        column: u16,
+        row: u16,
+        state: &crate::ui::View<'_>,
+        focused: bool,
+    ) -> Option<crate::ui::panel::Target> {
+        let inner = match bond {
+            Bond::None => area,
+            _ => chrome::deck_block(Color::Reset).inner(area),
+        };
+        let plot = Grid::of(inner, focused).plot;
+        let at = ratatui::layout::Position { x: column, y: row };
+        if !plot.contains(at) {
+            return None;
+        }
+        let window = top_columns(&state.waterfall, plot)?.window;
+        let frac = ((column - plot.x) as f64 + 0.5) / plot.width as f64;
+        Some(crate::ui::panel::Target::Frequency(
+            window.left_hz + frac * window.span_hz,
+        ))
+    }
+
+    fn takes_mouse(&self) -> bool {
+        true
+    }
+
     /// The lower half of the spectrum-over-waterfall instrument.
     fn bonding(&self) -> Option<Bonding> {
         Some(Bonding {
@@ -245,39 +276,19 @@ fn contents(
             .min(buf.rows.len().saturating_sub(approx_content_h * 2) / 2),
     };
 
-    // In focus mode one row goes to the readout, as on the spectrum.
-    let (content, indicator) = if focused && inner.height > 2 {
-        let split = Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([Constraint::Min(1), Constraint::Length(1)])
-            .split(inner);
-        (split[0], Some(split[1]))
-    } else {
-        (inner, None)
-    };
-
-    // The grid starts after the dB gutter, at the same x as the spectrum's plot.
-    let plot = Rect {
-        x: content.x + DB_COL,
-        y: content.y,
-        width: content.width.saturating_sub(DB_COL),
-        height: content.height,
-    };
+    let Grid {
+        content,
+        indicator,
+        plot,
+    } = Grid::of(inner, focused);
     if plot.width == 0 {
         return;
     }
     let cols = plot.width as usize;
-
-    // Two data rows occupy each character row
-    let data_rows = plot.height as usize * 2;
-    let max_scroll = buf.rows.len().saturating_sub(data_rows) / 2;
-    let skip_data = wf.scroll_offset.min(max_scroll) * 2;
+    let skip_data = skip_data(wf, plot);
 
     let columns_for_row = |row_bins| columns_for_row(wf, row_bins, cols);
-    let columns = buf
-        .rows
-        .get(skip_data)
-        .and_then(|(_, row)| columns_for_row(row.len()));
+    let columns = top_columns(wf, plot);
     let window = columns
         .as_ref()
         .map(|columns| Window {
@@ -343,6 +354,60 @@ fn contents(
             theme,
         );
     }
+}
+
+/// Where the grid goes in the panel's inner rect.
+struct Grid {
+    /// The grid with its dB gutter.
+    content: Rect,
+    /// The readout row, in focus mode.
+    indicator: Option<Rect>,
+    /// The grid itself, after the gutter: at the same x as the spectrum's
+    /// plot.
+    plot: Rect,
+}
+
+impl Grid {
+    /// In focus mode one row goes to the readout, as on the spectrum.
+    fn of(inner: Rect, focused: bool) -> Grid {
+        let (content, indicator) = if focused && inner.height > 2 {
+            let split = Layout::default()
+                .direction(Direction::Vertical)
+                .constraints([Constraint::Min(1), Constraint::Length(1)])
+                .split(inner);
+            (split[0], Some(split[1]))
+        } else {
+            (inner, None)
+        };
+        let plot = Rect {
+            x: content.x + DB_COL,
+            y: content.y,
+            width: content.width.saturating_sub(DB_COL),
+            height: content.height,
+        };
+        Grid {
+            content,
+            indicator,
+            plot,
+        }
+    }
+}
+
+/// The data rows scrolled past at the top of `plot`: two data rows to a
+/// character row.
+fn skip_data(wf: &crate::state::WaterfallState, plot: Rect) -> usize {
+    let data_rows = plot.height as usize * 2;
+    let max_scroll = wf.buffer.rows.len().saturating_sub(data_rows) / 2;
+    wf.scroll_offset.min(max_scroll) * 2
+}
+
+/// The columns of the row the grid starts at, which the ruler and the
+/// cursor are drawn by.
+fn top_columns(wf: &crate::state::WaterfallState, plot: Rect) -> Option<Columns> {
+    wf.buffer
+        .rows
+        .get(skip_data(wf, plot))
+        .and_then(|(_, row)| columns_for_row(wf, row.len(), plot.width as usize))
 }
 
 fn columns_for_row(

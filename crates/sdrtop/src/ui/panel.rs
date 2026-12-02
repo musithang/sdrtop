@@ -391,6 +391,18 @@ impl PanelChrome {
     }
 }
 
+/// What a cell of a panel means to the mouse.
+///
+/// A panel says what its cells are, and only that: the input layer turns a
+/// click, a wheel or a drag on a target into the command a key would send,
+/// so whatever the mouse does, a key does too.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Target {
+    /// A frequency on a plot's axis, Hz: the one the column under the
+    /// pointer draws.
+    Frequency(f64),
+}
+
 pub trait Panel: Send + Sync {
     fn name(&self) -> &'static str;
     #[cfg_attr(
@@ -449,6 +461,36 @@ pub trait Panel: Send + Sync {
         _focused: bool,
         _bond: Bond,
     ) {
+    }
+
+    /// What the cell at `column`, `row` means, or `None` where it means
+    /// nothing. `area` and `bond` are what [`Self::render`] (`Bond::None`,
+    /// the inner rect) or [`Self::render_bonded`] (the outer rect) was given,
+    /// so a panel answers from the same geometry it draws with.
+    #[allow(clippy::too_many_arguments)]
+    fn hit(
+        &self,
+        _area: Rect,
+        _bond: Bond,
+        _column: u16,
+        _row: u16,
+        _state: &crate::ui::View<'_>,
+        _focused: bool,
+    ) -> Option<Target> {
+        None
+    }
+
+    /// Whether [`Self::hit`] answers anywhere: a layout that captures the
+    /// mouse must show at least one panel that does.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the layout tests hold mouse layouts to it; the engine asks hit itself"
+        )
+    )]
+    fn takes_mouse(&self) -> bool {
+        false
     }
 
     /// Single character that activates panel-focus mode for this panel.

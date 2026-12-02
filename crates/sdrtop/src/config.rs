@@ -293,6 +293,12 @@ pub struct PresetConfig {
     /// Absent means the card gives only the title and the blurb.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub about: Option<String>,
+
+    /// Whether the terminal captures the mouse while this layout is on the
+    /// screen. Off unless a layout asks, so selecting text with the mouse
+    /// works on every screen that does not use it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mouse: bool,
 }
 
 /// The sixteen built-in layouts, embedded at compile time.
@@ -480,6 +486,13 @@ impl LayoutConfig {
         found
     }
 
+    /// Whether the active layout asks for the mouse.
+    pub fn active_wants_mouse(&self) -> bool {
+        self.presets
+            .get(&self.active_preset)
+            .is_some_and(|p| p.mouse)
+    }
+
     pub fn active_panels(&self) -> &[PanelSpec] {
         self.presets
             .get(&self.active_preset)
@@ -547,7 +560,9 @@ panels = [
     #[test]
     fn no_builtin_preset_names_a_key_that_is_never_read() {
         const PANEL_KEYS: &[&str] = &["name", "position", "height", "width_pct"];
-        const PRESET_KEYS: &[&str] = &["panels", "section", "slot", "title", "blurb", "about"];
+        const PRESET_KEYS: &[&str] = &[
+            "panels", "section", "slot", "title", "blurb", "about", "mouse",
+        ];
 
         for (name, text) in BUILTIN_PRESETS {
             let value: toml::Value =

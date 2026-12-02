@@ -200,6 +200,44 @@ impl LayoutEngine {
         &self.config.active_preset
     }
 
+    /// Whether the layout on screen asks for the mouse.
+    pub fn wants_mouse(&self) -> bool {
+        self.config.active_wants_mouse()
+    }
+
+    /// The panel under `column`, `row` on a screen of `size`, and what that
+    /// cell means to it: found in the placement [`Self::draw`] draws from,
+    /// and asked of the panel in the rect it draws in.
+    pub fn hit(
+        &self,
+        size: Rect,
+        column: u16,
+        row: u16,
+        state: &crate::ui::View<'_>,
+    ) -> Option<(String, crate::ui::panel::Target)> {
+        let at = ratatui::layout::Position { x: column, y: row };
+        let focused = self.focused_panel.as_deref();
+        let placed = self.place(size, state);
+        if let Some((upper, lower, halves)) = placed.bonded {
+            for (panel, area, bond) in [
+                (upper, halves[0], Bond::Below),
+                (lower, halves[1], Bond::Above),
+            ] {
+                if area.contains(at) {
+                    let focus = focused == Some(panel.name());
+                    return panel
+                        .hit(area, bond, column, row, state, focus)
+                        .map(|t| (panel.name().to_string(), t));
+                }
+            }
+        }
+        let (spec, area) = placed.stacked.iter().find(|(_, r)| r.contains(at))?;
+        let focus = focused == Some(spec.name.as_str());
+        self.registry
+            .hit_panel(&spec.name, *area, column, row, state, focus)
+            .map(|t| (spec.name.clone(), t))
+    }
+
     pub fn saved_active_preset(&self) -> &str {
         &self.saved_active_preset
     }

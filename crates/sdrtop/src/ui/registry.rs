@@ -64,6 +64,38 @@ impl PanelRegistry {
     }
 }
 
+impl PanelRegistry {
+    /// What the cell at `column`, `row` means to panel `name`, drawn
+    /// unbonded in `area`: asked in the rect [`Self::render_panel`] would
+    /// draw it in.
+    #[allow(clippy::too_many_arguments)]
+    pub fn hit_panel(
+        &self,
+        name: &str,
+        area: Rect,
+        column: u16,
+        row: u16,
+        state: &crate::ui::View<'_>,
+        focused: bool,
+    ) -> Option<crate::ui::panel::Target> {
+        let panel = self.get(name)?;
+        let chrome = panel.chrome(state).with_engine_tags(state);
+        let inner = if chrome.frame == FrameStyle::SelfFramed {
+            area
+        } else {
+            frame::inner_of(area, &chrome)?
+        };
+        panel.hit(
+            inner,
+            crate::ui::panel::Bond::None,
+            column,
+            row,
+            state,
+            focused,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -16,7 +16,7 @@ use crate::ui::panels::core::waterfall::{
     next_wf_stride, next_wf_zoom, prev_wf_stride, prev_wf_zoom,
 };
 use crate::ui::widgets::micro_common::fmt_bw;
-use crate::ui::{InputMode, RailMode};
+use crate::ui::InputMode;
 
 use super::{global, metrics, InputCtx, KeyAction};
 
@@ -50,34 +50,9 @@ fn adjust_level_floor(
 pub(super) fn spectrum(key: KeyEvent, ctx: &mut InputCtx<'_>) -> KeyAction {
     let (state, core) = (ctx.state, ctx.core);
     match key.code {
-        KeyCode::Left => {
+        KeyCode::Left | KeyCode::Right => {
             if let Some(core) = core {
-                let caps = metrics(state).caps.clone();
-                let new_freq = {
-                    let m = metrics(state);
-                    caps.step_within_band(m.radio.frequency, m.spectrum.step_hz, false)
-                };
-                let result = super::tune(core, new_freq);
-                let mut m = metrics(state);
-                match result {
-                    Ok(_) => m.ui.note_mode_action(RailMode::Hunt),
-                    Err(e) => m.push_log(format!("Tune error: {}", e)),
-                }
-            }
-        }
-        KeyCode::Right => {
-            if let Some(core) = core {
-                let caps = metrics(state).caps.clone();
-                let new_freq = {
-                    let m = metrics(state);
-                    caps.step_within_band(m.radio.frequency, m.spectrum.step_hz, true)
-                };
-                let result = super::tune(core, new_freq);
-                let mut m = metrics(state);
-                match result {
-                    Ok(_) => m.ui.note_mode_action(RailMode::Hunt),
-                    Err(e) => m.push_log(format!("Tune error: {}", e)),
-                }
+                super::step_tune(state, core, key.code == KeyCode::Right);
             }
         }
         KeyCode::Char('[') => {

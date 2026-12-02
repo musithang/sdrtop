@@ -209,6 +209,7 @@ impl App {
             events: EventStream::new(Duration::from_millis(33)),
             show_footer: true,
             unsaved: None,
+            mouse: crate::app::MouseCapture::new(),
             deck_shown: false,
             engine,
             theme,

@@ -8,6 +8,9 @@ slot    = 1
 title   = "Tuning desk"
 blurb   = "tuning deck, recall slots, log"
 about   = "Everything for tuning by hand: frequency and gains on the left, recall slots, the spectrum over the waterfall, and the log."
+# Click the spectrum or the waterfall to tune there, turn the wheel to step;
+# Ctrl+O lets the mouse go for selecting text.
+mouse   = true
 
 panels = [
     { name = "header_slim",   position = "top", height = 4 },
