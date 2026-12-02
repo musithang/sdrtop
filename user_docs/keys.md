@@ -195,9 +195,9 @@ where it went.
 |-----|-------------|
 | `←` `→` | Choose the digit the arrows move (it lights up) |
 | `↑` `↓` | Move that digit, and only that one |
-| `m` | Next mode: AM, NFM, WFM, LSB, USB |
+| `m` | Next mode: AM, NFM, WFM, LSB, USB, CW |
 | `b` | Next bandwidth for the mode |
-| `t` | Next step for the mode (100 Hz, 10 Hz or 1 kHz on a sideband) |
+| `t` | Next step for the mode (100 Hz, 10 Hz or 1 kHz on a sideband, 10 Hz first on CW) |
 | `<` `>` | Squelch down or up a dB, in dB over the channel's own noise |
 | `x` | Squelch on or off |
 | `+` `-` | Volume |
@@ -226,6 +226,13 @@ carrier, 1.8 to 3.6 kHz. The step is 100 Hz, because a voice 100 Hz off
 sounds like a cartoon and 1 kHz off sounds like nobody at all. The gain
 follows the voice and holds for a second through each pause, so the noise
 doesn't come up between words, and LISTEN says how much it is adding.
+
+CW is Morse. The frequency is the carrier's own, and you hear it as a
+700 Hz tone, keyed as the carrier is keyed, through a filter 500 Hz wide
+(`b` goes from 200 Hz to 1 kHz). The step starts at 10 Hz, because in a
+filter that narrow, 100 Hz is the difference between a signal and the one
+next to it. Reading the Morse is still your job; sdrtop only makes the
+beeps.
 
 ## Gain
 

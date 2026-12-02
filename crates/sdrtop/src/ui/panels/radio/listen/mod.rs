@@ -68,13 +68,14 @@ pub fn mhz(hz: u64) -> String {
 /// The steps a mode's tuning walks through, its own first: a broadcast
 /// channel, a land-mobile channel and its half, an aviation or a broadcast
 /// AM channel, and for a sideband 100 Hz, fine enough to bring a voice to
-/// its pitch.
+/// its pitch; for Morse 10 Hz, as its filter is narrow.
 pub fn steps(mode: Demodulation) -> &'static [u64] {
     match mode {
         Demodulation::Wfm => &[100_000, 50_000, 200_000],
         Demodulation::Nfm => &[12_500, 6_250, 25_000, 5_000],
         Demodulation::Am => &[25_000, 10_000, 9_000, 5_000, 1_000],
         Demodulation::Lsb | Demodulation::Usb => &[100, 10, 1_000],
+        Demodulation::Cw => &[10, 100, 1, 1_000],
     }
 }
 
@@ -85,6 +86,7 @@ pub fn bandwidths(mode: Demodulation) -> &'static [f64] {
         Demodulation::Nfm => &[12_500.0, 6_250.0, 25_000.0],
         Demodulation::Am => &[8_000.0, 5_000.0, 10_000.0, 3_000.0],
         Demodulation::Lsb | Demodulation::Usb => &[2_700.0, 2_400.0, 3_000.0, 1_800.0, 3_600.0],
+        Demodulation::Cw => &[500.0, 250.0, 1_000.0, 200.0],
     }
 }
 

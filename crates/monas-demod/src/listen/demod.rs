@@ -8,7 +8,7 @@ use num_complex::Complex;
 use monas_dsp::fir::{design_lowpass_to_spec, StreamingDecimator};
 use monas_dsp::nco::Nco;
 
-use super::ListenMode;
+use super::{ListenMode, CW_PITCH_HZ};
 use crate::{ctcss_detect, CTCSS_WINDOW_S};
 
 /// The time constant broadcast FM's pre-emphasis used on the way out, undone
@@ -292,11 +292,17 @@ struct Wfm {
     held: [f64; 2],
 }
 
-/// A sideband: the channel, cut out around its passband, shifted back so
-/// the carrier sits at zero, and its real part, which is the voice. The
-/// other sideband never reached here, the channel filter stopped it, so the
-/// real part has no image to fold in.
-struct Ssb {
+/// A product detector, for a sideband and for Morse: the channel shifted so
+/// its carrier sits where it is to be heard, and the real part.
+///
+/// A sideband's channel is cut out around its passband, and shifted back so
+/// the carrier sits at zero: the real part is the voice. The other sideband
+/// never reached here, the channel filter stopped it, so the real part has
+/// no image to fold in. A Morse channel is cut out around the carrier and
+/// shifted up to [`CW_PITCH_HZ`]: the real part is the tone, keyed as the
+/// carrier is, and the narrow filter keeps its image as far down as the
+/// neighbours.
+struct Product {
     shift: Nco,
     shifted: Vec<Complex<f32>>,
     /// The peak level the gain is set from, and how many samples more it
@@ -310,7 +316,7 @@ struct Ssb {
 
 enum Kind {
     Am(Am),
-    Ssb(Box<Ssb>),
+    Product(Box<Product>),
     Nfm(Box<Nfm>),
     Wfm(Box<Wfm>),
 }
@@ -347,9 +353,16 @@ impl Demodulator {
                 }),
                 rate,
             ),
-            ListenMode::Lsb | ListenMode::Usb => (
-                Kind::Ssb(Box::new(Ssb {
-                    shift: Nco::new(mode.passband_centre_hz(bandwidth_hz), rate),
+            ListenMode::Lsb | ListenMode::Usb | ListenMode::Cw => (
+                Kind::Product(Box::new(Product {
+                    shift: Nco::new(
+                        if mode == ListenMode::Cw {
+                            CW_PITCH_HZ
+                        } else {
+                            mode.passband_centre_hz(bandwidth_hz)
+                        },
+                        rate,
+                    ),
                     shifted: Vec::new(),
                     peak: None,
                     held: 0,
@@ -444,7 +457,7 @@ impl Demodulator {
                 }
                 sound.gain_db = am.carrier.map(|c| (20.0 * gain(c).log10()) as f32);
             }
-            Kind::Ssb(ssb) => {
+            Kind::Product(ssb) => {
                 let ceiling = 10f64.powf(AM_MAX_GAIN_DB / 20.0);
                 ssb.shift.mix_into(iq, &mut ssb.shifted);
                 for z in &ssb.shifted {
@@ -530,7 +543,7 @@ impl Demodulator {
         let rate = self.rate_hz;
         match &mut self.kind {
             Kind::Am(am) => am.carrier = None,
-            Kind::Ssb(ssb) => {
+            Kind::Product(ssb) => {
                 ssb.shift.reset();
                 ssb.peak = None;
                 ssb.held = 0;
@@ -884,6 +897,29 @@ mod tests {
         assert!((gains[4] - 14.0).abs() < 0.5, "{gains:?}");
         assert!((gains[12] - 14.0).abs() < 0.5, "held at {}", gains[12]);
         assert!((gains[39] - 54.0).abs() < 0.5, "back up to {}", gains[39]);
+    }
+
+    /// A Morse carrier keyed on and off is heard as a tone at the pitch,
+    /// keyed the same way, and brought up to the AGC's level.
+    #[test]
+    fn morse_is_heard_as_its_pitch_keyed_as_sent() {
+        let rate = 6_000.0;
+        // A dot every 0.2 s: on for 0.1 s, off for 0.1 s, the carrier 40 dB down.
+        let iq: Vec<Complex<f32>> = (0..(2.0 * rate) as usize)
+            .map(|n| {
+                let on = ((n as f64 / rate * 10.0) as usize).is_multiple_of(2);
+                Complex::new(if on { 0.01 } else { 0.0 }, 0.0)
+            })
+            .collect();
+        let sound = sound_of(ListenMode::Cw, rate, 500.0, &iq);
+        let heard = level(&sound.left, rate, CW_PITCH_HZ);
+        // Keyed half the time: the tone's level is half of the peak's.
+        assert!(db(heard / (SSB_PEAK / 2.0)).abs() < 1.0, "{heard}");
+        // In a gap, silence: the keying is kept, not smeared.
+        let gap = &sound.left[(1.15 * rate) as usize..(1.2 * rate) as usize];
+        let loudest = gap.iter().fold(0f32, |a, &v| a.max(v.abs()));
+        assert!(loudest < 0.01, "{loudest} in a gap");
+        assert!((sound.gain_db.unwrap() - 34.0).abs() < 0.5);
     }
 
     #[test]

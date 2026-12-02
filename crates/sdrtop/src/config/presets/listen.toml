@@ -5,7 +5,7 @@
 section = "listen"
 slot    = 1
 title   = "Kitchen radio"
-blurb   = "AM, NFM, broadcast FM and SSB, through the speakers"
+blurb   = "AM, NFM, broadcast FM, SSB and CW, through the speakers"
 about   = "A receiver to listen with: click the spectrum or press f to listen anywhere in the radio's span, m for the mode, b for the bandwidth. The station's name comes from its RDS; the level is over the channel's own noise. The sound goes to the speakers, and to UDP or TCP for a decoder."
 # Click the spectrum, the waterfall or the dial to listen there, turn the
 # wheel to step, or over a digit to move that digit; Ctrl+O lets it go.

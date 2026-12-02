@@ -175,7 +175,7 @@ pub struct Cli {
     #[arg(long, value_name = "THEME")]
     pub theme: Option<String>,
 
-    /// Listen from the start, through the speakers: am, nfm, wfm, lsb or usb, and a frequency, e.g. wfm:92.8M
+    /// Listen from the start, through the speakers: am, nfm, wfm, lsb, usb or cw, and a frequency, e.g. wfm:92.8M
     ///
     /// The frequency is in Hz, or with k, M or G after it (92.8M, 145500k).
     /// The radio starts receiving and is tuned so the channel can be heard,
@@ -199,8 +199,10 @@ pub(crate) fn parse_listen(s: &str) -> Result<ListenArg, String> {
         .split_once(':')
         .ok_or_else(|| format!("{s}: give a mode and a frequency, such as wfm:92.8M"))?;
     let mode = mode.trim().to_ascii_lowercase();
-    if !["am", "nfm", "wfm", "lsb", "usb"].contains(&mode.as_str()) {
-        return Err(format!("{mode} is not a mode: am, nfm, wfm, lsb or usb"));
+    if !["am", "nfm", "wfm", "lsb", "usb", "cw"].contains(&mode.as_str()) {
+        return Err(format!(
+            "{mode} is not a mode: am, nfm, wfm, lsb, usb or cw"
+        ));
     }
     Ok(ListenArg {
         mode,

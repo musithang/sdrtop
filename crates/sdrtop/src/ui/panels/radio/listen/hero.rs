@@ -43,12 +43,13 @@ struct Face {
     chips: Vec<(Rect, Demodulation)>,
 }
 
-const MODES: [(Demodulation, &str); 5] = [
+const MODES: [(Demodulation, &str); 6] = [
     (Demodulation::Am, "AM"),
     (Demodulation::Nfm, "NFM"),
     (Demodulation::Wfm, "WFM"),
     (Demodulation::Lsb, "LSB"),
     (Demodulation::Usb, "USB"),
+    (Demodulation::Cw, "CW"),
 ];
 
 /// The place, Hz, of each character of `freq` (a MHz string): `None` for the
@@ -386,7 +387,7 @@ impl Panel for ListenPanel {
                     put(buf, area, cx, y1, &format!("CTCSS {tone:.1} Hz"), value);
                 }
             }
-            Demodulation::Am | Demodulation::Lsb | Demodulation::Usb => {
+            Demodulation::Am | Demodulation::Lsb | Demodulation::Usb | Demodulation::Cw => {
                 if let Some(gain) = r.gain_db.value() {
                     put(buf, area, cx, y1, &format!("AGC +{gain:.0} dB"), value);
                 }

@@ -560,10 +560,10 @@ fn radio_table() -> Vec<Node> {
             "Any frequency",
             Radio,
             vec![group(Radio, crate::signal::listen::SECTION)
-                .hint("AM · FM · SSB")
-                .about("A receiver to listen with, anywhere the radio reaches: AM, narrow FM, broadcast FM in stereo and either sideband, the station named by its RDS, through the speakers.")],
+                .hint("AM · FM · SSB · CW")
+                .about("A receiver to listen with, anywhere the radio reaches: AM, narrow FM, broadcast FM in stereo, either sideband and Morse, the station named by its RDS, through the speakers.")],
         )
-        .hint("AM · FM · SSB")
+        .hint("AM · FM · SSB · CW")
         .about("Listen to what the radio hears: tune by the big digits, the dial, or a click on the spectrum."),
         group(Radio, "listen_fm")
             .hint("88–108")

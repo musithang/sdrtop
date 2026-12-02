@@ -30,6 +30,8 @@ pub enum Demodulation {
     /// The upper sideband: amateur voice from 10 MHz up, and the utility
     /// stations of short wave.
     Usb,
+    /// Morse, heard as a 700 Hz tone keyed as the carrier is.
+    Cw,
 }
 
 impl From<Demodulation> for ListenMode {
@@ -40,6 +42,7 @@ impl From<Demodulation> for ListenMode {
             Demodulation::Wfm => ListenMode::Wfm,
             Demodulation::Lsb => ListenMode::Lsb,
             Demodulation::Usb => ListenMode::Usb,
+            Demodulation::Cw => ListenMode::Cw,
         }
     }
 }
@@ -52,6 +55,7 @@ impl From<ListenMode> for Demodulation {
             ListenMode::Wfm => Demodulation::Wfm,
             ListenMode::Lsb => Demodulation::Lsb,
             ListenMode::Usb => Demodulation::Usb,
+            ListenMode::Cw => Demodulation::Cw,
         }
     }
 }
@@ -64,8 +68,9 @@ pub struct ListenSetting {
     /// The listening frequency, Hz.
     pub hz: u64,
     /// The channel's width edge to edge, Hz; the mode's own when left out
-    /// (AM 8 kHz, NFM 12.5 kHz, WFM 200 kHz, LSB and USB 2.7 kHz). A
-    /// sideband's passband starts 300 Hz from the carrier and is this wide.
+    /// (AM 8 kHz, NFM 12.5 kHz, WFM 200 kHz, LSB and USB 2.7 kHz, CW
+    /// 500 Hz). A sideband's passband starts 300 Hz from the carrier and is
+    /// this wide.
     pub bandwidth_hz: Option<f64>,
     /// Broadcast FM's de-emphasis, 50 or 75 µs; 50 when left out, as Europe
     /// and most of the world transmit. Only WFM uses it.
@@ -199,6 +204,7 @@ pub fn name(d: Demodulation) -> &'static str {
         Demodulation::Wfm => "WFM",
         Demodulation::Lsb => "LSB",
         Demodulation::Usb => "USB",
+        Demodulation::Cw => "CW",
     }
 }
 

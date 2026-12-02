@@ -11,7 +11,7 @@ pub mod heard;
 mod rate;
 mod squelch;
 
-pub use channel::{centre_for, Channel, Level, ListenMode};
+pub use channel::{centre_for, Channel, Level, ListenMode, CW_PITCH_HZ, SSB_LOW_EDGE_HZ};
 pub use demod::{Deemphasis, Demodulator, Sound};
 pub use heard::Spectrogram;
 pub use rate::RateConverter;
@@ -101,6 +101,22 @@ mod tests {
             .collect();
         let sound = listen(&stream, rate, carrier, ListenMode::Usb);
         let heard = level(&sound.left, sound.rate_hz, 1_000.0);
+        assert!((20.0 * (heard / 0.5).log10()).abs() < 1.0, "{heard}");
+    }
+
+    /// A Morse carrier off the centre is heard at the pitch.
+    #[test]
+    fn a_morse_carrier_off_centre_is_heard_at_its_pitch() {
+        let rate = 2_400_000.0;
+        let carrier = -180_000.0;
+        let stream: Vec<Complex<f32>> = (0..rate as usize)
+            .map(|n| {
+                let p = TAU * carrier * n as f64 / rate;
+                Complex::new((0.01 * p.cos()) as f32, (0.01 * p.sin()) as f32)
+            })
+            .collect();
+        let sound = listen(&stream, rate, carrier, ListenMode::Cw);
+        let heard = level(&sound.left, sound.rate_hz, CW_PITCH_HZ);
         assert!((20.0 * (heard / 0.5).log10()).abs() < 1.0, "{heard}");
     }
 

@@ -187,6 +187,7 @@ pub(super) fn focus(key: KeyEvent, ctx: &mut InputCtx<'_>) -> KeyAction {
                 Demodulation::Wfm,
                 Demodulation::Lsb,
                 Demodulation::Usb,
+                Demodulation::Cw,
             ];
             listen_at(state, core, hz, Some(next_of(&modes, mode)), None);
         }
@@ -374,6 +375,9 @@ mod tests {
         assert_eq!(listened(&d).1, Demodulation::Lsb);
         assert_eq!(listened(&d).2, 2_700.0, "LSB at its own width");
         press(&mut d, KeyCode::Char('m'));
+        press(&mut d, KeyCode::Char('m'));
+        assert_eq!(listened(&d).1, Demodulation::Cw);
+        assert_eq!(listened(&d).2, 500.0, "CW at its own width");
         press(&mut d, KeyCode::Char('m'));
         assert_eq!(listened(&d).1, Demodulation::Am);
         assert_eq!(listened(&d).2, 8_000.0, "AM at its own width");

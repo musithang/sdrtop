@@ -92,7 +92,15 @@ pub enum ListenMode {
     /// The upper sideband, carrier suppressed: amateur voice from 10 MHz up,
     /// aviation and marine on short wave.
     Usb,
+    /// Morse: a carrier keyed on and off, heard as a tone of [`CW_PITCH_HZ`].
+    Cw,
 }
+
+/// The pitch a Morse carrier is heard at: the beat between the carrier and
+/// the receiver's own oscillator, put where the ear picks a tone out of the
+/// hiss most easily. A listener's choice, not a standard; 700 Hz is in the
+/// middle of where operators set theirs.
+pub const CW_PITCH_HZ: f64 = 700.0;
 
 /// Where a sideband's passband starts, Hz from the suppressed carrier: a
 /// voice's lowest formant is over it, and the hum of what fed the
@@ -128,18 +136,21 @@ impl ListenMode {
             Self::Nfm => 48_000.0,
             Self::Wfm => 384_000.0,
             Self::Lsb | Self::Usb => 12_000.0,
+            Self::Cw => 6_000.0,
         }
     }
 
     /// The bandwidth a mode starts at, in Hz, edge to edge: an aviation AM
     /// channel's voice, a 12.5 kHz land-mobile channel, a broadcast
-    /// station's swing with its stereo subcarrier, a sideband's voice.
+    /// station's swing with its stereo subcarrier, a sideband's voice, a
+    /// Morse signal with room for its drift.
     pub fn default_bandwidth_hz(self) -> f64 {
         match self {
             Self::Am => 8_000.0,
             Self::Nfm => 12_500.0,
             Self::Wfm => 200_000.0,
             Self::Lsb | Self::Usb => 2_700.0,
+            Self::Cw => 500.0,
         }
     }
 
@@ -150,6 +161,7 @@ impl ListenMode {
             Self::Nfm => (5_000.0, 25_000.0),
             Self::Wfm => (100_000.0, 250_000.0),
             Self::Lsb | Self::Usb => (1_800.0, 3_600.0),
+            Self::Cw => (200.0, 1_000.0),
         }
     }
 
@@ -507,12 +519,13 @@ mod tests {
         assert_eq!(centre_for(100.1e6, 100e6, 250e3, 250e3), None);
     }
 
-    const MODES: [ListenMode; 5] = [
+    const MODES: [ListenMode; 6] = [
         ListenMode::Am,
         ListenMode::Nfm,
         ListenMode::Wfm,
         ListenMode::Lsb,
         ListenMode::Usb,
+        ListenMode::Cw,
     ];
 
     fn tone(rate: f64, hz: f64, seconds: f64) -> Vec<Complex<f32>> {
@@ -565,6 +578,15 @@ mod tests {
         let stopped = gain_db(&through(&mut lsb, &above));
         assert!(kept.abs() < 0.5, "USB kept {kept} dB");
         assert!(stopped < -55.0, "LSB let {stopped} dB through");
+    }
+
+    /// A Morse signal 500 Hz wide stops another one a kilohertz away.
+    #[test]
+    fn a_morse_channel_stops_its_neighbour() {
+        let rate = 2_400_000.0;
+        let mut channel = Channel::new(rate, 0.0, ListenMode::Cw, 500.0).unwrap();
+        let out = through(&mut channel, &tone(rate, 1_000.0, 0.5));
+        assert!(gain_db(&out) < -55.0, "{} dB", gain_db(&out));
     }
 
     #[test]

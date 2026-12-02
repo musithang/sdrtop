@@ -311,8 +311,9 @@ mod cli_tests {
             .contains("a mode and a frequency"));
         assert!(parse_listen("fm:92.8M")
             .unwrap_err()
-            .contains("am, nfm, wfm, lsb or usb"));
+            .contains("am, nfm, wfm, lsb, usb or cw"));
         assert_eq!(parse_listen("usb:14.2M").unwrap().mode, "usb");
+        assert_eq!(parse_listen("CW:7.03M").unwrap().mode, "cw");
         assert!(parse_listen("wfm:-3M")
             .unwrap_err()
             .contains("not a frequency"));

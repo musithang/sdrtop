@@ -379,7 +379,7 @@ What is to be heard, as the listen command takes it.
 |---|---|---|
 | `mode` | [`Demodulation`](#demodulation) | How the channel is turned into sound. |
 | `hz` | integer | The listening frequency, Hz. |
-| `bandwidth_hz` | number or null | The channel's width edge to edge, Hz; the mode's own when left out (AM 8 kHz, NFM 12.5 kHz, WFM 200 kHz, LSB and USB 2.7 kHz). A sideband's passband starts 300 Hz from the carrier and is this wide. |
+| `bandwidth_hz` | number or null | The channel's width edge to edge, Hz; the mode's own when left out (AM 8 kHz, NFM 12.5 kHz, WFM 200 kHz, LSB and USB 2.7 kHz, CW 500 Hz). A sideband's passband starts 300 Hz from the carrier and is this wide. |
 | `deemphasis_us` | integer or null | Broadcast FM's de-emphasis, 50 or 75 µs; 50 when left out, as Europe and most of the world transmit. Only WFM uses it. |
 
 ### SquelchSetting
@@ -1031,7 +1031,7 @@ An absolute frequency span, Hz.
 
 How a channel is turned into sound.
 
-One of: `"am"`, `"nfm"`, `"wfm"`, `"lsb"`, `"usb"`.
+One of: `"am"`, `"nfm"`, `"wfm"`, `"lsb"`, `"usb"`, `"cw"`.
 
 ### server::Feed
 

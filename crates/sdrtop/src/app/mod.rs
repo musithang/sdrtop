@@ -468,7 +468,12 @@ impl App {
             "wfm" => Demodulation::Wfm,
             "lsb" => Demodulation::Lsb,
             "usb" => Demodulation::Usb,
-            other => return Err(format!("{other} is not a mode: am, nfm, wfm, lsb or usb")),
+            "cw" => Demodulation::Cw,
+            other => {
+                return Err(format!(
+                    "{other} is not a mode: am, nfm, wfm, lsb, usb or cw"
+                ))
+            }
         };
         if let Reply::Refused { reason } = core.apply(Command::Stream { on: true }) {
             return Err(reason);
