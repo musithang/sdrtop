@@ -238,14 +238,13 @@ impl Panel for ListenDialPanel {
             } else {
                 Style::default().fg(theme.status_ok)
             };
-            put(
-                buf,
-                area,
-                c as u16,
-                names_y,
-                &format!("▲ {}", n.ps.trim()),
-                style,
-            );
+            // The name centred under its station, as a channel's is, and
+            // the station's tick lit: a name hanging off to the right of a
+            // marker read as a station a few channels up.
+            let name = n.ps.trim();
+            let at = (c - name.chars().count() as i64 / 2).max(area.x as i64) as u16;
+            put(buf, area, at, names_y, name, style);
+            put(buf, area, c as u16, ticks_y, "┃", style);
         }
     }
 }
@@ -274,6 +273,20 @@ mod tests {
         for want in ["16", "76", "15", "17"] {
             assert!(lines.contains(want), "{want} missing:\n{lines}");
         }
+    }
+
+    /// A station's name is centred under its station on the dial, not
+    /// hung off to its right.
+    #[test]
+    fn a_stations_name_is_centred_under_it() {
+        let m = super::super::sample::listening();
+        let rows = crate::ui::fixture::draw(ListenDialPanel, 140, 5, &m);
+        let col = |row: &str, pat: &str| row.find(pat).map(|b| row[..b].chars().count());
+        let needle = rows.iter().find_map(|r| col(r, "▼")).expect("needle");
+        let tick = rows.iter().find_map(|r| col(r, "┃")).expect("lit tick");
+        let name = rows.iter().find_map(|r| col(r, "DANKO")).expect("name");
+        assert_eq!(tick, needle, "{}", rows.join("\n"));
+        assert_eq!(name + "DANKO".len() / 2, needle, "{}", rows.join("\n"));
     }
 
     #[test]

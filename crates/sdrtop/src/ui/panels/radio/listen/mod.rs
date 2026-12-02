@@ -167,7 +167,7 @@ mod tests {
             assert!(lines.contains(want), "{want} missing:\n{lines}");
         }
         let dial = crate::ui::fixture::draw(ListenDialPanel, 140, 5, &m).join("\n");
-        assert!(dial.contains("▲ DANKO") && dial.contains("▼"), "{dial}");
+        assert!(dial.contains("DANKO") && dial.contains("▼"), "{dial}");
     }
 
     #[test]
