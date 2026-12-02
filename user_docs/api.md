@@ -270,6 +270,8 @@ The listening readings, for their route.
 | `muted` | boolean | Whether the sound is muted, whatever the volume. |
 | `output` | [`OutputView`](#outputview) | Where the sound stands on its way out. |
 | `sinks` | list of [`SinkView`](#sinkview) | Where the sound goes; empty when nowhere. |
+| `rds` | [`RdsView`](#rdsview) or absent | RDS on the channel listened to. |
+| `names` | list of [`NameView`](#nameview) | The names read whole on this run, by frequency, lowest first. |
 | `feed` | [`pager::Feed`](#pagerfeed) | The listening feed's account: each gap a fade in the sound. |
 
 ### Band
@@ -789,6 +791,32 @@ One place the sound goes.
 |---|---|---|
 | `sink` | string | Which sink: `speakers`, ... |
 | `playing_on` | string or absent | What it plays on, or why it cannot. |
+
+### RdsView
+
+RDS on the channel, as a listener says it: the station's name and what it plays, the code for whoever wants it, and how old all of it is.
+
+| Field | Type | |
+|---|---|---|
+| `ps` | string or absent | The station's name (PS). While it is still being read, the letters so far, the rest as spaces; `ps_whole` says which. |
+| `ps_whole` | boolean | Whether every letter of the name has been read. |
+| `pty` | string or absent | The programme type, by its name in the European RDS table. |
+| `pi` | string or absent | Programme identification, the station's code, as four hex digits. |
+| `rt` | string or absent | RadioText, when the station sends it. |
+| `sync` | boolean | Whether the decoder holds block sync now. |
+| `age_s` | number | Since the last good group, seconds. |
+| `aged` | boolean | Past the few seconds after which the name is said with its age. |
+
+### NameView
+
+A station's name as its RDS gave it, where it was heard: what the dial prints, never a name from a list.
+
+| Field | Type | |
+|---|---|---|
+| `hz` | integer | The listening frequency it was heard on, Hz. |
+| `ps` | string |  |
+| `pty` | string or null | The programme type, by its name. |
+| `age_s` | number | Since it was last read whole, seconds. |
 
 ### Cell
 

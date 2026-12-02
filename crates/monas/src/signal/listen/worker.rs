@@ -29,8 +29,10 @@ use crate::audio::tcp::{TcpSink, TcpTarget};
 use crate::audio::udp::{UdpSink, UdpTarget};
 use crate::audio::wav::{Label, SoundTap};
 use crate::hardware::{SampleGeometry, StreamBlock};
+use crate::signal::rds::RdsDecoder;
+use crate::signal::rds_demod::RdsDemod;
 use crate::signal::stream::plan_block;
-use crate::state::listen::{Heard, ListenTuning};
+use crate::state::listen::{Heard, ListenRds, ListenTuning, StationName, MAX_NAMES};
 use crate::state::SdrMetrics;
 
 /// How long a fade out of the sound, or into it, takes, seconds.
@@ -191,6 +193,14 @@ struct Session {
     tcp: Option<Result<TcpSink, (TcpTarget, String)>>,
     /// Where a recording takes the sound, while one runs.
     tap: Option<Arc<SoundTap>>,
+    /// RDS on a broadcast channel: its subcarrier demodulator and decoder,
+    /// and when the last good group arrived.
+    rds: Option<(RdsDemod, RdsDecoder)>,
+    rds_last_group: Option<Instant>,
+    /// The listening frequency the decoder was started for: a station is
+    /// itself whatever the radio's centre, so only another frequency (or
+    /// mode) starts it again.
+    rds_for: Option<u64>,
 }
 
 impl Session {
@@ -213,6 +223,9 @@ impl Session {
             udp: None,
             tcp: None,
             tap: None,
+            rds: None,
+            rds_last_group: None,
+            rds_for: None,
         }
     }
 
@@ -273,6 +286,19 @@ impl Session {
             self.chain = Chain::new(&tuning, squelch, b.centre_hz, b.rate_hz);
             self.built_for = Some(key);
         }
+        // RDS starts again on another station; on the same station a retune
+        // of the radio or a break only costs it its sync, never the name.
+        let wfm = tuning.mode == super::ListenMode::Wfm;
+        if !wfm || self.rds_for != Some(tuning.hz) {
+            self.rds = None;
+            self.rds_last_group = None;
+            self.rds_for = wfm.then_some(tuning.hz);
+        } else if rebuilt || lost_pairs.is_some() {
+            if let Some((demod, decoder)) = &mut self.rds {
+                demod.reset();
+                decoder.resync();
+            }
+        }
         // A break, or a new channel joined: out to silence, then in again.
         let broke = lost_pairs.is_some();
         if broke || rebuilt {
@@ -297,6 +323,20 @@ impl Session {
                 }
                 chain.channel.process(&self.iq, &mut chain.narrow);
                 chain.demod.process(&chain.narrow, &mut chain.sound);
+                if !chain.sound.mpx.is_empty() {
+                    let rate = chain.sound.mpx_rate_hz;
+                    if self.rds.as_ref().is_some_and(|(d, _)| d.rate() != rate) {
+                        self.rds = None;
+                    }
+                    let (demod, decoder) = self
+                        .rds
+                        .get_or_insert_with(|| (RdsDemod::new(rate), RdsDecoder::new()));
+                    let before = decoder.data().groups_session;
+                    demod.process(&chain.sound.mpx, decoder);
+                    if decoder.data().groups_session != before {
+                        self.rds_last_group = Some(Instant::now());
+                    }
+                }
                 let level = chain.channel.level();
                 let state = chain
                     .squelch
@@ -408,6 +448,35 @@ impl Session {
         }
         l.feed.load = self.load;
         l.silent_why = self.chain.as_ref().err().cloned();
+        l.rds = self.rds.as_ref().map(|(_, decoder)| ListenRds {
+            data: decoder.data().clone(),
+            sync: decoder.locked(),
+            last_group: self.rds_last_group,
+        });
+        // A name read whole is remembered by where it was heard, for the dial.
+        if let Some(d) = self.rds.as_ref().map(|(_, decoder)| decoder.data()) {
+            if let (true, Some(ps)) = (d.ps_whole, d.ps.as_ref()) {
+                l.names.insert(
+                    tuning.hz,
+                    StationName {
+                        ps: ps.clone(),
+                        pty: d.pty,
+                        pi: d.pi,
+                        heard: now,
+                    },
+                );
+                while l.names.len() > MAX_NAMES {
+                    let oldest = l
+                        .names
+                        .iter()
+                        .min_by_key(|(_, n)| n.heard)
+                        .map(|(hz, _)| *hz);
+                    if let Some(hz) = oldest {
+                        l.names.remove(&hz);
+                    }
+                }
+            }
+        }
         l.heard = heard;
         l.output.taken = count.taken;
         l.output.latency_s = count.taken.then(|| count.fill as f64 / RATE_HZ);
@@ -855,6 +924,108 @@ mod tests {
             m.listen.sinks
         );
         assert_eq!(m.listen.silent_why, None);
+    }
+
+    /// A broadcast stream at 1.536 MS/s: a station `offset_hz` from the
+    /// centre with a stereo pilot and RDS naming it, as a transmitter builds
+    /// it, PI B206, programme type 7.
+    const BROADCAST: f64 = 1_536_000.0;
+
+    fn station(offset_hz: f64, seconds: f64, name: &[u8; 8]) -> Vec<Complex<f32>> {
+        use monas_rds::testing::{mpx_with_rds, name_groups};
+        let mut bits = Vec::new();
+        while (bits.len() as f64) < seconds * 1_187.5 + 104.0 {
+            bits.extend(name_groups(0xB206, 7, name));
+        }
+        let mpx = mpx_with_rds(BROADCAST, &bits, 6_750.0, 2_000.0);
+        let mut phase = 0.0f64;
+        mpx.iter()
+            .take((seconds * BROADCAST) as usize)
+            .map(|&dev| {
+                phase += TAU * (offset_hz + dev as f64) / BROADCAST;
+                Complex::from_polar(0.1, phase as f32)
+            })
+            .collect()
+    }
+
+    /// `iq` as 50 ms blocks at `centre`, numbered on from `first`.
+    fn broadcast_blocks(iq: &[Complex<f32>], centre: u64, first: usize) -> Vec<StreamBlock> {
+        let pairs = (0.05 * BROADCAST) as usize;
+        iq.chunks(pairs)
+            .enumerate()
+            .map(|(n, c)| StreamBlock {
+                seq: (first + n) as u64,
+                gap_before: false,
+                bytes: bytes(c),
+                first_pair: ((first + n) * pairs) as u64,
+                centre_hz: centre,
+                rate_hz: BROADCAST,
+            })
+            .collect()
+    }
+
+    fn wfm_at(hz: u64) -> SdrMetrics {
+        let mut m = SdrMetrics::fixture();
+        m.listen.tuning = Some(ListenTuning {
+            mode: ListenMode::Wfm,
+            hz,
+            bandwidth_hz: 200_000.0,
+            deemphasis: Deemphasis::Us50,
+        });
+        m
+    }
+
+    /// The listened channel's RDS names its station, the dial remembers the
+    /// name where it was heard, the radio retuning under the same station
+    /// keeps it, and another frequency starts again but forgets no name.
+    #[test]
+    fn a_station_names_itself_and_the_dial_remembers_it() {
+        let hz = CENTRE + 300_000;
+        let state = Mutex::new(wfm_at(hz));
+        let ring = SoundRing::new();
+        let mut session = Session::new(geometry());
+        let first = broadcast_blocks(&station(300_000.0, 3.0, b"DANKO   "), CENTRE, 0);
+        let n = first.len();
+        for b in &first {
+            session.block(b, &state, &ring);
+        }
+        {
+            let m = state.lock().unwrap();
+            let r = m.listen.rds.as_ref().expect("no RDS");
+            assert_eq!(r.data.ps.as_deref(), Some("DANKO"), "{:?}", r.data);
+            assert!(r.data.ps_whole);
+            assert_eq!((r.data.pty, r.data.pi), (Some(7), Some(0xB206)));
+            assert!(r.sync && r.last_group.is_some());
+            assert_eq!(
+                m.listen.names.get(&hz).map(|s| s.ps.as_str()),
+                Some("DANKO")
+            );
+        }
+
+        // The radio retuned 100 kHz down, the station is the same: its name stays.
+        let moved = broadcast_blocks(&station(400_000.0, 0.2, b"DANKO   "), CENTRE - 100_000, n);
+        session.block(&moved[0], &state, &ring);
+        assert_eq!(
+            state
+                .lock()
+                .unwrap()
+                .listen
+                .rds
+                .as_ref()
+                .and_then(|r| r.data.ps.clone())
+                .as_deref(),
+            Some("DANKO")
+        );
+
+        // Another frequency: a decoder of its own, and the dial still knows DANKO.
+        state.lock().unwrap().listen.tuning.as_mut().unwrap().hz = CENTRE - 200_000;
+        session.block(&moved[1], &state, &ring);
+        let m = state.into_inner().unwrap();
+        assert!(m.listen.rds.as_ref().is_none_or(|r| r.data.ps.is_none()));
+        assert_eq!(
+            m.listen.names.get(&hz).map(|s| s.ps.as_str()),
+            Some("DANKO")
+        );
     }
 
     #[test]

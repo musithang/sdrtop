@@ -21,7 +21,9 @@ use super::{Clock, Group, Reading};
 use crate::engine::testimony::{Staleness, Testimony};
 use crate::signal::listen::settings::{name, Demodulation, SquelchSetting};
 use crate::signal::listen::{Deemphasis, SquelchState};
+use crate::signal::rds::PTY_NAMES;
 use crate::state::SdrMetrics;
+use crate::state::{RDS_AGED_AFTER, RDS_DROPPED_AFTER};
 
 /// How recent a loss of the feed must be to caveat the readings: they
 /// describe the last block, and a block is well under this.
@@ -92,6 +94,42 @@ pub struct OutputView {
     pub overruns: u64,
 }
 
+/// RDS on the channel, as a listener says it: the station's name and what
+/// it plays, the code for whoever wants it, and how old all of it is.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct RdsView {
+    /// The station's name (PS). While it is still being read, the letters
+    /// so far, the rest as spaces; `ps_whole` says which.
+    pub ps: Reading<String>,
+    /// Whether every letter of the name has been read.
+    pub ps_whole: bool,
+    /// The programme type, by its name in the European RDS table.
+    pub pty: Reading<String>,
+    /// Programme identification, the station's code, as four hex digits.
+    pub pi: Reading<String>,
+    /// RadioText, when the station sends it.
+    pub rt: Reading<String>,
+    /// Whether the decoder holds block sync now.
+    pub sync: bool,
+    /// Since the last good group, seconds.
+    pub age_s: f64,
+    /// Past the few seconds after which the name is said with its age.
+    pub aged: bool,
+}
+
+/// A station's name as its RDS gave it, where it was heard: what the dial
+/// prints, never a name from a list.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct NameView {
+    /// The listening frequency it was heard on, Hz.
+    pub hz: u64,
+    pub ps: String,
+    /// The programme type, by its name.
+    pub pty: Option<String>,
+    /// Since it was last read whole, seconds.
+    pub age_s: f64,
+}
+
 /// One place the sound goes.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct SinkView {
@@ -131,6 +169,10 @@ pub struct Listen {
     pub output: OutputView,
     /// Where the sound goes; empty when nowhere.
     pub sinks: Vec<SinkView>,
+    /// RDS on the channel listened to.
+    pub rds: Reading<RdsView>,
+    /// The names read whole on this run, by frequency, lowest first.
+    pub names: Vec<NameView>,
     /// The listening feed's account: each gap a fade in the sound.
     pub feed: Feed,
 }
@@ -249,6 +291,17 @@ pub fn listen(m: &SdrMetrics, clock: Clock) -> Group<Listen> {
             })
             .collect(),
         feed: Feed::of(&l.feed),
+        rds: rds_view(l, mode, clock),
+        names: l
+            .names
+            .iter()
+            .map(|(hz, n)| NameView {
+                hz: *hz,
+                ps: n.ps.clone(),
+                pty: n.pty.map(pty_name),
+                age_s: clock.now.saturating_duration_since(n.heard).as_secs_f64(),
+            })
+            .collect(),
     };
     let mut testimony = Testimony::resolve(
         m,
@@ -269,6 +322,63 @@ pub fn listen(m: &SdrMetrics, clock: Clock) -> Group<Listen> {
         testimony,
         readings,
     }
+}
+
+/// A programme type's name in the European RDS table.
+fn pty_name(pty: u8) -> String {
+    PTY_NAMES
+        .get(pty as usize)
+        .map_or_else(|| format!("type {pty}"), |n| (*n).to_string())
+}
+
+/// RDS as the view gives it: absent with the reason off broadcast FM, before
+/// anything was read, and once the groups stopped too long ago to stand for
+/// the station; aged, with its age, before that.
+fn rds_view(
+    l: &crate::state::ListenState,
+    mode: Option<Demodulation>,
+    clock: Clock,
+) -> Reading<RdsView> {
+    match mode {
+        None => return Reading::Absent("nothing is listened to".to_string()),
+        Some(Demodulation::Wfm) => {}
+        Some(other) => {
+            return Reading::Absent(format!("RDS is broadcast FM's; this is {}", name(other)))
+        }
+    }
+    let Some(r) = l.rds.as_ref() else {
+        return Reading::Absent("no RDS read yet".to_string());
+    };
+    let Some(last) = r.last_group else {
+        return Reading::Absent(
+            "no RDS read yet: the station may not send it, or the signal is too weak for it"
+                .to_string(),
+        );
+    };
+    let age = clock.now.saturating_duration_since(last);
+    if age > RDS_DROPPED_AFTER {
+        return Reading::Absent(format!(
+            "no RDS group for {:.0} s: what was read no longer stands for the station",
+            age.as_secs_f64()
+        ));
+    }
+    let d = &r.data;
+    Reading::Value(RdsView {
+        ps: Reading::of(d.ps.clone(), || {
+            "no letter of the name read yet".to_string()
+        }),
+        ps_whole: d.ps_whole,
+        pty: Reading::of(d.pty.map(pty_name), || {
+            "no programme type read yet".to_string()
+        }),
+        pi: Reading::of(d.pi.map(|pi| format!("{pi:04X}")), || {
+            "no PI read yet".to_string()
+        }),
+        rt: Reading::of(d.rt.clone(), || "no RadioText sent".to_string()),
+        sync: r.sync,
+        age_s: age.as_secs_f64(),
+        aged: age > RDS_AGED_AFTER,
+    })
 }
 
 #[cfg(test)]
@@ -371,6 +481,64 @@ mod tests {
             })
         );
         assert_eq!((r.output.underruns, r.feed.gaps), (3, 2));
+    }
+
+    /// RDS speaks names: the programme type by its name, the PI in hex, the
+    /// remembered names with theirs; a channel of another mode says whose RDS
+    /// is, and a station silent too long is no longer named.
+    #[test]
+    fn rds_is_given_by_name_and_says_when_it_cannot() {
+        use crate::state::listen::{ListenRds, StationName};
+        let mut m = listening(ListenMode::Wfm);
+        let now = Instant::now();
+        m.listen.rds = Some(ListenRds {
+            data: crate::signal::rds::RdsData {
+                pi: Some(0xB206),
+                pty: Some(7),
+                ps: Some("DANK".into()),
+                ps_whole: false,
+                ..Default::default()
+            },
+            sync: true,
+            last_group: Some(now),
+        });
+        m.listen.names.insert(
+            92_800_000,
+            StationName {
+                ps: "DANKO".into(),
+                pty: Some(7),
+                pi: Some(0xB206),
+                heard: now,
+            },
+        );
+        let r = listen(&m, clock()).readings;
+        let rds = r.rds.value().unwrap();
+        assert_eq!(rds.ps.value().map(String::as_str), Some("DANK"));
+        assert!(!rds.ps_whole);
+        assert_eq!(rds.pty.value().map(String::as_str), Some("Culture"));
+        assert_eq!(rds.pi.value().map(String::as_str), Some("B206"));
+        assert_eq!(rds.rt.absent(), Some("no RadioText sent"));
+        assert_eq!(r.names.len(), 1);
+        assert_eq!(
+            (r.names[0].hz, r.names[0].ps.as_str()),
+            (92_800_000, "DANKO")
+        );
+        assert_eq!(r.names[0].pty.as_deref(), Some("Culture"));
+
+        m.listen.rds.as_mut().unwrap().last_group =
+            now.checked_sub(RDS_DROPPED_AFTER + Duration::from_secs(1));
+        let why = listen(&m, clock())
+            .readings
+            .rds
+            .absent()
+            .map(str::to_string);
+        assert!(why.is_some_and(|w| w.contains("no longer stands for the station")));
+
+        let nfm = listening(ListenMode::Nfm);
+        assert_eq!(
+            listen(&nfm, clock()).readings.rds.absent(),
+            Some("RDS is broadcast FM's; this is NFM")
+        );
     }
 
     #[test]

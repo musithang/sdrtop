@@ -46,6 +46,31 @@ pub struct Heard {
     pub peak_dbfs: Option<f64>,
 }
 
+/// RDS on the channel listened to.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ListenRds {
+    /// What the decoder has read: the name, the programme type, PI, RadioText.
+    pub data: crate::signal::rds::RdsData,
+    /// Whether the decoder holds block sync now.
+    pub sync: bool,
+    /// When the last good group arrived.
+    pub last_group: Option<Instant>,
+}
+
+/// A station's name as its RDS gave it, whole, remembered by the frequency
+/// it was heard on, for the dial.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StationName {
+    pub ps: String,
+    pub pty: Option<u8>,
+    pub pi: Option<u16>,
+    /// When it was last read whole.
+    pub heard: Instant,
+}
+
+/// The most names remembered: the ones longest unheard go first.
+pub const MAX_NAMES: usize = 64;
+
 /// Where the sound stands on its way out.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Output {
@@ -83,6 +108,10 @@ pub struct ListenState {
     pub sinks: BTreeMap<String, Result<String, String>>,
     /// Where the sound is sent over UDP, when it is.
     pub udp: Option<crate::audio::udp::UdpTarget>,
+    /// RDS on the channel, while it is broadcast FM and something was read.
+    pub rds: Option<ListenRds>,
+    /// The names read whole, by the frequency they were heard on.
+    pub names: BTreeMap<u64, StationName>,
     /// Where the sound is served over TCP, when it is.
     pub tcp: Option<crate::audio::tcp::TcpTarget>,
     /// The feed's account. Its gaps are each a fade in the sound.
@@ -102,6 +131,8 @@ impl Default for ListenState {
             sinks: BTreeMap::new(),
             udp: None,
             tcp: None,
+            rds: None,
+            names: BTreeMap::new(),
             feed: PagerFeed::default(),
         }
     }

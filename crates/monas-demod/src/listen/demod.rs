@@ -38,6 +38,11 @@ pub struct Sound {
     pub gain_db: Option<f32>,
     /// The CTCSS tone on the channel, Hz, from the last half second; NFM only.
     pub tone_hz: Option<f32>,
+    /// The broadcast's whole baseband, pilot and subcarriers included, in Hz
+    /// of deviation at [`Self::mpx_rate_hz`], before any filter: what an RDS
+    /// decoder reads. WFM only; empty otherwise.
+    pub mpx: Vec<f32>,
+    pub mpx_rate_hz: f64,
 }
 
 /// Broadcast FM's peak deviation, the swing full scale stands for (ITU-R
@@ -375,6 +380,8 @@ impl Demodulator {
         sound.pilot_hz = None;
         sound.gain_db = None;
         sound.tone_hz = None;
+        sound.mpx.clear();
+        sound.mpx_rate_hz = self.rate_hz;
         let rate = self.rate_hz;
         match &mut self.kind {
             Kind::Am(am) => {
@@ -417,7 +424,9 @@ impl Demodulator {
                     let Some(previous) = wfm.previous.replace(z) else {
                         continue;
                     };
-                    let mpx = turn_hz(z, previous, rate) / WFM_PEAK_HZ;
+                    let hz = turn_hz(z, previous, rate);
+                    sound.mpx.push(hz as f32);
+                    let mpx = hz / WFM_PEAK_HZ;
                     let subcarrier = wfm.pilot.follow(mpx);
                     let stereo = wfm
                         .pilot
@@ -599,6 +608,34 @@ mod tests {
         let left = level(&sound.left, sound.rate_hz, 1_000.0);
         let right = level(&sound.right, sound.rate_hz, 1_000.0);
         assert!(db(left / right) > 30.0, "{} dB apart", db(left / right));
+    }
+
+    /// The baseband an RDS decoder reads is the deviation itself, in Hz, at
+    /// the channel's rate, one sample per channel sample after the first.
+    #[test]
+    fn wfm_hands_out_its_baseband_in_hz_of_deviation() {
+        let rate = 384_000.0;
+        let iq = stereo(
+            rate,
+            0.25,
+            6_750.0,
+            |t| 30_000.0 * (TAU * 1_000.0 * t).sin(),
+            |t| 30_000.0 * (TAU * 1_000.0 * t).sin(),
+        );
+        let sound = sound_of(ListenMode::Wfm, rate, 200_000.0, &iq);
+        assert_eq!(sound.mpx_rate_hz, rate);
+        assert_eq!(sound.mpx.len(), iq.len() - 1);
+        let tail = &sound.mpx[sound.mpx.len() / 2..];
+        let peak = tail.iter().fold(0.0f32, |p, x| p.max(x.abs()));
+        // The 30 kHz sum and the 6.75 kHz pilot, at their crests together.
+        assert!((peak - 36_750.0).abs() < 1_000.0, "{peak}");
+        let nfm = sound_of(
+            ListenMode::Nfm,
+            48_000.0,
+            12_500.0,
+            &fm(48_000.0, 0.1, |_| 1_000.0),
+        );
+        assert!(nfm.mpx.is_empty());
     }
 
     #[test]

@@ -714,6 +714,7 @@ impl Engine {
                 m.listen.tuning = None;
                 m.listen.heard = None;
                 m.listen.silent_why = None;
+                m.listen.rds = None;
                 Reply::Applied {
                     detail: "not listening".to_string(),
                 }

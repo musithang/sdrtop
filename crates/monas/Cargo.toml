@@ -20,7 +20,7 @@ readme = "README.md"
 # libasound, so it is off unless a front end asks: sdrtop's release turns it
 # on, monasd never does.
 audio = ["dep:cpal"]
-testing = ["monas-ble/testing", "monas-bt/testing", "monas-dsp/testing", "monas-ft8/testing", "monas-pocsag/testing", "monas-wifi/testing"]
+testing = ["monas-ble/testing", "monas-bt/testing", "monas-dsp/testing", "monas-ft8/testing", "monas-pocsag/testing", "monas-rds/testing", "monas-wifi/testing"]
 
 [dependencies]
 monas-ble.workspace = true
@@ -53,4 +53,5 @@ monas-bt = { workspace = true, features = ["testing"] }
 monas-dsp = { workspace = true, features = ["testing"] }
 monas-ft8 = { workspace = true, features = ["testing"] }
 monas-pocsag = { workspace = true, features = ["testing"] }
+monas-rds = { workspace = true, features = ["testing"] }
 monas-wifi = { workspace = true, features = ["testing"] }
