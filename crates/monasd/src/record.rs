@@ -21,6 +21,7 @@ use crate::engine::command::Reply;
 use crate::export::iq::Recorder;
 use crate::hardware::RecordTap;
 use crate::state::SdrMetrics;
+use monas::audio::wav::{SoundTap, WavRecorder};
 
 /// What a client may ask of a recording: its limits, each in place of the
 /// config's `[record]` value.
@@ -59,6 +60,9 @@ pub struct Recordings {
     /// Who writes the files, as `core:recorder` names it.
     program: String,
     recorder: Mutex<Option<Recorder>>,
+    /// Where the listening worker offers its sound, and the WAV taking it.
+    sound_tap: Mutex<Arc<SoundTap>>,
+    sound: Mutex<Option<WavRecorder>>,
 }
 
 impl Recordings {
@@ -68,6 +72,7 @@ impl Recordings {
         dir: PathBuf,
         limits: RecordSettings,
         program: String,
+        sound_tap: Arc<SoundTap>,
     ) -> Self {
         Self {
             state,
@@ -76,6 +81,61 @@ impl Recordings {
             limits,
             program,
             recorder: Mutex::new(None),
+            sound_tap: Mutex::new(sound_tap),
+            sound: Mutex::new(None),
+        }
+    }
+
+    /// The new run's sound tap, when the radio was opened again.
+    pub fn set_sound_tap(&self, tap: Arc<SoundTap>) {
+        *self.sound_tap.lock().unwrap_or_else(|e| e.into_inner()) = tap;
+    }
+
+    /// Record what is listened to into the folder: a WAV and its journal.
+    pub fn start_sound(&self, now_unix: f64) -> Reply {
+        if let Err(e) = std::fs::create_dir_all(&self.dir) {
+            return Reply::Refused {
+                reason: format!("cannot use the recordings folder: {e}"),
+            };
+        }
+        let mut held = self.sound.lock().unwrap_or_else(|e| e.into_inner());
+        if held.as_ref().is_some_and(WavRecorder::running) {
+            return Reply::Refused {
+                reason: "a sound recording is running already".to_string(),
+            };
+        }
+        // One that ended by itself (a full disk, the WAV's limit) goes first.
+        if let Some(old) = held.take() {
+            old.stop();
+        }
+        let tap = Arc::clone(&self.sound_tap.lock().unwrap_or_else(|e| e.into_inner()));
+        match WavRecorder::start(&self.state, &tap, &self.dir, now_unix, &self.program) {
+            Ok(rec) => {
+                let detail = format!(
+                    "recording the sound to {0}.wav, with what it was listened to as in {0}.jsonl",
+                    rec.name()
+                );
+                *held = Some(rec);
+                Reply::Applied { detail }
+            }
+            Err(reason) => Reply::Refused { reason },
+        }
+    }
+
+    /// Stop the sound recording, writing what was taken.
+    pub fn stop_sound(&self) -> Reply {
+        let held = self.sound.lock().unwrap_or_else(|e| e.into_inner()).take();
+        match held.filter(WavRecorder::running) {
+            Some(rec) => {
+                let name = rec.name().to_string();
+                rec.stop();
+                Reply::Applied {
+                    detail: format!("{name}.wav is finished"),
+                }
+            }
+            None => Reply::Refused {
+                reason: "no sound recording is running".to_string(),
+            },
         }
     }
 
@@ -227,6 +287,9 @@ impl Recordings {
             recorder.stop();
             recorder.finish();
         }
+        if let Some(sound) = self.sound.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            sound.stop();
+        }
     }
 }
 
@@ -280,6 +343,7 @@ mod tests {
             dir.to_path_buf(),
             RecordSettings::default(),
             "monasd test".to_string(),
+            Arc::new(SoundTap::new()),
         )
     }
 

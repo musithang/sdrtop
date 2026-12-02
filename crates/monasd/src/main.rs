@@ -234,6 +234,7 @@ pub async fn run(
         plan.recordings_dir.clone(),
         cfg.record.clone(),
         recorder_name(),
+        feeds.sound_tap(),
     ));
     let access = access
         .with_radios(radios)

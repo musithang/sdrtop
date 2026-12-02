@@ -26,6 +26,7 @@ use super::clock::ClockFollower;
 use super::ring::{SoundRing, RATE_HZ, TARGET_S};
 use super::{Channel, Demodulator, RateConverter, Sound, Squelch, SquelchKind};
 use crate::audio::udp::{UdpSink, UdpTarget};
+use crate::audio::wav::{Label, SoundTap};
 use crate::hardware::{SampleGeometry, StreamBlock};
 use crate::signal::stream::plan_block;
 use crate::state::listen::{Heard, ListenTuning};
@@ -49,6 +50,7 @@ pub struct ListenWorker {
     state: Arc<Mutex<SdrMetrics>>,
     geometry: SampleGeometry,
     ring: Arc<SoundRing>,
+    tap: Arc<SoundTap>,
 }
 
 impl ListenWorker {
@@ -57,18 +59,21 @@ impl ListenWorker {
         state: Arc<Mutex<SdrMetrics>>,
         geometry: SampleGeometry,
         ring: Arc<SoundRing>,
+        tap: Arc<SoundTap>,
     ) -> Self {
         Self {
             rx,
             state,
             geometry,
             ring,
+            tap,
         }
     }
 
     /// Until the feed's sender is gone.
     pub fn run(self) {
         let mut session = Session::new(self.geometry);
+        session.tap = Some(self.tap);
         while let Ok(block) = self.rx.recv() {
             session.block(&block, &self.state, &self.ring);
         }
@@ -179,6 +184,8 @@ struct Session {
     load: Option<f64>,
     /// The UDP sink, or why it could not be opened, with what was asked.
     udp: Option<Result<UdpSink, (UdpTarget, String)>>,
+    /// Where a recording takes the sound, while one runs.
+    tap: Option<Arc<SoundTap>>,
 }
 
 impl Session {
@@ -199,6 +206,7 @@ impl Session {
             right: Vec::new(),
             load: None,
             udp: None,
+            tap: None,
         }
     }
 
@@ -312,6 +320,18 @@ impl Session {
         // A decoder takes the sound before the volume, which is the ear's.
         if let Some(Ok(udp)) = &mut self.udp {
             udp.send(&self.left, &self.right);
+        }
+        if let Some(tap) = &self.tap {
+            tap.offer(
+                &self.left,
+                &self.right,
+                Label {
+                    mode: tuning.mode.into(),
+                    hz: tuning.hz,
+                    bandwidth_hz: tuning.bandwidth_hz,
+                    centre_hz: b.centre_hz,
+                },
+            );
         }
         let alpha = 1.0 - (-1.0 / (VOLUME_S * RATE_HZ)).exp() as f32;
         for (l, r) in self.left.iter_mut().zip(self.right.iter_mut()) {
@@ -684,6 +704,45 @@ mod tests {
             );
         }
         assert!(last[1].iter().all(|x| x.abs() < 1e-3), "muted, yet heard");
+    }
+
+    /// A recording takes what UDP sends, labelled with the listening
+    /// frequency and the radio's centre.
+    #[test]
+    fn a_recording_takes_the_sound_udp_sends_with_its_tuning() {
+        let listener = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let mut m = listening(CENTRE - 50_000);
+        m.listen.udp = Some(UdpTarget {
+            to: listener.local_addr().unwrap(),
+            stereo: false,
+        });
+        let state = Mutex::new(m);
+        let tap = Arc::new(SoundTap::new());
+        let (tx, rx) = crossbeam_channel::unbounded();
+        tap.arm(tx);
+        let mut session = Session::new(geometry());
+        session.tap = Some(Arc::clone(&tap));
+        let ring = SoundRing::new();
+        for b in &blocks(&nfm(-50_000.0, 0.5)) {
+            session.block(b, &state, &ring);
+        }
+        let chunks: Vec<_> = rx.try_iter().collect();
+        assert!(chunks.iter().all(|c| c.lost_before == 0
+            && c.label.hz == CENTRE - 50_000
+            && c.label.centre_hz == CENTRE));
+        let mut recorded = Vec::new();
+        for c in &chunks {
+            let mut bytes = Vec::new();
+            crate::audio::udp::encode(&c.left, &c.right, false, &mut bytes);
+            recorded.extend(
+                bytes
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|b| i16::from_le_bytes(*b)),
+            );
+        }
+        assert_eq!(recorded, received(&listener));
     }
 
     #[test]

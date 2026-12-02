@@ -157,6 +157,8 @@ pub struct Feeds {
     listen_rx: crossbeam_channel::Receiver<hardware::StreamBlock>,
     /// The sound the listening worker makes, for whatever plays it.
     sound: Arc<crate::signal::listen::SoundRing>,
+    /// Where the listening worker offers its sound to a recording.
+    sound_tap: Arc<crate::audio::wav::SoundTap>,
     power_rx: crossbeam_channel::Receiver<hardware::PowerTrace>,
 }
 
@@ -237,9 +239,18 @@ pub fn feeds(
             floor_rx,
             listen_rx,
             sound: Arc::new(crate::signal::listen::SoundRing::new()),
+            sound_tap: Arc::new(crate::audio::wav::SoundTap::new()),
             power_rx,
         },
     )
+}
+
+impl Feeds {
+    /// Where the listening worker offers its sound to a recording, for the
+    /// front end that starts one; a run started again has a tap of its own.
+    pub fn sound_tap(&self) -> Arc<crate::audio::wav::SoundTap> {
+        Arc::clone(&self.sound_tap)
+    }
 }
 
 /// What a run started: its tasks and its threads, so it can be stopped.
@@ -374,12 +385,14 @@ pub fn run(
             // listened to.
             let listen_state = Arc::clone(state);
             let listen_ring = Arc::clone(&feeds.sound);
+            let listen_tap = Arc::clone(&feeds.sound_tap);
             threads.push(spawn_worker("listen-worker", move || {
                 crate::signal::listen::ListenWorker::new(
                     feeds.listen_rx,
                     listen_state,
                     geometry,
                     listen_ring,
+                    listen_tap,
                 )
                 .run()
             }));

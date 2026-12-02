@@ -133,6 +133,8 @@ pub fn router(access: Access) -> Router {
         .route("/v1/doppler", get(doppler))
         .route("/v1/floor", get(floor))
         .route("/v1/listen", get(listen))
+        .route("/v1/listen/recording", post(sound_start))
+        .route("/v1/listen/recording/stop", post(sound_stop))
         .route("/v1/net/band", get(net_band))
         .route("/v1/net/census", get(net_census))
         .route("/v1/net/ble", get(net_ble))
@@ -348,6 +350,39 @@ async fn listen(
         &state,
         crate::engine::view::Clock::now(),
     ))
+}
+
+/// Record what is listened to into the recordings folder: a WAV of the
+/// sound before the volume, and a journal of every tuning and loss in it,
+/// answered as a command is.
+async fn sound_start(State(access): State<Access>) -> Response {
+    let Some(r) = access.recordings.clone() else {
+        return no_recorder();
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64());
+    // The recorder creates files.
+    match tokio::task::spawn_blocking(move || r.start_sound(now)).await {
+        Ok(reply) => answered(reply),
+        Err(e) => answered(Reply::Refused {
+            reason: format!("the sound recorder did not start: {e}"),
+        }),
+    }
+}
+
+/// Stop the sound recording, writing what was taken: answered as a
+/// command is.
+async fn sound_stop(State(access): State<Access>) -> Response {
+    let Some(r) = access.recordings.clone() else {
+        return no_recorder();
+    };
+    match tokio::task::spawn_blocking(move || r.stop_sound()).await {
+        Ok(reply) => answered(reply),
+        Err(e) => answered(Reply::Refused {
+            reason: format!("the sound recorder did not stop: {e}"),
+        }),
+    }
 }
 
 /// The floor lab's exposure: its depth, the band in cells, the lines chance
@@ -1006,6 +1041,7 @@ mod tests {
             dir.clone(),
             crate::config::RecordSettings::default(),
             "monasd test".into(),
+            Arc::new(monas::audio::wav::SoundTap::new()),
         ));
         let app = router(Access::loopback(engine).with_recordings(Arc::clone(&rec)));
         let (status, json) = ask(app.clone(), post("/v1/recording", r#"{"seconds": 2}"#)).await;
@@ -1020,6 +1056,67 @@ mod tests {
         assert_eq!(status, StatusCode::NOT_FOUND);
         let (status, _) = ask(app.clone(), post("/v1/recording/stop", "{}")).await;
         assert_eq!(status, StatusCode::OK);
+        rec.finish();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A sound recording over the API: refused while nothing is listened
+    /// to, then started, stopped, and its WAV and journal in the folder.
+    #[tokio::test]
+    async fn a_sound_recording_runs_through_the_api() {
+        let dir = std::env::temp_dir().join(format!("monasd-api-wav-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let state = Arc::new(std::sync::Mutex::new(
+            crate::state::SdrMetrics::fixture().streaming(),
+        ));
+        let engine = Engine::new(Arc::clone(&state), Arc::new(Bench::new()));
+        let rec = Arc::new(crate::record::Recordings::new(
+            Arc::clone(&state),
+            Arc::new(crate::hardware::RecordTap::default()),
+            dir.clone(),
+            crate::config::RecordSettings::default(),
+            "monasd test".into(),
+            Arc::new(monas::audio::wav::SoundTap::new()),
+        ));
+        let app = router(Access::loopback(engine.clone()).with_recordings(Arc::clone(&rec)));
+        let (_, json) = ask(app.clone(), post("/v1/listen/recording", "{}")).await;
+        assert_eq!(json["reply"], "refused", "{json}");
+        assert!(
+            json["reason"]
+                .as_str()
+                .is_some_and(|r| r.contains("send the listen command")),
+            "{json}"
+        );
+        let hz = engine.snapshot().radio.frequency + 300_000;
+        engine.apply(
+            serde_json::from_value(
+                serde_json::json!({"command": "listen", "mode": "nfm", "hz": hz}),
+            )
+            .unwrap(),
+        );
+        let (status, json) = ask(app.clone(), post("/v1/listen/recording", "{}")).await;
+        assert_eq!(status, StatusCode::OK, "{json}");
+        let detail = json["detail"].as_str().unwrap().to_string();
+        let name = detail
+            .split(".wav")
+            .next()
+            .and_then(|s| s.rsplit(' ').next())
+            .unwrap()
+            .to_string();
+        let (_, again) = ask(app.clone(), post("/v1/listen/recording", "{}")).await;
+        assert_eq!(again["reply"], "refused", "{again}");
+        let (status, _) = ask(app.clone(), post("/v1/listen/recording/stop", "{}")).await;
+        assert_eq!(status, StatusCode::OK);
+        let wav = std::fs::read(dir.join(format!("{name}.wav"))).unwrap();
+        assert_eq!(&wav[..4], b"RIFF");
+        let journal = std::fs::read_to_string(dir.join(format!("{name}.jsonl"))).unwrap();
+        assert!(journal.starts_with("{\"event\":\"start\""), "{journal}");
+        assert!(
+            journal.contains("\"recorder\":\"monasd test\""),
+            "{journal}"
+        );
+        let (_, after) = ask(app, post("/v1/listen/recording/stop", "{}")).await;
+        assert_eq!(after["reply"], "refused", "{after}");
         rec.finish();
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1039,6 +1136,7 @@ mod tests {
             dir.clone(),
             crate::config::RecordSettings::default(),
             "monasd test".into(),
+            Arc::new(monas::audio::wav::SoundTap::new()),
         ));
         let app = router(Access::loopback(engine.clone()).with_recordings(rec));
         let (status, json) = ask(app.clone(), post("/v1/export", "{}")).await;
