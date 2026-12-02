@@ -103,9 +103,8 @@ They belong to [the release](RELEASING.md).
 
 ### 6. What sdrtop does not do
 
-No transmit. That is a decision, not a missing feature, and a pull request
-adding it will be declined.
-([Rule Eight](POLICY.md#eight))
+No transmit, yet. It is planned for later; as with any substantial change,
+agree on it in an issue before sending a pull request.
 
 ### 7. AI help is fine, if you say so
 

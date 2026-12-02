@@ -13,7 +13,7 @@ This view decodes it and puts it on a map. The decoder is sdrtop's own,
 written from the protocol's definition (Franke, Somerville and Taylor, "The
 FT4 and FT8 Communication Protocols", QEX 2020) with no library: our own
 message unpacking, our own error correction, our own demodulator. There is
-no sound, as everywhere in sdrtop, and no transmitting: this listens.
+no sound in this mode and no transmitting: this listens.
 
 ## Before you listen
 

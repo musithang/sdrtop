@@ -248,7 +248,8 @@ and `TERM=xterm-256color` fixes most of it.
 
 - **No recording.** sdrtop doesn't write IQ to disk. Use `hackrf_transfer` or
   `rtl_sdr` for that. (On the roadmap, but not here yet.)
-- **No transmit.** Read-only, on purpose, on hardware that can transmit.
+- **No transmit, yet.** sdrtop only receives today. Transmitting is planned
+  for later.
 - **No calibrated power.** The dBm figures on the RF bench are modeled and
   relative, and the panel says so. A calibrated reading needs calibrated hardware.
 
