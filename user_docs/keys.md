@@ -203,6 +203,13 @@ where it went.
 | `+` `-` | Volume |
 | `0` | Mute, or not |
 
+The radio's own gain is on the readout's right, on the RF line: each stage
+by the name its driver gives it (LNA, VGA, MIXER and so on), and the
+front-end amplifier. `↑` `↓` set it here as anywhere, `,` `.` pick one stage
+for the arrows (it gets a ▸), and `a` turns the amplifier on or off. In
+LISTEN's focus the arrows belong to the digits, so set the gain with nothing
+in focus.
+
 The mouse works here as on the Tuning desk: click the spectrum, the waterfall
 or the dial to listen there (snapped to the step), turn the wheel over any of
 them to step, turn it over a digit of the readout to move just that digit,

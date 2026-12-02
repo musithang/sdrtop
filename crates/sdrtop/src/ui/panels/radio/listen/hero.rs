@@ -16,6 +16,7 @@ use ratatui::{
 
 use super::{mhz, put, readings, step};
 use crate::engine::view::listen::{Listen, Tuned};
+use crate::hardware::StageReading;
 use crate::signal::listen::settings::{Demodulation, SquelchSetting};
 use crate::ui::panel::{Bond, Panel, PanelChrome, Staleness, Tag, Target};
 use crate::ui::widgets::bigdigits;
@@ -539,7 +540,79 @@ impl Panel for ListenPanel {
                 + "…";
         }
         put(buf, area, rb, y2, &line, style);
+
+        // The radio's own gain, which ↑ ↓ (or a stage picked with , and .)
+        // and a set: this screen's header has no room for its bars, and a
+        // gain nobody can see is one nobody can set right.
+        let y3 = area.y + 3;
+        if y3 < area.bottom() {
+            let mut x = put(buf, area, rb, y3, "RF", label);
+            for (text, style) in rf_parts(state, narrow, theme) {
+                let w = text.chars().count() as u16;
+                if x + 1 + w > area.right() {
+                    put(buf, area, x + 1, y3, "…", label);
+                    break;
+                }
+                x = put(buf, area, x + 1, y3, &text, style);
+            }
+        }
     }
+}
+
+/// The radio's gain as RF says it: the vendor curve's step where the knob
+/// walks one, each stage by the driver's own name and its dB (or its
+/// position, or AGC), the stage the arrows move marked, then the front-end
+/// boost.
+fn rf_parts(
+    state: &crate::ui::View<'_>,
+    narrow: bool,
+    theme: &crate::Theme,
+) -> Vec<(String, Style)> {
+    let gm = &state.caps.gain;
+    let label = Style::default().fg(theme.label);
+    let value = Style::default().fg(if state.radio.hw_streaming {
+        theme.value
+    } else {
+        theme.label
+    });
+    if state.observer.active {
+        return vec![("\u{2014}".to_string(), label)];
+    }
+    let unit = if narrow { "" } else { " dB" };
+    let mut out = Vec::new();
+    if let Some(c) = state.curve_reading() {
+        out.push((format!("{} {}", c.short, c.step_text()), value));
+    }
+    for (i, spec) in gm.stages().iter().enumerate() {
+        let reading = match state.stage_reading(i) {
+            Some(StageReading::Db(db)) => format!("{db:.0}{unit}"),
+            Some(StageReading::Auto(_)) => "AGC".to_string(),
+            Some(p @ StageReading::Position { .. }) => p.compact().trim().to_string(),
+            None => format!("{:.0}{unit}", state.radio.stage_gain(i)),
+        };
+        let picked = state.ui.gain_stage == Some(i);
+        let style = if picked {
+            Style::default()
+                .fg(theme.value_hi)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            value
+        };
+        let mark = if picked { "\u{25B8}" } else { "" };
+        out.push((format!("{mark}{} {reading}", spec.name), style));
+    }
+    if gm.has_boost() {
+        let on = state.radio.amp_enabled;
+        out.push((
+            format!("{} {}", gm.boost_label(), if on { "on" } else { "off" }),
+            if on {
+                Style::default().fg(theme.value_hi)
+            } else {
+                label
+            },
+        ));
+    }
+    out
 }
 
 /// Where the sound goes, as the right block says it.
@@ -577,6 +650,25 @@ fn trim_k(hz: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The radio's gain stages are on the screen, by their driver's names,
+    /// and the one the arrows move is marked.
+    #[test]
+    fn the_radios_gain_is_on_the_screen_and_the_picked_stage_marked() {
+        let m = super::super::sample::listening();
+        let lines = crate::ui::fixture::draw(ListenPanel, 170, 8, &m).join("\n");
+        let rf = lines.lines().find(|l| l.contains("RF LNA")).expect(&lines);
+        for want in ["LNA 24 dB", "VGA 30 dB", "AMP off"] {
+            assert!(rf.contains(want), "{want} missing: {rf}");
+        }
+        let ui = crate::ui::UiState {
+            gain_stage: Some(1),
+            ..Default::default()
+        };
+        let view = crate::ui::View::new(&m, &ui);
+        let lines = crate::ui::fixture::draw_view(ListenPanel, 170, 8, &view).join("\n");
+        assert!(lines.contains("\u{25B8}VGA 30 dB"), "{lines}");
+    }
 
     #[test]
     fn a_channel_is_named_with_its_band() {
