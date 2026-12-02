@@ -216,6 +216,7 @@ The waterfall here colours from the band's own noise up to its strongest
 station, and its scale says so: with one band to look at, a fixed
 -120 to 0 dB scale spent most of the palette on levels nothing reached,
 and a station a few dB over the noise was the same blue as the noise.
+So the waterfall's own `↑` `↓` have nothing to set here, and say so.
 
 The mouse works here as on the Tuning desk: click the spectrum, the waterfall
 or the dial to listen there (snapped to the step), turn the wheel over any of

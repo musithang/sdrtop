@@ -579,26 +579,32 @@ impl LayoutEngine {
         // stack on top, the instrument takes the rest.
         let split = center_specs.len().saturating_sub(2);
         let (lead, pair) = center_specs.split_at(split);
-        let lead_h: Option<u16> = lead
+        // Each asked once, of the whole column: asking again of the strip
+        // they were given would get a different answer from a panel whose
+        // height follows its column's.
+        let lead_h: Option<Vec<u16>> = lead
             .iter()
             .map(|s| {
                 self.registry
                     .get(&s.name)
                     .and_then(|p| p.column_height(columns[1].height))
             })
-            .sum();
+            .collect();
         if let (Some((upper, lower)), Some(lead_h)) = (self.bonded_pair(pair), lead_h) {
+            let mut constraints: Vec<Constraint> =
+                lead_h.iter().map(|&h| Constraint::Length(h)).collect();
+            constraints.push(Constraint::Min(0));
             let parts = Layout::default()
                 .direction(Direction::Vertical)
-                .constraints([Constraint::Length(lead_h), Constraint::Min(0)])
+                .constraints(constraints)
                 .split(columns[1]);
             placed
                 .stacked
-                .extend(column(lead, parts[0], &self.registry));
+                .extend(lead.iter().copied().zip(parts.iter().copied()));
             let halves = Layout::default()
                 .direction(Direction::Vertical)
                 .constraints([Constraint::Min(0), Constraint::Min(0)])
-                .split(parts[1]);
+                .split(parts[lead.len()]);
             placed.bonded = Some((upper, lower, [halves[0], halves[1]]));
         } else {
             placed
@@ -789,8 +795,10 @@ mod tests {
         fn min_size(&self) -> (u16, u16) {
             (1, 1)
         }
-        fn column_height(&self, _column: u16) -> Option<u16> {
-            Some(3)
+        /// A sixth of its column: asked again of its own strip, it would
+        /// say less.
+        fn column_height(&self, column: u16) -> Option<u16> {
+            Some((column / 6).max(1))
         }
         fn render(
             &self,
@@ -888,6 +896,7 @@ mod tests {
         // spectrum), the pair still bonds and the panel keeps its height;
         // under one that shares the column, the three stack.
         let lead = draw_preset("sized_lead");
+        // 60x20: the body column is 20 rows, a sixth of it 3.
         assert!(lead.contains("lead:plain:3"), "{lead}");
         assert!(lead.contains("top:bonded:Below"), "{lead}");
         assert!(lead.contains("bottom:bonded:Above"), "{lead}");

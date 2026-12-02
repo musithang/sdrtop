@@ -506,6 +506,16 @@ impl Panel for ListenPanel {
             }
         }
 
+        // The right block's ground, cleared of whatever the signal column
+        // ran into it: a long station line stops at its column's edge.
+        let ground = face
+            .right_x
+            .saturating_sub(if face.rf_x.is_some() { GAP } else { 1 });
+        for y in area.top()..area.bottom() {
+            for x in ground.max(area.x)..area.right() {
+                buf[(x, y)].reset();
+            }
+        }
         if let Some(rf_x) = face.rf_x {
             let rule = Style::default().fg(theme.border_dim);
             for x in [face.right_x - 2, rf_x - 2] {
@@ -991,6 +1001,28 @@ mod tests {
         let view = crate::ui::View::new(&m, &ui);
         let lines = crate::ui::fixture::draw_view(ListenPanel, 170, 8, &view).join("\n");
         assert!(lines.contains("▸VGA"), "{lines}");
+    }
+
+    /// What the signal column says stays in it: a station's line as long as
+    /// the column never runs over the rule into the sound's.
+    #[test]
+    fn the_signal_column_does_not_run_into_the_sound() {
+        let m = super::super::sample::listening();
+        for w in 120..=170 {
+            let rows = crate::ui::fixture::draw(ListenPanel, w, 6, &m);
+            let Some(rule) = rows[1].find("│ SQL").map(|b| rows[1][..b].chars().count()) else {
+                continue;
+            };
+            for row in &rows[1..rows.len() - 1] {
+                let cells: Vec<char> = row.chars().collect();
+                assert_eq!(
+                    (cells[rule - 1], cells[rule], cells[rule + 1]),
+                    (' ', '│', ' '),
+                    "at {w} columns:\n{}",
+                    rows.join("\n")
+                );
+            }
+        }
     }
 
     /// Narrow, the radio's gain is one line under the sound.
