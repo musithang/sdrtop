@@ -203,12 +203,19 @@ where it went.
 | `+` `-` | Volume |
 | `0` | Mute, or not |
 
-The radio's own gain is on the readout's right, on the RF line: each stage
+The radio's own gain has the readout's rightmost column, a slider per stage
 by the name its driver gives it (LNA, VGA, MIXER and so on), and the
-front-end amplifier. `↑` `↓` set it here as anywhere, `,` `.` pick one stage
+front-end amplifier; the sound has the column beside it. Where the screen
+is too narrow for three columns, the gain shrinks to one RF line under the
+sound. `↑` `↓` set it here as anywhere, `,` `.` pick one stage
 for the arrows (it gets a ▸), and `a` turns the amplifier on or off. In
 LISTEN's focus the arrows belong to the digits, so set the gain with nothing
 in focus.
+
+The waterfall here colours from the band's own noise up to its strongest
+station, and its scale says so: with one band to look at, a fixed
+-120 to 0 dB scale spent most of the palette on levels nothing reached,
+and a station a few dB over the noise was the same blue as the noise.
 
 The mouse works here as on the Tuning desk: click the spectrum, the waterfall
 or the dial to listen there (snapped to the step), turn the wheel over any of

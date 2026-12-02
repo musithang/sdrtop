@@ -327,6 +327,23 @@ fn contents(
             .then(|| ((frac * cols as f64) as usize).min(cols - 1))
     });
 
+    // On the Listen screen the colours run from the band's noise to its
+    // strongest station, whatever the radio's gain put them at: there is
+    // one band to look at, and the fixed scale spent most of its colours on
+    // levels nothing on it reached.
+    let (db_min, db_max) = instrument
+        .1
+        .and_then(|_| {
+            cells::fitted_range(
+                &buf.rows,
+                columns_for_row,
+                skip_data,
+                plot.height as usize * 2,
+                cols,
+            )
+        })
+        .unwrap_or((wf.db_min, wf.db_max));
+
     cells::draw(
         f,
         plot,
@@ -334,8 +351,8 @@ fn contents(
         columns_for_row,
         cursor_col,
         skip_data,
-        wf.db_min,
-        wf.db_max,
+        db_min,
+        db_max,
         wf.palette,
         theme,
     );
@@ -375,8 +392,8 @@ fn contents(
             width: DB_COL,
             ..content
         },
-        wf.db_min,
-        wf.db_max,
+        db_min,
+        db_max,
         wf.palette,
         theme,
     );
@@ -568,6 +585,33 @@ mod tests {
         .unwrap();
         assert_eq!(columns.window.left_hz, 100_000.0);
         assert_eq!(columns.window.left_hz + columns.window.span_hz, 100_003.0);
+    }
+
+    /// On the Listen screen the legend, and so the colours, run over what the
+    /// band holds rather than the fixed scale; elsewhere the fixed scale stays.
+    #[test]
+    fn on_the_listen_screen_the_colours_fit_the_band() {
+        let m = crate::ui::panels::radio::listen::sample::listening();
+        let gutter = |listen_screen| {
+            let ui = crate::ui::UiState {
+                listen_screen,
+                ..Default::default()
+            };
+            let view = crate::ui::View::new(&m, &ui);
+            crate::ui::fixture::draw_view(WaterfallPanel, 100, 20, &view)
+                .iter()
+                .skip(1)
+                .take(18)
+                .flat_map(|row| {
+                    row.chars()
+                        .skip(1)
+                        .take(DB_COL as usize)
+                        .collect::<Vec<_>>()
+                })
+                .collect::<String>()
+        };
+        assert!(gutter(false).contains("-120"), "{}", gutter(false));
+        assert!(!gutter(true).contains("-120"), "{}", gutter(true));
     }
 
     #[test]

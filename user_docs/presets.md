@@ -220,8 +220,8 @@ and the rhythm, the gaps between frames against SIFS and DIFS.
 big digits (five rows on a wide screen, three otherwise), each digit one you
 can move, the mode, the bandwidth and the step, the station as its RDS names
 it with what it plays, the level in dB over the channel's own noise, and on
-the right the squelch, the volume, where the sound goes and the radio's own
-gain, stage by stage. `listen_dial`, a
+the right, in columns of their own, the sound (squelch, volume, where it
+goes) and the radio's own gain, a slider per stage. `listen_dial`, a
 scale under a fixed needle, with the stations whose names RDS gave where you
 heard them, and on a band its channels by their names. `listen_sound`, what you hear drawn as a spectrogram, the
 sound's latency, gaps and the sound card's clock, and where it goes; it gives

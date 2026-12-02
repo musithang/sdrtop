@@ -39,10 +39,24 @@ struct Face {
     rows: u16,
     /// Where the text beside the digits starts.
     text_x: u16,
-    /// Where the right block starts.
+    /// Where the right block starts: the sound's column where there are
+    /// three.
     right_x: u16,
+    /// Where the radio's column starts, when the width holds three columns.
+    rf_x: Option<u16>,
     chips: Vec<(Rect, Demodulation)>,
 }
+
+/// The sound's column, with three: squelch, volume, where it goes, the width.
+const AUDIO_W: u16 = 24;
+/// The radio's column, with three: a slider for each gain stage.
+const RF_W: u16 = 22;
+/// The gap between columns, its rule in the middle.
+const GAP: u16 = 3;
+/// What the signal column needs past its start: the S-meter at its shortest.
+const SIGNAL_MIN_W: u16 = 40;
+/// A slider's cells.
+const SLIDER: usize = 8;
 
 const MODES: [(Demodulation, &str); 6] = [
     (Demodulation::Am, "AM"),
@@ -109,7 +123,6 @@ impl Face {
             .collect();
         let text_x = x + 5;
         let narrow = area.width < 120;
-        let right_x = area.right().saturating_sub(if narrow { 24 } else { 40 });
         let mut chips = Vec::new();
         let mut cx = text_x;
         for (mode, name) in MODES {
@@ -117,12 +130,26 @@ impl Face {
             chips.push((Rect::new(cx, area.y, w, 1), mode));
             cx += w + 1;
         }
+        // Signal, sound and radio side by side where the width holds them;
+        // else the sound on the right, the radio a line under it.
+        let audio_x = area
+            .right()
+            .checked_sub(1 + RF_W + GAP + AUDIO_W)
+            .filter(|&a| a >= cx.max(text_x + SIGNAL_MIN_W) + GAP);
+        let (right_x, rf_x) = match audio_x {
+            Some(a) => (a, Some(a + AUDIO_W + GAP)),
+            None => (
+                area.right().saturating_sub(if narrow { 24 } else { 40 }),
+                None,
+            ),
+        };
         Face {
             glyphs,
             digits,
             rows,
             text_x,
             right_x,
+            rf_x,
             chips,
         }
     }
@@ -301,7 +328,18 @@ impl Panel for ListenPanel {
             put(buf, area, rect.x, rect.y, &format!(" {name} "), style);
         }
         let x = face.chips.last().map_or(tx, |(r, _)| r.right() + 1);
-        if x + 31 < face.right_x {
+        if face.rf_x.is_some() {
+            if t.mode == Demodulation::Wfm && x + 10 < face.right_x - GAP {
+                put(
+                    buf,
+                    area,
+                    x + 1,
+                    area.y,
+                    &format!("DE {}µs", t.deemphasis_us),
+                    label,
+                );
+            }
+        } else if x + 31 < face.right_x {
             let bw = format!("{}k", trim_k(t.bandwidth_hz));
             let st = format!("{}k", trim_k(step(&state.ui, t.mode) as f64));
             let mut cx = put(buf, area, x + 1, area.y, "BW ", label);
@@ -462,10 +500,22 @@ impl Panel for ListenPanel {
             let y = area.y + face.rows.max(4);
             if y < area.bottom() {
                 let style = if rt.1 { value } else { label };
-                let room = face.right_x.saturating_sub(tx + 1) as usize;
+                let room = face.right_x.saturating_sub(tx + GAP) as usize;
                 let text: String = rt.0.trim().chars().take(room).collect();
                 put(buf, area, tx, y, &text, style);
             }
+        }
+
+        if let Some(rf_x) = face.rf_x {
+            let rule = Style::default().fg(theme.border_dim);
+            for x in [face.right_x - 2, rf_x - 2] {
+                for y in area.top()..area.bottom() {
+                    put(buf, area, x, y, "│", rule);
+                }
+            }
+            sound_column(buf, area, face.right_x, r, t, state, theme);
+            radio_column(buf, area, rf_x, state, theme);
+            return;
         }
 
         // The right block: squelch, volume, where the sound goes.
@@ -556,6 +606,267 @@ impl Panel for ListenPanel {
                 x = put(buf, area, x + 1, y3, &text, style);
             }
         }
+    }
+}
+
+/// `cells` of slider, `frac` of them lit.
+fn slider(
+    buf: &mut ratatui::buffer::Buffer,
+    area: Rect,
+    x: u16,
+    y: u16,
+    frac: f64,
+    lit: Style,
+    theme: &crate::Theme,
+) -> u16 {
+    let n = (frac.clamp(0.0, 1.0) * SLIDER as f64).round() as usize;
+    let x = put(buf, area, x, y, &"▮".repeat(n), lit);
+    put(
+        buf,
+        area,
+        x,
+        y,
+        &"▯".repeat(SLIDER - n),
+        Style::default().fg(theme.stale),
+    )
+}
+
+/// `text` cut to `room` columns, an ellipsis where it was cut.
+fn fit(text: &str, room: usize) -> String {
+    if text.chars().count() <= room {
+        return text.to_string();
+    }
+    text.chars()
+        .take(room.saturating_sub(1))
+        .collect::<String>()
+        + "…"
+}
+
+/// The sound's column: the squelch and the volume as sliders, where the
+/// sound goes, the width and the step.
+fn sound_column(
+    buf: &mut ratatui::buffer::Buffer,
+    area: Rect,
+    x: u16,
+    r: &Listen,
+    t: &Tuned,
+    state: &crate::ui::View<'_>,
+    theme: &crate::Theme,
+) {
+    let label = Style::default().fg(theme.label);
+    let value = Style::default().fg(theme.value);
+    let y = area.y;
+    let sx = put(buf, area, x, y, "SQL ", label);
+    match r.squelch.value() {
+        Some(s) => {
+            let after = match s.setting {
+                SquelchSetting::Off => {
+                    let sx = slider(buf, area, sx, y, 0.0, value, theme);
+                    put(buf, area, sx + 1, y, "off", label)
+                }
+                SquelchSetting::Snr { db } => {
+                    let sx = slider(buf, area, sx, y, db / SNR_TOP_DB, value, theme);
+                    put(buf, area, sx + 1, y, &format!("+{db:.0} dB"), value)
+                }
+                SquelchSetting::Tone { hz } => {
+                    put(buf, area, sx, y, &format!("tone {hz:.1} Hz"), value)
+                }
+            };
+            let (mark, color) = if s.open {
+                ("◉", theme.status_ok)
+            } else {
+                ("○", theme.status_warn)
+            };
+            put(buf, area, after + 1, y, mark, Style::default().fg(color));
+        }
+        None => {
+            let sx = slider(buf, area, sx, y, 0.0, value, theme);
+            put(buf, area, sx + 1, y, "off", label);
+        }
+    }
+    let y = area.y + 1;
+    let vx = put(buf, area, x, y, "VOL ", label);
+    if r.muted {
+        put(
+            buf,
+            area,
+            vx,
+            y,
+            "muted",
+            Style::default().fg(theme.status_warn),
+        );
+    } else {
+        let vx = slider(buf, area, vx, y, r.volume as f64, value, theme);
+        put(
+            buf,
+            area,
+            vx + 1,
+            y,
+            &format!("{:.0}%", r.volume * 100.0),
+            value,
+        );
+    }
+    let (to, style) = sink_line(r, false, theme);
+    put(
+        buf,
+        area,
+        x,
+        area.y + 2,
+        &fit(&format!("→ {to}"), AUDIO_W as usize),
+        style,
+    );
+    let y = area.y + 3;
+    if y < area.bottom() {
+        let mut bx = put(buf, area, x, y, "BW ", label);
+        bx = put(
+            buf,
+            area,
+            bx,
+            y,
+            &format!("{}k", trim_k(t.bandwidth_hz)),
+            value,
+        );
+        bx = put(buf, area, bx + 2, y, "STEP ", label);
+        put(
+            buf,
+            area,
+            bx,
+            y,
+            &format!("{}k", trim_k(step(&state.ui, t.mode) as f64)),
+            value,
+        );
+    }
+}
+
+/// One row of the radio's column.
+struct Knob {
+    name: String,
+    /// How far along its range the setting is; None for one with no range
+    /// to show (AGC, an on/off).
+    frac: Option<f64>,
+    text: String,
+    style: Style,
+    picked: bool,
+}
+
+/// The radio's gain, a row each: the vendor curve's step where the knob
+/// walks one, each stage by the driver's own name, as a slider over its
+/// range at this frequency, the stage the arrows move marked, then the
+/// front-end boost.
+fn knobs(state: &crate::ui::View<'_>, theme: &crate::Theme) -> Vec<Knob> {
+    let gm = &state.caps.gain;
+    let label = Style::default().fg(theme.label);
+    let value = Style::default().fg(if state.radio.hw_streaming {
+        theme.value
+    } else {
+        theme.label
+    });
+    let mut out = Vec::new();
+    if let Some(c) = state.curve_reading() {
+        out.push(Knob {
+            name: c.short.to_string(),
+            frac: Some(c.step as f64 / c.last.max(1) as f64),
+            text: c.step_text(),
+            style: value,
+            picked: false,
+        });
+    }
+    for (i, spec) in gm.stages().iter().enumerate() {
+        let (lo, hi) = spec.db_range_at(state.radio.frequency);
+        let along = |db: f64| (hi > lo).then(|| (db - lo) / (hi - lo));
+        let (frac, text) = match state.stage_reading(i) {
+            Some(StageReading::Db(db)) => (along(db), format!("{db:.0} dB")),
+            Some(StageReading::Auto(db)) => (db.and_then(along), "AGC".to_string()),
+            Some(StageReading::Position { at, of }) => {
+                (Some(at as f64 / of.max(1) as f64), format!("{at}/{of}"))
+            }
+            None => {
+                let db = state.radio.stage_gain(i);
+                (along(db), format!("{db:.0} dB"))
+            }
+        };
+        let picked = state.ui.gain_stage == Some(i);
+        out.push(Knob {
+            name: spec.name.clone(),
+            frac,
+            text,
+            style: if picked {
+                Style::default()
+                    .fg(theme.value_hi)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                value
+            },
+            picked,
+        });
+    }
+    if gm.has_boost() {
+        let on = state.radio.amp_enabled;
+        out.push(Knob {
+            name: gm.boost_label().to_string(),
+            frac: None,
+            text: if on { "on" } else { "off" }.to_string(),
+            style: if on {
+                Style::default().fg(theme.value_hi)
+            } else {
+                label
+            },
+            picked: false,
+        });
+    }
+    out
+}
+
+/// The radio's column: a slider for each gain stage, as many as there are
+/// rows, the last saying how many more there are when they do not fit.
+fn radio_column(
+    buf: &mut ratatui::buffer::Buffer,
+    area: Rect,
+    x: u16,
+    state: &crate::ui::View<'_>,
+    theme: &crate::Theme,
+) {
+    let label = Style::default().fg(theme.label);
+    if state.observer.active {
+        put(buf, area, x, area.y, "RF \u{2014}", label);
+        return;
+    }
+    let knobs = knobs(state, theme);
+    let name_w = knobs
+        .iter()
+        .map(|k| k.name.chars().count())
+        .max()
+        .unwrap_or(0)
+        .min(5);
+    let rows = area.height as usize;
+    for (i, k) in knobs.iter().enumerate().take(rows) {
+        let y = area.y + i as u16;
+        if i + 1 == rows && knobs.len() > rows {
+            put(
+                buf,
+                area,
+                x,
+                y,
+                &format!(" +{} more", knobs.len() - i),
+                label,
+            );
+            break;
+        }
+        let mark = if k.picked { "▸" } else { " " };
+        let name = format!("{mark}{:<name_w$} ", fit(&k.name, name_w));
+        let nx = put(
+            buf,
+            area,
+            x,
+            y,
+            &name,
+            if k.picked { k.style } else { label },
+        );
+        let tx = match k.frac {
+            Some(f) => slider(buf, area, nx, y, f, k.style, theme) + 1,
+            None => nx,
+        };
+        put(buf, area, tx, y, &k.text, k.style);
     }
 }
 
@@ -651,23 +962,44 @@ fn trim_k(hz: f64) -> String {
 mod tests {
     use super::*;
 
-    /// The radio's gain stages are on the screen, by their driver's names,
-    /// and the one the arrows move is marked.
+    /// Wide, the radio has a column of its own: a slider for each stage by
+    /// its driver's name, the one the arrows move marked.
     #[test]
-    fn the_radios_gain_is_on_the_screen_and_the_picked_stage_marked() {
+    fn the_radios_gain_is_a_column_of_sliders_and_the_picked_stage_marked() {
         let m = super::super::sample::listening();
-        let lines = crate::ui::fixture::draw(ListenPanel, 170, 8, &m).join("\n");
-        let rf = lines.lines().find(|l| l.contains("RF LNA")).expect(&lines);
-        for want in ["LNA 24 dB", "VGA 30 dB", "AMP off"] {
-            assert!(rf.contains(want), "{want} missing: {rf}");
+        let lines = crate::ui::fixture::draw(ListenPanel, 170, 8, &m);
+        for want in ["LNA", "VGA", "AMP"] {
+            let row = lines
+                .iter()
+                .find(|l| l.contains(&format!(" {want} ")))
+                .unwrap_or_else(|| panic!("{want} missing: {}", lines.join("\n")));
+            let tail = &row[row.find(&format!(" {want} ")).unwrap()..];
+            if want == "AMP" {
+                assert!(tail.contains("AMP off"), "{tail}");
+            } else {
+                assert!(tail.contains('▮') && tail.contains(" dB"), "{tail}");
+            }
         }
+        // The sound has its column beside it, the volume a slider.
+        let all = lines.join("\n");
+        assert!(all.contains("VOL ▮"), "{all}");
+        assert!(all.contains("BW 200k"), "{all}");
         let ui = crate::ui::UiState {
             gain_stage: Some(1),
             ..Default::default()
         };
         let view = crate::ui::View::new(&m, &ui);
         let lines = crate::ui::fixture::draw_view(ListenPanel, 170, 8, &view).join("\n");
-        assert!(lines.contains("\u{25B8}VGA 30 dB"), "{lines}");
+        assert!(lines.contains("▸VGA"), "{lines}");
+    }
+
+    /// Narrow, the radio's gain is one line under the sound.
+    #[test]
+    fn narrow_the_radios_gain_is_one_line() {
+        let m = super::super::sample::listening();
+        let lines = crate::ui::fixture::draw(ListenPanel, 110, 6, &m).join("\n");
+        let rf = lines.lines().find(|l| l.contains("RF LNA")).expect(&lines);
+        assert!(rf.contains("VGA 30"), "{rf}");
     }
 
     #[test]

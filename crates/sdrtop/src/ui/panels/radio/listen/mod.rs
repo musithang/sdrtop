@@ -161,7 +161,7 @@ mod tests {
             "●STEREO",
             "+35.7 dB",
             "over noise",
-            "SQL +12 dB",
+            "SQL ▮▮▯▯▯▯▯▯ +12 dB ◉",
             "Bakacsi Bela",
         ] {
             assert!(lines.contains(want), "{want} missing:\n{lines}");

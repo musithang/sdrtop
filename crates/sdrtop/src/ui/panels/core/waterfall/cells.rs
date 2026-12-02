@@ -86,6 +86,56 @@ impl Columns {
     }
 }
 
+/// The fitted range's floor: this share of the drawn cells is at or below
+/// it, which puts the band's own noise at the cold end.
+const FIT_FLOOR_SHARE: f64 = 0.10;
+/// The fitted range's top: this share of the drawn cells is at or below it,
+/// so a lone hot cell does not flatten everything under it.
+const FIT_TOP_SHARE: f64 = 0.998;
+/// Room the fitted range leaves under the floor and over the top, dB.
+const FIT_MARGIN_DB: f32 = 3.0;
+/// The narrowest fitted range, dB: with nothing on the band, the noise
+/// stays noise instead of being stretched into weather.
+const FIT_MIN_SPAN_DB: f32 = 30.0;
+
+/// The range of what the grid will draw, from its own cells: the floor at
+/// the band's noise, the top at its strongest signal. Drawn over it, a
+/// signal a few dB over the noise stands apart from it, and a strong one
+/// shows its shape rather than a block of one colour. `None` with nothing
+/// to fit.
+pub(super) fn fitted_range(
+    rows: &VecDeque<(Instant, Arc<Vec<f32>>)>,
+    columns_for_row: impl Fn(usize) -> Option<Columns>,
+    skip_data: usize,
+    data_rows: usize,
+    cols: usize,
+) -> Option<(f32, f32)> {
+    let mut cells = Vec::with_capacity(data_rows * cols);
+    for (_, row) in rows.iter().skip(skip_data).take(data_rows) {
+        let Some(columns) = columns_for_row(row.len()) else {
+            continue;
+        };
+        cells.extend(
+            (0..cols)
+                .map(|col| {
+                    let (lo, hi) = columns.range(col);
+                    band_max(row, lo, hi)
+                })
+                .filter(|db| db.is_finite()),
+        );
+    }
+    if cells.is_empty() {
+        return None;
+    }
+    let mut at = |share: f64| {
+        let i = ((cells.len() - 1) as f64 * share).round() as usize;
+        *cells.select_nth_unstable_by(i, f32::total_cmp).1
+    };
+    let floor = at(FIT_FLOOR_SHARE) - FIT_MARGIN_DB;
+    let top = (at(FIT_TOP_SHARE) + FIT_MARGIN_DB).max(floor + FIT_MIN_SPAN_DB);
+    Some((floor, top))
+}
+
 /// Paint the history grid. `skip_data` is in *data rows*, not character rows.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw(
@@ -149,6 +199,42 @@ mod tests {
             .unwrap();
         Columns::new(window, cols, axis)
     }
+    /// Noise around -100 dB with a carrier at -50: the range starts just
+    /// under the noise and ends just over the carrier.
+    #[test]
+    fn the_fitted_range_runs_from_the_noise_to_the_strongest_signal() {
+        let row: Vec<f32> = (0..256)
+            .map(|i| {
+                if (120..124).contains(&i) {
+                    -50.0
+                } else {
+                    -100.0 + (i % 5) as f32 * 0.5
+                }
+            })
+            .collect();
+        let rows: VecDeque<_> = (0..40)
+            .map(|_| (Instant::now(), Arc::new(row.clone())))
+            .collect();
+        let (lo, hi) = fitted_range(&rows, |n| Some(columns(n, 1, 128)), 0, 40, 128).unwrap();
+        assert!((-104.0..=-101.0).contains(&lo), "floor {lo}");
+        assert!((-48.0..=-46.0).contains(&hi), "top {hi}");
+    }
+
+    /// With only noise, the range does not stretch it across the palette.
+    #[test]
+    fn noise_alone_is_not_stretched_into_weather() {
+        let rows: VecDeque<_> = (0..10)
+            .map(|_| (Instant::now(), Arc::new(vec![-100.0f32; 64])))
+            .collect();
+        let (lo, hi) = fitted_range(&rows, |n| Some(columns(n, 1, 32)), 0, 10, 32).unwrap();
+        assert_eq!(hi - lo, FIT_MIN_SPAN_DB);
+        let empty = VecDeque::new();
+        assert_eq!(
+            fitted_range(&empty, |n| Some(columns(n, 1, 32)), 0, 10, 32),
+            None
+        );
+    }
+
     #[test]
     fn cell_colors_use_the_configured_ceiling() {
         let theme = crate::Theme::sdr();
