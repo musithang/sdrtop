@@ -282,28 +282,41 @@ mod tests {
         let mut s = sink(false);
         let _slow = connect(&s);
         let mut fast = connect(&s);
-        let reader = std::thread::spawn(move || {
-            let mut got = Vec::new();
-            let mut buf = [0u8; 65536];
-            while let Ok(n) = fast.read(&mut buf) {
-                if n == 0 {
-                    break;
+        let read = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let reader = {
+            let read = Arc::clone(&read);
+            std::thread::spawn(move || {
+                let mut buf = [0u8; 65536];
+                while let Ok(n) = fast.read(&mut buf) {
+                    if n == 0 {
+                        break;
+                    }
+                    read.fetch_add(n, Ordering::Relaxed);
                 }
-                got.extend_from_slice(&buf[..n]);
-            }
-            got.len()
-        });
+                read.load(Ordering::Relaxed)
+            })
+        };
         // Large enough that the never-reading client's socket buffers,
         // megabytes on loopback, fill well before the end.
         let stretch = vec![0.25f32; 48_000];
+        let bytes = 48_000 * 2;
         let stretches = 400;
         let mut slowest = Duration::ZERO;
-        for _ in 0..stretches {
+        for sent in 0..stretches {
+            // The reading client is never left more than half its queue
+            // behind: paced by what it has read, not by a clock, so a slow
+            // test machine cannot make the reader the client that loses.
+            let behind = Instant::now();
+            while sent * bytes > read.load(Ordering::Relaxed) + QUEUE / 2 * bytes {
+                assert!(
+                    behind.elapsed() < Duration::from_secs(10),
+                    "the reading client stopped reading"
+                );
+                std::thread::sleep(Duration::from_millis(1));
+            }
             let t = Instant::now();
             s.send(&stretch, &stretch);
             slowest = slowest.max(t.elapsed());
-            // At the radio's pace, a little faster: the fast client keeps up.
-            std::thread::sleep(Duration::from_millis(1));
         }
         assert!(
             slowest < Duration::from_millis(20),
