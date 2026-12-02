@@ -1,0 +1,20 @@
+# Marine VHF: the channels of ITU Radio Regulations Appendix 18, ship and
+# coast sides, by their numbers.
+
+section = "listen_marine"
+slot    = 1
+title   = "VHF channels"
+blurb   = "Ship and coast channels, 16 for calling"
+about   = "The international VHF maritime channels of the Radio Regulations' Appendix 18, opening on 16, the distress, safety and calling channel. A duplex channel's coast side is its own stop on the dial."
+mouse   = true
+band    = "marine"
+
+panels = [
+    { name = "header_slim",  position = "top", height = 4 },
+    { name = "listen",       position = "top" },
+    { name = "listen_dial",  position = "top" },
+    { name = "spectrum",     position = "body" },
+    { name = "waterfall",    position = "body" },
+    { name = "listen_sound", position = "right", width_pct = 24 },
+    { name = "footer",       position = "bottom" },
+]

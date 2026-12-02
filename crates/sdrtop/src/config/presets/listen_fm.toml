@@ -1,0 +1,20 @@
+# Broadcast FM, 87.5 to 108 MHz: the Listen screen on the band, its 100 kHz
+# channels under the arrows and the mouse.
+
+section = "listen_fm"
+slot    = 1
+title   = "The FM dial"
+blurb   = "87.5 to 108 MHz in stereo, stations named by their RDS"
+about   = "Broadcast FM on the 100 kHz channels of the GE84 plan, opening at 87.6 MHz unless something on the band is already playing. The arrows go station by station; the dial names the ones RDS named."
+mouse   = true
+band    = "fm_broadcast"
+
+panels = [
+    { name = "header_slim",  position = "top", height = 4 },
+    { name = "listen",       position = "top" },
+    { name = "listen_dial",  position = "top" },
+    { name = "spectrum",     position = "body" },
+    { name = "waterfall",    position = "body" },
+    { name = "listen_sound", position = "right", width_pct = 24 },
+    { name = "footer",       position = "bottom" },
+]

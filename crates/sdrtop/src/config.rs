@@ -299,9 +299,15 @@ pub struct PresetConfig {
     /// works on every screen that does not use it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mouse: bool,
+
+    /// The band a Listen layout opens on, by its id in
+    /// `signal::listen::bands` ("marine", "pmr446"): its mode, its width and
+    /// its channel grid. Absent means any frequency.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub band: Option<String>,
 }
 
-/// The sixteen built-in layouts, embedded at compile time.
+/// The built-in layouts, embedded at compile time.
 const BUILTIN_PRESETS: &[(&str, &str)] = &[
     ("spectrum", include_str!("config/presets/spectrum.toml")),
     ("waterfall", include_str!("config/presets/waterfall.toml")),
@@ -351,6 +357,26 @@ const BUILTIN_PRESETS: &[(&str, &str)] = &[
     ),
     ("radio_ft8", include_str!("config/presets/radio_ft8.toml")),
     ("listen", include_str!("config/presets/listen.toml")),
+    ("listen_fm", include_str!("config/presets/listen_fm.toml")),
+    ("listen_air", include_str!("config/presets/listen_air.toml")),
+    (
+        "listen_marine",
+        include_str!("config/presets/listen_marine.toml"),
+    ),
+    (
+        "listen_pmr446",
+        include_str!("config/presets/listen_pmr446.toml"),
+    ),
+    (
+        "listen_lpd433",
+        include_str!("config/presets/listen_lpd433.toml"),
+    ),
+    ("listen_cb", include_str!("config/presets/listen_cb.toml")),
+    ("listen_2m", include_str!("config/presets/listen_2m.toml")),
+    (
+        "listen_70cm",
+        include_str!("config/presets/listen_70cm.toml"),
+    ),
     (
         "lab_ft8_signal",
         include_str!("config/presets/lab_ft8_signal.toml"),
@@ -494,6 +520,13 @@ impl LayoutConfig {
             .is_some_and(|p| p.mouse)
     }
 
+    /// The band the active layout opens on, when it names one.
+    pub fn active_band(&self) -> Option<&str> {
+        self.presets
+            .get(&self.active_preset)
+            .and_then(|p| p.band.as_deref())
+    }
+
     pub fn active_panels(&self) -> &[PanelSpec] {
         self.presets
             .get(&self.active_preset)
@@ -562,7 +595,7 @@ panels = [
     fn no_builtin_preset_names_a_key_that_is_never_read() {
         const PANEL_KEYS: &[&str] = &["name", "position", "height", "width_pct"];
         const PRESET_KEYS: &[&str] = &[
-            "panels", "section", "slot", "title", "blurb", "about", "mouse",
+            "panels", "section", "slot", "title", "blurb", "about", "mouse", "band",
         ];
 
         for (name, text) in BUILTIN_PRESETS {
@@ -593,7 +626,7 @@ panels = [
         // This is what makes `parse_builtin`'s `expect` safe: the text is compiled
         // in, so it cannot differ between here and the shipped binary.
         let cfg = LayoutConfig::default_config();
-        assert_eq!(cfg.presets.len(), 34, "thirty-four built-ins");
+        assert_eq!(cfg.presets.len(), 42, "forty-two built-ins");
         assert_eq!(cfg.active_preset, DEFAULT_PRESET);
         for (name, preset) in &cfg.presets {
             assert!(!preset.panels.is_empty(), "{name} lists no panels");
@@ -663,7 +696,7 @@ panels = [
             "a new name should be added"
         );
         assert_eq!(cfg.presets["nightwatch"].panels.len(), 3);
-        assert_eq!(cfg.presets.len(), 35, "added, not replaced");
+        assert_eq!(cfg.presets.len(), 43, "added, not replaced");
         // And every built-in is still there.
         assert!(cfg.presets.contains_key("lab_signal"));
         let _ = std::fs::remove_dir_all(&dir);
@@ -674,7 +707,7 @@ panels = [
         let dir = presets_dir_with("replace", &[("lab_iq", A_LAYOUT)]);
         let cfg = LayoutConfig::with_user_presets(&HashMap::new(), Some(&dir));
         assert_eq!(cfg.presets["lab_iq"].panels.len(), 3, "the file should win");
-        assert_eq!(cfg.presets.len(), 34, "replaced, not added");
+        assert_eq!(cfg.presets.len(), 42, "replaced, not added");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -733,8 +766,8 @@ panels = [
         assert!(!cfg.presets.contains_key("README"), "only .toml is read");
         assert_eq!(
             cfg.presets.len(),
-            35,
-            "thirty-four built-ins plus the one good file"
+            43,
+            "forty-two built-ins plus the one good file"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -745,14 +778,14 @@ panels = [
             LayoutConfig::with_user_presets(&HashMap::new(), None)
                 .presets
                 .len(),
-            34
+            42
         );
         let missing = std::env::temp_dir().join("sdrtop-presets-that-do-not-exist");
         assert_eq!(
             LayoutConfig::with_user_presets(&HashMap::new(), Some(&missing))
                 .presets
                 .len(),
-            34
+            42
         );
     }
 

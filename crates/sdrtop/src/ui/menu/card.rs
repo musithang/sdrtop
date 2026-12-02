@@ -380,16 +380,6 @@ mod tests {
         assert!(!all.contains("WHERE IT LISTENS"), "{all}");
     }
 
-    /// A later Radio row has no band and no ruler; it says it is not built.
-    #[test]
-    fn a_later_row_has_no_ruler() {
-        let t = builtins();
-        let all = draw(&t, Tile::Radio, &["Ham bands"], HACKRF, &[]).join("\n");
-        assert!(all.contains("built yet"), "{all}");
-        assert!(!all.contains("WHERE IT LISTENS"), "{all}");
-        assert!(!all.contains("goes in"), "{all}");
-    }
-
     /// The map is drawn beside the words on a wide card.
     #[test]
     fn the_map_sits_beside_the_words() {

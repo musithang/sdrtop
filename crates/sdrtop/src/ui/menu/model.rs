@@ -98,6 +98,12 @@ const KNOWN: &[(&str, &str, Option<&str>)] = &[
     (crate::signal::pocsag::SECTION, "POCSAG", None),
     (crate::signal::ft8::SECTION, "FT8", None),
     (crate::signal::listen::SECTION, "Listen", None),
+    // Listen's bands, each a row of the Radio tile of its own.
+    ("listen_fm", "FM broadcast", None),
+    ("listen_air", "Aviation", None),
+    ("listen_marine", "Marine", None),
+    ("listen_walkie", "Walkie-talkies", None),
+    ("listen_ham", "Ham bands", None),
 ];
 
 /// One layout, as the menu shows it.
@@ -292,7 +298,7 @@ mod tests {
 
     /// The built-ins land in these sections, in order: the Lab's own, the
     /// four Bluetooth groups, the band first among them, Wi-Fi's Channel, the
-    /// FT8 Lab, then the Radio tile's POCSAG and FT8.
+    /// FT8 Lab, then the Radio tile's POCSAG, FT8, Listen and its five bands.
     #[test]
     fn the_builtins_build_their_sections_in_order() {
         let menu = build(&LayoutConfig::default_config().presets);
@@ -312,7 +318,12 @@ mod tests {
                 "ft8_lab",
                 "pocsag",
                 "ft8",
-                "listen"
+                "listen",
+                "listen_fm",
+                "listen_air",
+                "listen_marine",
+                "listen_walkie",
+                "listen_ham"
             ]
         );
         assert!(menu.warnings.is_empty(), "{:?}", menu.warnings);
@@ -342,7 +353,12 @@ mod tests {
                 "ft8_lab",
                 "pocsag",
                 "ft8",
-                "listen"
+                "listen",
+                "listen_fm",
+                "listen_air",
+                "listen_marine",
+                "listen_walkie",
+                "listen_ham"
             ]
         );
         assert_eq!(menu.section("net").unwrap().title, "Overview");
@@ -377,6 +393,11 @@ mod tests {
                 ("pocsag", None),
                 ("ft8", None),
                 ("listen", None),
+                ("listen_fm", None),
+                ("listen_air", None),
+                ("listen_marine", None),
+                ("listen_walkie", None),
+                ("listen_ham", None),
             ]
         );
     }
@@ -603,6 +624,11 @@ mod tests {
                 "pocsag",
                 "ft8",
                 "listen",
+                "listen_fm",
+                "listen_air",
+                "listen_marine",
+                "listen_walkie",
+                "listen_ham",
                 "nightwatch"
             ]
         );

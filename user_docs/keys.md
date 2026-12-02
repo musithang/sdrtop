@@ -208,6 +208,15 @@ or the dial to listen there (snapped to the step), turn the wheel over any of
 them to step, turn it over a digit of the readout to move just that digit,
 click a mode to switch to it. `Ctrl+O` lets the mouse go.
 
+The bands under Radio (FM broadcast, Aviation, Marine, Ham bands,
+Walkie-talkies) open the same screen on a band. There the arrows and the wheel
+go channel by channel instead of by a step, a click lands on the nearest
+channel, and the readout and the dial name the channel the way the band's
+rulebook does: Marine ch 16, 2 m V40, or 118.035 for the 8.33 kHz airband
+channel that is really on 118.0333 MHz. Aviation has the most confusing
+channel names of any of these bands, and they were not my idea. `f` still
+types any frequency, on the band or off it.
+
 ## Gain
 
 | Key | What it does |

@@ -236,12 +236,7 @@ fn passband(
     floor_dbfs: f32,
     theme: &crate::Theme,
 ) {
-    use crate::ui::panels::radio::listen::PRESET;
-    let Some(t) = state
-        .listen
-        .tuning
-        .filter(|_| state.ui.active_preset == PRESET)
-    else {
+    let Some(t) = state.listen.tuning.filter(|_| state.ui.listen_screen) else {
         return;
     };
     let n = view.n();

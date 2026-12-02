@@ -13,14 +13,14 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use super::{global, metrics, InputCtx, KeyAction};
 use crate::engine::command::{Command, Reply};
 use crate::signal::listen::settings::{Demodulation, ListenSetting, SquelchSetting};
-use crate::ui::panels::radio::listen::{bandwidths, step, steps, usual_mode, PRESET};
+use crate::ui::panels::radio::listen::{bandwidths, step, steps, usual_mode};
 
 /// The highest digit the arrows reach: a gigahertz.
 const TOP_PLACE: u64 = 1_000_000_000;
 
 /// Whether the Listen screen is the one on show.
 pub(super) fn on_listen(state: &crate::ui::Screen) -> bool {
-    metrics(state).ui.active_preset == PRESET
+    metrics(state).ui.listen_screen
 }
 
 /// What is listened to now: its frequency, mode, width and de-emphasis.
@@ -56,8 +56,10 @@ pub(super) fn listen_at(
     bandwidth: Option<f64>,
 ) {
     let current = now(state);
+    let band = metrics(state).ui.listen_band;
     let mode = mode
         .or(current.map(|c| c.1))
+        .or(band.map(|b| b.mode))
         .unwrap_or_else(|| usual_mode(hz));
     let bandwidth = bandwidth.or(current.filter(|c| c.1 == mode).map(|c| c.2));
     apply(
@@ -80,13 +82,37 @@ pub(super) fn snapped(hz: f64, step: u64) -> u64 {
     ((hz / step).round() * step).max(0.0) as u64
 }
 
-/// One step up or down: onto the grid first, so a frequency off it lands on
-/// the next channel rather than as far off it as it was.
+/// Where a click at `hz` listens: the band's nearest channel when the click
+/// is on the band on screen, else `hz` onto the step's grid.
+pub(super) fn clicked(state: &crate::ui::Screen, hz: f64) -> u64 {
+    let m = metrics(state);
+    if let Some(c) = m.ui.listen_band.and_then(|b| b.nearest(hz)) {
+        return c.hz;
+    }
+    let mode = m
+        .listen
+        .tuning
+        .map(|t| t.mode.into())
+        .unwrap_or_else(|| usual_mode(hz as u64));
+    snapped(hz, step(&m.ui, mode))
+}
+
+/// One step up or down: on a band, to its next channel; elsewhere onto the
+/// grid first, so a frequency off it lands on the next channel rather than
+/// as far off it as it was.
 pub(super) fn step_listen(state: &crate::ui::Screen, core: &crate::engine::Engine, up: bool) {
     let Some((hz, mode, ..)) = now(state) else {
         metrics(state).push_log("Listen: nothing is listened to; f types a frequency");
         return;
     };
+    let band = metrics(state).ui.listen_band;
+    if let Some(b) = band.filter(|b| b.contains(hz as f64)) {
+        match b.next(hz, up) {
+            Some(c) => listen_at(state, core, c.hz, None, None),
+            None => metrics(state).push_log(format!("Listen: {} ends here", b.title)),
+        }
+        return;
+    }
     let s = step(&metrics(state).ui, mode);
     let on_grid = snapped(hz as f64, s);
     let next = match (up, on_grid.cmp(&hz)) {
@@ -162,6 +188,11 @@ pub(super) fn focus(key: KeyEvent, ctx: &mut InputCtx<'_>) -> KeyAction {
             let width = next_of(bandwidths(mode), bw);
             listen_at(state, core, hz, Some(mode), Some(width));
         }
+        (KeyCode::Char('t'), Some(_)) if metrics(state).ui.listen_band.is_some() => {
+            metrics(state).push_log(
+                "Listen: on a band the arrows go channel by channel; f types any frequency",
+            );
+        }
         (KeyCode::Char('t'), Some((_, mode, ..))) => {
             let mut m = metrics(state);
             let s = next_of(steps(mode), step(&m.ui, mode));
@@ -225,6 +256,7 @@ pub(super) fn dial(key: KeyEvent, ctx: &mut InputCtx<'_>) -> KeyAction {
 mod tests {
     use super::*;
     use crate::engine::testing::Bench;
+    use crate::ui::panels::radio::listen::PRESET;
     use ratatui::crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex};
@@ -258,6 +290,7 @@ mod tests {
         layout.set_preset(PRESET);
         let ui = crate::ui::UiState {
             active_preset: PRESET.into(),
+            listen_screen: true,
             ..Default::default()
         };
         Desk {
@@ -352,6 +385,28 @@ mod tests {
         press(&mut d, KeyCode::Enter);
         assert_eq!(listened(&d).0, 93_300_000);
         assert!(d.bench.tuned.lock().unwrap().is_empty());
+    }
+
+    /// On a band the arrows go channel by channel, 8.33 kHz ones included,
+    /// and a click lands on the nearest; off the band, on its raster.
+    #[test]
+    fn on_a_band_the_arrows_and_a_click_go_by_its_channels() {
+        let mut d = desk();
+        metrics(&d.screen).ui.listen_band = crate::signal::listen::bands::band("aviation");
+        listen_at(
+            &d.screen,
+            &d.core,
+            118_025_000,
+            Some(Demodulation::Am),
+            None,
+        );
+        press(&mut d, KeyCode::Right);
+        assert_eq!(listened(&d).0, 118_033_333);
+        press(&mut d, KeyCode::Left);
+        press(&mut d, KeyCode::Left);
+        assert_eq!(listened(&d).0, 118_016_667);
+        assert_eq!(clicked(&d.screen, 118_040_000.0), 118_041_667);
+        assert_eq!(clicked(&d.screen, 92_843_000.0), 92_850_000);
     }
 
     #[test]

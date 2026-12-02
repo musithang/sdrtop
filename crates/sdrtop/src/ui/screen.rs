@@ -295,6 +295,12 @@ pub struct UiState {
     /// user preset could break by being called something sensible; the section
     /// is a field a preset **declares**, and this is that field.
     pub section: String,
+    /// Whether the layout on screen is a Listen screen: one that lists the
+    /// `listen` panel. Mirrored from the engine each frame, for the same
+    /// reason as `section`: what a layout holds, not what it is called.
+    pub listen_screen: bool,
+    /// The band the layout on screen opens on, when it names one.
+    pub listen_band: Option<&'static crate::signal::listen::bands::Band>,
     /// The Listen screen's step, Hz; `None` is the mode's own.
     pub listen_step_hz: Option<u64>,
     /// The digit of the listening frequency the arrows move in LISTEN's
@@ -510,6 +516,8 @@ impl Default for UiState {
             focused_panel_bindings: &[],
             active_preset: String::new(),
             section: String::new(),
+            listen_screen: false,
+            listen_band: None,
             listen_step_hz: None,
             listen_digit: None,
             preset_names: Vec::new(),

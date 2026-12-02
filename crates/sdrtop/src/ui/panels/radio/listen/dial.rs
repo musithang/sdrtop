@@ -6,8 +6,9 @@
 //! The needle stands in the middle; the scale moves under it as the
 //! listening frequency moves, one step to [`CELLS_PER_STEP`] cells, so a
 //! still dial is regular. Under the scale, the stations whose names RDS gave
-//! where they were heard: never a name from a list. A click on the scale
-//! listens there. Where three rows do not fit, one row that steps.
+//! where they were heard, and on a band the channels by the names its source
+//! gives them. A click on the scale listens there. Where three rows do not
+//! fit, one row that steps.
 
 use ratatui::{
     layout::Rect,
@@ -195,6 +196,36 @@ impl Panel for ListenDialPanel {
             "▼",
             Style::default().fg(theme.status_crit),
         );
+        // The band's channels by their names, where a name fits and RDS
+        // has not named the frequency already.
+        if let Some(band) = state.ui.listen_band.filter(|b| b.names_on_dial) {
+            let lo = hz - steps_each_side * s;
+            let hi = hz + steps_each_side * s;
+            let mut free_from = area.x as i64;
+            for ch in band.channels() {
+                let (f, Some(name)) = (ch.hz as i64, ch.name.as_deref()) else {
+                    continue;
+                };
+                if f < lo || f > hi || r.names.iter().any(|n| n.hz as i64 == f) {
+                    continue;
+                }
+                let short = name.split(' ').next().unwrap_or(name);
+                let at = col(f) - short.chars().count() as i64 / 2;
+                let end = at + short.chars().count() as i64;
+                if at < free_from || end > area.right() as i64 {
+                    continue;
+                }
+                let style = if (f - hz).abs() <= 2 {
+                    Style::default()
+                        .fg(theme.value_hi)
+                        .add_modifier(Modifier::BOLD)
+                } else {
+                    label
+                };
+                put(buf, area, at as u16, names_y, short, style);
+                free_from = end + 1;
+            }
+        }
         for n in &r.names {
             let c = col(n.hz as i64);
             if c < area.x as i64 || c >= area.right() as i64 {
@@ -222,6 +253,28 @@ impl Panel for ListenDialPanel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// On a band, the channels around the needle by their names, the one
+    /// listened to among them.
+    #[test]
+    fn a_band_prints_its_channels_along_the_dial() {
+        let mut m = crate::state::SdrMetrics::fixture().streaming();
+        m.listen.tuning = Some(crate::state::listen::ListenTuning {
+            mode: crate::signal::listen::ListenMode::Nfm,
+            hz: 156_800_000,
+            bandwidth_hz: 16_000.0,
+            deemphasis: crate::signal::listen::Deemphasis::Us50,
+        });
+        let ui = crate::ui::UiState {
+            listen_band: crate::signal::listen::bands::band("marine"),
+            ..Default::default()
+        };
+        let view = crate::ui::View::new(&m, &ui);
+        let lines = crate::ui::fixture::draw_view(ListenDialPanel, 140, 5, &view).join("\n");
+        for want in ["16", "76", "15", "17"] {
+            assert!(lines.contains(want), "{want} missing:\n{lines}");
+        }
+    }
 
     #[test]
     fn a_label_has_the_decimals_its_spacing_needs() {

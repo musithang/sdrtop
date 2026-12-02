@@ -1,0 +1,19 @@
+# 70 cm: the IARU Region 1 FM channels, simplex and repeaters.
+
+section = "listen_ham"
+slot    = 2
+title   = "70 cm FM"
+blurb   = "433 to 439 MHz simplex and repeaters"
+about   = "The radio amateurs' 435 MHz FM channels as the IARU Region 1 band plan names them: repeater inputs, the 25 kHz simplex channels, and the repeater outputs at 434.6 and 438.65 MHz. Opens on U280, 433.500 MHz, the FM calling channel."
+mouse   = true
+band    = "ham_70cm"
+
+panels = [
+    { name = "header_slim",  position = "top", height = 4 },
+    { name = "listen",       position = "top" },
+    { name = "listen_dial",  position = "top" },
+    { name = "spectrum",     position = "body" },
+    { name = "waterfall",    position = "body" },
+    { name = "listen_sound", position = "right", width_pct = 24 },
+    { name = "footer",       position = "bottom" },
+]

@@ -11,9 +11,11 @@
 //! - `ring`: the sound waiting for its sink, with a target latency, and what
 //!   ran short or over.
 //! - `settings`: what the commands ask of it, and whether it can be done.
+//! - `bands`: the bands a listener starts from, each grid from its source.
 //! - `clock`: the sink's clock as the ring's fill shows it, followed in parts
 //!   per million, so two clocks that never agree make no glitch.
 
+pub mod bands;
 pub mod clock;
 pub mod ring;
 pub mod settings;

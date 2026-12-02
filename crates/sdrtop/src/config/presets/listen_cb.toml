@@ -1,0 +1,19 @@
+# CB: the forty 27 MHz channels of ECC/DEC/(11)03.
+
+section = "listen_walkie"
+slot    = 3
+title   = "CB 27 MHz"
+blurb   = "The forty CEPT channels"
+about   = "Citizens' Band, the forty channels of ECC/DEC/(11)03 from 26.965 to 27.405 MHz, numbered 1 to 40 as every set numbers them, in narrow FM."
+mouse   = true
+band    = "cb"
+
+panels = [
+    { name = "header_slim",  position = "top", height = 4 },
+    { name = "listen",       position = "top" },
+    { name = "listen_dial",  position = "top" },
+    { name = "spectrum",     position = "body" },
+    { name = "waterfall",    position = "body" },
+    { name = "listen_sound", position = "right", width_pct = 24 },
+    { name = "footer",       position = "bottom" },
+]

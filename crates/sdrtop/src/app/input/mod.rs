@@ -139,15 +139,8 @@ pub fn handle_mouse(
         match (hit, wheel) {
             (Some((_, Target::Frequency(_))), Some(up)) => listen::step_listen(state, core, up),
             (Some((_, Target::Frequency(hz))), None) => {
-                let s = {
-                    let m = metrics(state);
-                    let mode =
-                        m.listen.tuning.map(|t| t.mode.into()).unwrap_or_else(|| {
-                            crate::ui::panels::radio::listen::usual_mode(hz as u64)
-                        });
-                    crate::ui::panels::radio::listen::step(&m.ui, mode)
-                };
-                listen::listen_at(state, core, listen::snapped(hz, s), None, None);
+                let to = listen::clicked(state, hz);
+                listen::listen_at(state, core, to, None, None);
             }
             (Some((_, Target::Digit(place))), Some(up)) => {
                 listen::move_place(state, core, place, up)
@@ -442,7 +435,7 @@ mod mouse_tests {
             layout.set_preset(&name);
             assert_eq!(
                 layout.wants_mouse(),
-                ["command_rail", "listen"].contains(&name.as_str()),
+                name == "command_rail" || name == "listen" || name.starts_with("listen_"),
                 "{name}"
             );
         }

@@ -1,0 +1,20 @@
+# Aviation, 118 to 137 MHz: the channels of ICAO Annex 10 Volume V, 25 and
+# 8.33 kHz, by their published names.
+
+section = "listen_air"
+slot    = 1
+title   = "Airband"
+blurb   = "118 to 137 MHz AM, 25 and 8.33 kHz channels"
+about   = "Air traffic control and pilots in AM, opening on 121.500 MHz, the emergency channel. The arrows go channel by channel, the 8.33 kHz ones included, each named as ICAO's Annex 10 pairs it (118.035 is 118.0333 MHz)."
+mouse   = true
+band    = "aviation"
+
+panels = [
+    { name = "header_slim",  position = "top", height = 4 },
+    { name = "listen",       position = "top" },
+    { name = "listen_dial",  position = "top" },
+    { name = "spectrum",     position = "body" },
+    { name = "waterfall",    position = "body" },
+    { name = "listen_sound", position = "right", width_pct = 24 },
+    { name = "footer",       position = "bottom" },
+]

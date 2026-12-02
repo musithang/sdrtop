@@ -225,6 +225,7 @@ impl App {
             record_config: cfg.engine.record.clone(),
             recorder: None,
             end_answered: false,
+            band_opened: None,
             user_presets: cfg.tui.presets,
         })
     }

@@ -205,6 +205,14 @@ impl LayoutEngine {
         self.config.active_wants_mouse()
     }
 
+    /// The band the layout on screen opens on, when it names one the engine
+    /// knows.
+    pub fn band(&self) -> Option<&'static crate::signal::listen::bands::Band> {
+        self.config
+            .active_band()
+            .and_then(crate::signal::listen::bands::band)
+    }
+
     /// The panel under `column`, `row` on a screen of `size`, and what that
     /// cell means to it: found in the placement [`Self::draw`] draws from,
     /// and asked of the panel in the rect it draws in.
@@ -320,6 +328,11 @@ impl LayoutEngine {
     #[cfg(test)]
     pub fn registry(&self) -> &PanelRegistry {
         &self.registry
+    }
+
+    /// Whether the layout on screen lists panel `name`, shown or hidden.
+    pub fn lists_panel(&self, name: &str) -> bool {
+        self.config.active_panels().iter().any(|s| s.name == name)
     }
 
     pub fn is_panel_visible(&self, name: &str) -> bool {

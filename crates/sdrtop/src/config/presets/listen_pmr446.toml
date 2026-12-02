@@ -1,0 +1,19 @@
+# PMR446: the sixteen analogue channels of ECC/DEC/(15)05.
+
+section = "listen_walkie"
+slot    = 1
+title   = "PMR446"
+blurb   = "16 licence-free channels at 446 MHz"
+about   = "The licence-free handhelds of ECC/DEC/(15)05: sixteen 12.5 kHz channels from 446.00625 MHz, numbered 1 to 16 as the handhelds number them."
+mouse   = true
+band    = "pmr446"
+
+panels = [
+    { name = "header_slim",  position = "top", height = 4 },
+    { name = "listen",       position = "top" },
+    { name = "listen_dial",  position = "top" },
+    { name = "spectrum",     position = "body" },
+    { name = "waterfall",    position = "body" },
+    { name = "listen_sound", position = "right", width_pct = 24 },
+    { name = "footer",       position = "bottom" },
+]

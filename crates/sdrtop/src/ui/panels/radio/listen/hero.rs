@@ -124,6 +124,28 @@ impl Face {
     }
 }
 
+/// The band and the channel `hz` is on, as the band's source names it:
+/// "Marine ch 16", "2 m V40", "Aviation 118.035"; "between channels" off the
+/// grid; None off the band or on a band whose channels have no names.
+fn channel_text(ui: &crate::ui::UiState, hz: u64) -> Option<String> {
+    let band = ui.listen_band.filter(|b| b.contains(hz as f64))?;
+    match band.at(hz) {
+        Some(c) => {
+            let name = c.name.as_deref()?;
+            let ch = if name.starts_with(|c: char| c.is_ascii_digit()) && !name.contains('.') {
+                "ch "
+            } else {
+                ""
+            };
+            Some(format!("{} {ch}{name}", band.title))
+        }
+        None if band.channels().iter().any(|c| c.name.is_some()) => {
+            Some(format!("{}, between channels", band.title))
+        }
+        None => None,
+    }
+}
+
 impl Panel for ListenPanel {
     fn name(&self) -> &'static str {
         "listen"
@@ -308,6 +330,9 @@ impl Panel for ListenPanel {
         // readings.
         let y1 = area.y + 1;
         let mut cx = tx;
+        if let Some(text) = channel_text(&state.ui, t.hz) {
+            cx = put(buf, area, cx, y1, &text, value) + 2;
+        }
         match t.mode {
             Demodulation::Wfm => {
                 if let Some(rds) = r.rds.value() {
@@ -559,6 +584,33 @@ fn trim_k(hz: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_channel_is_named_with_its_band() {
+        let band = crate::signal::listen::bands::band;
+        let mut ui = crate::ui::UiState {
+            listen_band: band("marine"),
+            ..Default::default()
+        };
+        assert_eq!(
+            channel_text(&ui, 156_800_000).as_deref(),
+            Some("Marine ch 16")
+        );
+        assert_eq!(
+            channel_text(&ui, 156_810_000).as_deref(),
+            Some("Marine, between channels")
+        );
+        assert_eq!(channel_text(&ui, 92_800_000), None);
+        ui.listen_band = band("ham_2m");
+        assert_eq!(channel_text(&ui, 145_500_000).as_deref(), Some("2 m V40"));
+        ui.listen_band = band("aviation");
+        assert_eq!(
+            channel_text(&ui, 118_033_333).as_deref(),
+            Some("Aviation 118.035")
+        );
+        ui.listen_band = band("fm_broadcast");
+        assert_eq!(channel_text(&ui, 92_800_000), None);
+    }
 
     #[test]
     fn each_digit_knows_its_place() {

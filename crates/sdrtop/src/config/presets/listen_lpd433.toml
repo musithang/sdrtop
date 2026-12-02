@@ -1,0 +1,19 @@
+# LPD433: 69 channels of the handhelds in the 433.05-434.79 MHz band.
+
+section = "listen_walkie"
+slot    = 2
+title   = "LPD433"
+blurb   = "69 low-power channels at 433 MHz"
+about   = "The low-power handhelds in the 433 MHz short range band, 69 channels 25 kHz apart. The band is CEPT's; the channels are the handhelds' own, as no regulation sets them."
+mouse   = true
+band    = "lpd433"
+
+panels = [
+    { name = "header_slim",  position = "top", height = 4 },
+    { name = "listen",       position = "top" },
+    { name = "listen_dial",  position = "top" },
+    { name = "spectrum",     position = "body" },
+    { name = "waterfall",    position = "body" },
+    { name = "listen_sound", position = "right", width_pct = 24 },
+    { name = "footer",       position = "bottom" },
+]

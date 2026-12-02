@@ -1731,6 +1731,27 @@ mod tests {
         );
     }
 
+    /// The Marine band's Listen view the same way, listening to channel 16
+    /// with the radio at 156.5 MHz, to the path in `LISTEN_BAND_HTML`.
+    #[test]
+    #[ignore]
+    fn render_a_listen_band() {
+        let Ok(path) = std::env::var("LISTEN_BAND_HTML") else {
+            return;
+        };
+        let mut m = crate::ui::panels::radio::listen::sample::listening();
+        m.radio.frequency = 156_500_000;
+        m.listen.rds = None;
+        m.listen.names.clear();
+        m.listen.tuning = Some(crate::state::listen::ListenTuning {
+            mode: crate::signal::listen::ListenMode::Nfm,
+            hz: 156_800_000,
+            bandwidth_hz: 16_000.0,
+            deemphasis: crate::signal::listen::Deemphasis::Us50,
+        });
+        render_html("listen_marine", m, &path);
+    }
+
     /// The FT8 Lab's Signal view the same way, on real decodes with their
     /// traces, to the path in `FT8_LAB_HTML` (and the text beside it, `.txt`).
     #[test]
@@ -1811,6 +1832,8 @@ mod tests {
         let ui = crate::ui::UiState {
             active_preset: preset.into(),
             section: engine.scope().map(|s| s.id.clone()).unwrap_or_default(),
+            listen_screen: engine.lists_panel("listen"),
+            listen_band: engine.band(),
             ..crate::ui::UiState::default()
         };
         let theme = crate::Theme::sdr();

@@ -89,6 +89,10 @@ pub struct App {
     /// Whether the stream's own end, if it has one, was already answered
     /// with the key that starts it again: said once per end.
     pub(super) end_answered: bool,
+    /// The band the screen last opened on, so a layout that names one
+    /// starts its listening once, when it comes on screen, and not again
+    /// each frame.
+    pub(super) band_opened: Option<&'static str>,
     /// What could not be saved when the session ended, and why: said once
     /// the terminal is restored, as a warning, since the session itself
     /// ended as asked.
@@ -483,6 +487,31 @@ impl App {
         }
     }
 
+    /// A band's layout came on screen: listen on its start channel in its
+    /// mode and width, unless what is listened to is on the band already.
+    fn open_band(&self, band: &'static crate::signal::listen::bands::Band, hz: Option<u64>) {
+        use crate::engine::command::{Command, Reply};
+        use crate::signal::listen::settings::ListenSetting;
+        let Some(core) = self.core.as_ref() else {
+            return;
+        };
+        if hz.is_some_and(|hz| band.contains(hz as f64)) {
+            return;
+        }
+        let line = match core.apply(Command::Listen {
+            setting: ListenSetting {
+                mode: band.mode,
+                hz: band.start_hz,
+                bandwidth_hz: Some(band.bandwidth_hz),
+                deemphasis_us: None,
+            },
+        }) {
+            Reply::Applied { detail } => format!("Listen: {}: {detail}", band.title),
+            Reply::Refused { reason } => format!("Listen refused: {reason}"),
+        };
+        self.note(line);
+    }
+
     /// A line in the app's own log, from outside the event loop.
     pub fn note(&self, line: impl Into<String>) {
         self.state
@@ -559,6 +588,17 @@ impl App {
             .unwrap_or_default();
         ui.section = section;
         ui.active_preset = active_preset.clone();
+        ui.listen_screen = self.engine.lists_panel("listen");
+        let band = self.engine.band().filter(|_| ui.listen_screen);
+        if band.map(|b| b.id) != self.band_opened {
+            self.band_opened = band.map(|b| b.id);
+            ui.listen_step_hz = None;
+            ui.listen_digit = None;
+            if let Some(b) = band {
+                self.open_band(b, m.listen.tuning.map(|t| t.hz));
+            }
+        }
+        ui.listen_band = band;
         ui.preset_names = self.engine.preset_names();
         // The footer names the keys that work right now, and the digits are
         // scoped, so it reads the active section rather than keeping a table.

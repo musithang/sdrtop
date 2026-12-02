@@ -29,7 +29,10 @@ use crate::engine::view::listen::Listen;
 use crate::engine::view::{Clock, Group};
 use crate::signal::listen::settings::Demodulation;
 
-/// The Listen screen's layout, by its name.
+/// The Listen screen's layout for any frequency, by its name. The screen
+/// itself is known by its `listen` panel, not by this name; the tests open
+/// it by name.
+#[cfg(test)]
 pub const PRESET: &str = "listen";
 
 /// The engine's listening readings, now.
@@ -44,7 +47,7 @@ pub(crate) fn readings(state: &crate::ui::View<'_>) -> Group<Listen> {
 pub fn instrument_window(state: &crate::ui::View<'_>) -> (usize, Option<f64>) {
     let own = (state.waterfall.hz_zoom as usize).max(1);
     match state.listen.tuning {
-        Some(t) if state.ui.active_preset == PRESET => {
+        Some(t) if state.ui.listen_screen => {
             let rate = state.radio.config_sample_rate;
             let zoom = (rate / (10.0 * t.bandwidth_hz)).floor().max(1.0) as usize;
             (zoom.max(own), Some(t.hz as f64))
@@ -82,9 +85,12 @@ pub fn bandwidths(mode: Demodulation) -> &'static [f64] {
     }
 }
 
-/// The step in force for `mode`: the one chosen, if it is one of the mode's,
-/// else the mode's own.
+/// The step in force for `mode`: on a band, the band's raster; else the one
+/// chosen, if it is one of the mode's, else the mode's own.
 pub fn step(ui: &crate::ui::UiState, mode: Demodulation) -> u64 {
+    if let Some(b) = ui.listen_band {
+        return b.step_hz;
+    }
     ui.listen_step_hz
         .filter(|s| steps(mode).contains(s))
         .unwrap_or(steps(mode)[0])
