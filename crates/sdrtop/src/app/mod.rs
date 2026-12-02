@@ -366,6 +366,40 @@ impl App {
         self.unsaved.as_deref()
     }
 
+    /// Start receiving and listen to `mode` at `hz`, as `--listen` asks:
+    /// what was done goes in the log, and a refusal comes back with why.
+    pub fn listen_from_start(&self, mode: &str, hz: u64) -> Result<(), String> {
+        use crate::engine::command::{Command, Reply};
+        use crate::signal::listen::settings::{Demodulation, ListenSetting};
+        let core = self
+            .core
+            .as_ref()
+            .ok_or_else(|| "there is no radio to listen with".to_string())?;
+        let mode = match mode {
+            "am" => Demodulation::Am,
+            "nfm" => Demodulation::Nfm,
+            "wfm" => Demodulation::Wfm,
+            other => return Err(format!("{other} is not a mode: am, nfm or wfm")),
+        };
+        if let Reply::Refused { reason } = core.apply(Command::Stream { on: true }) {
+            return Err(reason);
+        }
+        match core.apply(Command::Listen {
+            setting: ListenSetting {
+                mode,
+                hz,
+                bandwidth_hz: None,
+                deemphasis_us: None,
+            },
+        }) {
+            Reply::Applied { detail } => {
+                self.note(format!("Listen: {detail}"));
+                Ok(())
+            }
+            Reply::Refused { reason } => Err(reason),
+        }
+    }
+
     /// A line in the app's own log, from outside the event loop.
     pub fn note(&self, line: impl Into<String>) {
         self.state

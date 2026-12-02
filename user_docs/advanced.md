@@ -28,6 +28,7 @@ sdrtop --gain 54                 # or a total, placed front stage first
 sdrtop --device rtlsdr           # pin a backend: hackrf | rtlsdr | airspy | airspyhf | soapy
 sdrtop --theme nord              # see themes.md
 sdrtop --config ~/my-config.toml # use a different config file
+sdrtop --listen wfm:92.8M        # straight to the speakers: am, nfm or wfm
 ```
 
 `--lna` and `--vga` are still there and still work, setting the first and second
@@ -39,6 +40,14 @@ Flags override the config file, and they're applied before the device is opened,
 so `--frequency` and `--gain` take effect on the very first frame rather than
 after a retune. If `--gain` names a stage your radio doesn't have, the log says
 so at startup and lists the ones it does have.
+
+`--listen` starts the radio receiving and puts the station on the speakers,
+no keys pressed. The frequency is plain Hz or has a k, M or G on it, and if the
+channel sits outside what the radio is taking in, sdrtop retunes so it fits and
+the log says where it went. Ask for something the radio can't reach and it
+won't start at all: it tells you why and exits, which beats a screen full of
+nothing. Sound needs a build with the `audio` feature; the release tarball has
+it, a plain `cargo build` doesn't, and the log will tell you which one you've got.
 
 `--config` is the one worth remembering. It swaps the whole settings file, which
 makes it the clean way to keep a throwaway experiment (a layout you're testing, a

@@ -119,6 +119,7 @@ fn application_result(result: io::Result<()>) -> Result<()> {
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
+    let listen = cli.listen.clone();
 
     let config_path = cli.config.or_else(default_config_path);
     // One read of the file: the terminal's blocks and the engine's.
@@ -252,6 +253,16 @@ async fn main() -> Result<()> {
     if let Some(why) = log_problem {
         app.note(why);
     }
+    if let Some(l) = &listen {
+        if let Err(why) = app.listen_from_start(&l.mode, l.hz) {
+            restore_stderr(saved_stderr);
+            disable_raw_mode()?;
+            execute!(terminal.backend_mut(), LeaveAlternateScreen)?;
+            terminal.show_cursor()?;
+            eprintln!("sdrtop: --listen {}:{} Hz: {why}", l.mode, l.hz);
+            std::process::exit(1);
+        }
+    }
     let result = app.run(&mut terminal);
 
     restore_stderr(saved_stderr);
@@ -270,6 +281,37 @@ mod cli_tests {
     use super::{application_result, Cli};
     use clap::CommandFactory;
     use std::io;
+
+    /// **`--listen` takes a mode and a frequency as people write them**, and
+    /// refuses anything else with what it wants.
+    #[test]
+    fn listen_takes_a_mode_and_a_frequency_as_people_write_them() {
+        use super::cli::{parse_hz, parse_listen, ListenArg};
+        let wfm = |hz| ListenArg {
+            mode: "wfm".into(),
+            hz,
+        };
+        assert_eq!(parse_listen("wfm:92.8M"), Ok(wfm(92_800_000)));
+        assert_eq!(parse_listen("WFM:92.8m"), Ok(wfm(92_800_000)));
+        assert_eq!(parse_listen("wfm:92800000"), Ok(wfm(92_800_000)));
+        assert_eq!(parse_hz("145500k"), Ok(145_500_000));
+        assert_eq!(parse_hz("1.2G"), Ok(1_200_000_000));
+        assert_eq!(parse_hz("446.00625 MHz"), Ok(446_006_250));
+        assert_eq!(parse_hz("446.00625M"), Ok(446_006_250));
+        assert_eq!(parse_hz("100.0 Hz"), Ok(100));
+        assert!(parse_listen("92.8M")
+            .unwrap_err()
+            .contains("a mode and a frequency"));
+        assert!(parse_listen("fm:92.8M")
+            .unwrap_err()
+            .contains("am, nfm or wfm"));
+        assert!(parse_listen("wfm:-3M")
+            .unwrap_err()
+            .contains("not a frequency"));
+        assert!(parse_listen("wfm:lots")
+            .unwrap_err()
+            .contains("not a frequency"));
+    }
 
     /// **With no radio found, the message says where the libraries'
     /// messages went**: they were sent to the log while sdrtop looked, and a

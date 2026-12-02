@@ -17,11 +17,14 @@
 //! - `udp`: the sound as gqrx sends it, for the decoders that read gqrx.
 //!   Sent by the listening worker as it makes the sound, at the radio's
 //!   pace, since a socket has no clock to follow.
+//! - `tcp`: the same bytes to every client that connects, each behind a
+//!   queue of its own, so a slow one loses its own sound and stalls nobody.
 //! - `wav`: the same sound into a WAV, with a journal of what it was
 //!   listened to as, written on a thread of its own so a slow disk never
 //!   holds the worker.
 
 pub mod layout;
 pub mod speakers;
+pub mod tcp;
 pub mod udp;
 pub mod wav;

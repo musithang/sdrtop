@@ -170,6 +170,15 @@ pub enum SinkSetting {
         to: Option<String>,
         stereo: Option<bool>,
     },
+    /// The same bytes over TCP, to every client that connects, each behind
+    /// a queue of its own so a slow one loses its own sound and stalls
+    /// nobody. `listen` is `host:port`, 127.0.0.1:7356 (this machine only)
+    /// when left out; `stereo` as for UDP.
+    Tcp {
+        on: bool,
+        listen: Option<String>,
+        stereo: Option<bool>,
+    },
 }
 
 /// The mode as it is written: `NFM`.

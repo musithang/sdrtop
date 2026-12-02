@@ -329,7 +329,14 @@ pub fn plan(m: &SdrMetrics, command: &Command) -> Result<Planned, String> {
                 stereo,
             } => crate::audio::udp::UdpTarget::parse(to.as_deref(), stereo.unwrap_or(false))
                 .map(|_| Planned::as_asked(command)),
-            crate::signal::listen::settings::SinkSetting::Udp { on: false, .. } => {
+            crate::signal::listen::settings::SinkSetting::Tcp {
+                on: true,
+                listen,
+                stereo,
+            } => crate::audio::tcp::TcpTarget::parse(listen.as_deref(), stereo.unwrap_or(false))
+                .map(|_| Planned::as_asked(command)),
+            crate::signal::listen::settings::SinkSetting::Udp { on: false, .. }
+            | crate::signal::listen::settings::SinkSetting::Tcp { on: false, .. } => {
                 Ok(Planned::as_asked(command))
             }
         },
@@ -750,6 +757,31 @@ impl Engine {
                         detail: match target {
                             Some(t) => format!("the sound goes over UDP to {}", t.words()),
                             None => "no sound over UDP".to_string(),
+                        },
+                    }
+                }
+                crate::signal::listen::settings::SinkSetting::Tcp { on, listen, stereo } => {
+                    let target = if on {
+                        // Planned: an address and port.
+                        match crate::audio::tcp::TcpTarget::parse(
+                            listen.as_deref(),
+                            stereo.unwrap_or(false),
+                        ) {
+                            Ok(t) => Some(t),
+                            Err(reason) => return Reply::Refused { reason },
+                        }
+                    } else {
+                        None
+                    };
+                    self.lock().listen.tcp = target;
+                    Reply::Applied {
+                        detail: match target {
+                            Some(t) => format!(
+                                "the sound is served over TCP on {}, {} 16-bit at 48 kHz",
+                                t.listen,
+                                if t.stereo { "stereo" } else { "mono" }
+                            ),
+                            None => "no sound over TCP".to_string(),
                         },
                     }
                 }
@@ -1203,6 +1235,31 @@ mod tests {
             serde_json::json!({"command": "audio_sink", "sink": "udp", "on": false}),
         ));
         assert_eq!(engine.snapshot().listen.udp, None);
+    }
+
+    #[test]
+    fn tcp_is_switched_by_command_on_loopback_unless_told_otherwise() {
+        let (engine, _) = on_2m();
+        let tcp = |v: serde_json::Value| -> Command { serde_json::from_value(v).unwrap() };
+        let Reply::Applied { detail } = engine.apply(tcp(
+            serde_json::json!({"command": "audio_sink", "sink": "tcp", "on": true}),
+        )) else {
+            panic!("refused")
+        };
+        assert_eq!(
+            detail,
+            "the sound is served over TCP on 127.0.0.1:7356, mono 16-bit at 48 kHz"
+        );
+        let Reply::Refused { reason } = engine.apply(tcp(
+            serde_json::json!({"command": "audio_sink", "sink": "tcp", "on": true, "listen": "*:7356"}),
+        )) else {
+            panic!("applied")
+        };
+        assert!(reason.contains("not an address and port"), "{reason}");
+        engine.apply(tcp(
+            serde_json::json!({"command": "audio_sink", "sink": "tcp", "on": false}),
+        ));
+        assert_eq!(engine.snapshot().listen.tcp, None);
     }
 
     #[test]

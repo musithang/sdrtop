@@ -75,6 +75,8 @@ Recordings go to $XDG_DATA_HOME/sdrtop/ instead when that is set, and with
         "  sdrtop
       the radio plugged in; with several, a list to pick from
   sdrtop --device rtlsdr --frequency 100000000
+  sdrtop --listen wfm:92.8M
+      straight to the speakers: the radio receives, tuned to hear it
   sdrtop --gain LNA=24,VGA=30 --theme nord
   sdrtop --device soapy=driver=lime
   sdrtop --device tinysa=/dev/ttyACM0?input=low
@@ -172,4 +174,61 @@ pub struct Cli {
     /// named without its .toml; it is looked for before the built-ins.
     #[arg(long, value_name = "THEME")]
     pub theme: Option<String>,
+
+    /// Listen from the start, through the speakers: am, nfm or wfm, and a frequency, e.g. wfm:92.8M
+    ///
+    /// The frequency is in Hz, or with k, M or G after it (92.8M, 145500k).
+    /// The radio starts receiving and is tuned so the channel can be heard,
+    /// at the mode's own bandwidth. A channel it cannot hear stops sdrtop
+    /// with the reason. The sound needs a build with the audio feature,
+    /// which the release has; without it, the log says so.
+    #[arg(long, value_name = "MODE:FREQ", value_parser = parse_listen)]
+    pub listen: Option<ListenArg>,
+}
+
+/// What `--listen` asks for: a mode by its name, and a frequency in Hz.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ListenArg {
+    pub mode: String,
+    pub hz: u64,
+}
+
+/// `wfm:92.8M` as a mode and a frequency, or why it is neither.
+pub(crate) fn parse_listen(s: &str) -> Result<ListenArg, String> {
+    let (mode, freq) = s
+        .split_once(':')
+        .ok_or_else(|| format!("{s}: give a mode and a frequency, such as wfm:92.8M"))?;
+    let mode = mode.trim().to_ascii_lowercase();
+    if !["am", "nfm", "wfm"].contains(&mode.as_str()) {
+        return Err(format!("{mode} is not a mode: am, nfm or wfm"));
+    }
+    Ok(ListenArg {
+        mode,
+        hz: parse_hz(freq)?,
+    })
+}
+
+/// `92.8M`, `145500k`, `1.2G` or `92800000` as Hz. A frequency is never
+/// below a hertz, so `m` is mega here as well.
+pub(crate) fn parse_hz(s: &str) -> Result<u64, String> {
+    let t = s.trim();
+    let t = t
+        .strip_suffix("Hz")
+        .or_else(|| t.strip_suffix("hz"))
+        .unwrap_or(t)
+        .trim();
+    let (number, scale) = match t.chars().last() {
+        Some('k' | 'K') => (&t[..t.len() - 1], 1e3),
+        Some('m' | 'M') => (&t[..t.len() - 1], 1e6),
+        Some('g' | 'G') => (&t[..t.len() - 1], 1e9),
+        _ => (t, 1.0),
+    };
+    let hz = number
+        .trim()
+        .parse::<f64>()
+        .ok()
+        .map(|v| (v * scale).round())
+        .filter(|hz| hz.is_finite() && *hz >= 1.0 && *hz < u64::MAX as f64)
+        .ok_or_else(|| format!("{s} is not a frequency: give Hz, or k, M or G, such as 92.8M"))?;
+    Ok(hz as u64)
 }

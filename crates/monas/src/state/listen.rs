@@ -83,6 +83,8 @@ pub struct ListenState {
     pub sinks: BTreeMap<String, Result<String, String>>,
     /// Where the sound is sent over UDP, when it is.
     pub udp: Option<crate::audio::udp::UdpTarget>,
+    /// Where the sound is served over TCP, when it is.
+    pub tcp: Option<crate::audio::tcp::TcpTarget>,
     /// The feed's account. Its gaps are each a fade in the sound.
     pub feed: PagerFeed,
 }
@@ -99,6 +101,7 @@ impl Default for ListenState {
             output: Output::default(),
             sinks: BTreeMap::new(),
             udp: None,
+            tcp: None,
             feed: PagerFeed::default(),
         }
     }

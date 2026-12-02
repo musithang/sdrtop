@@ -25,6 +25,7 @@ use rustfft::num_complex::Complex;
 use super::clock::ClockFollower;
 use super::ring::{SoundRing, RATE_HZ, TARGET_S};
 use super::{Channel, Demodulator, RateConverter, Sound, Squelch, SquelchKind};
+use crate::audio::tcp::{TcpSink, TcpTarget};
 use crate::audio::udp::{UdpSink, UdpTarget};
 use crate::audio::wav::{Label, SoundTap};
 use crate::hardware::{SampleGeometry, StreamBlock};
@@ -38,6 +39,8 @@ const FADE_S: f64 = 0.005;
 const VOLUME_S: f64 = 0.01;
 /// The name the UDP sink goes by among the sinks.
 pub const UDP_SINK: &str = "udp";
+/// The name the TCP server goes by among the sinks.
+pub const TCP_SINK: &str = "tcp";
 /// How much one block moves the load reading, as the pager's.
 const LOAD_ALPHA: f64 = 0.05;
 /// The feed's depth, blocks: a quarter of a second at a fast radio's rate
@@ -184,6 +187,8 @@ struct Session {
     load: Option<f64>,
     /// The UDP sink, or why it could not be opened, with what was asked.
     udp: Option<Result<UdpSink, (UdpTarget, String)>>,
+    /// The TCP server, or why it could not listen, with what was asked.
+    tcp: Option<Result<TcpSink, (TcpTarget, String)>>,
     /// Where a recording takes the sound, while one runs.
     tap: Option<Arc<SoundTap>>,
 }
@@ -206,12 +211,13 @@ impl Session {
             right: Vec::new(),
             load: None,
             udp: None,
+            tcp: None,
             tap: None,
         }
     }
 
     fn block(&mut self, b: &StreamBlock, state: &Mutex<SdrMetrics>, ring: &SoundRing) {
-        let (tuning, squelch, volume, udp) = {
+        let (tuning, squelch, volume, udp, tcp) = {
             let m = state.lock().unwrap_or_else(|e| e.into_inner());
             let l = &m.listen;
             (
@@ -219,8 +225,20 @@ impl Session {
                 l.squelch,
                 if l.muted { 0.0 } else { l.volume },
                 l.udp,
+                l.tcp,
             )
         };
+        // And the TCP server, the same way.
+        if self
+            .tcp
+            .as_ref()
+            .map(|u| u.as_ref().map_or_else(|(t, _)| *t, |s| s.target()))
+            != tcp
+        {
+            // The old server lets its port go before a new one takes it.
+            self.tcp = None;
+            self.tcp = tcp.map(|t| TcpSink::open(t).map_err(|why| (t, why)));
+        }
         // The UDP socket follows what is asked: opened, moved or closed.
         if self
             .udp
@@ -321,6 +339,9 @@ impl Session {
         if let Some(Ok(udp)) = &mut self.udp {
             udp.send(&self.left, &self.right);
         }
+        if let Some(Ok(tcp)) = &mut self.tcp {
+            tcp.send(&self.left, &self.right);
+        }
         if let Some(tap) = &self.tap {
             tap.offer(
                 &self.left,
@@ -409,6 +430,19 @@ impl Session {
             }
             None => {
                 l.sinks.remove(UDP_SINK);
+            }
+        }
+        match &self.tcp {
+            Some(Ok(t)) => {
+                let (clients, lost) = t.clients();
+                l.sinks
+                    .insert(TCP_SINK.into(), Ok(t.target().words(clients, lost)));
+            }
+            Some(Err((_, why))) => {
+                l.sinks.insert(TCP_SINK.into(), Err(why.clone()));
+            }
+            None => {
+                l.sinks.remove(TCP_SINK);
             }
         }
     }
@@ -743,6 +777,84 @@ mod tests {
             );
         }
         assert_eq!(recorded, received(&listener));
+    }
+
+    /// A TCP client gets what UDP sends; an address already taken is said
+    /// among the sinks, and the rest keeps working.
+    #[test]
+    fn tcp_serves_what_udp_sends_and_says_when_it_cannot_listen() {
+        use std::io::Read;
+        let udp = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let at: std::net::SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
+        let mut m = listening(CENTRE - 50_000);
+        m.listen.udp = Some(UdpTarget {
+            to: udp.local_addr().unwrap(),
+            stereo: false,
+        });
+        m.listen.tcp = Some(TcpTarget {
+            listen: at,
+            stereo: false,
+        });
+        let state = Mutex::new(m);
+        let ring = SoundRing::new();
+        let mut session = Session::new(geometry());
+        let bs = blocks(&nfm(-50_000.0, 0.5));
+        session.block(&bs[0], &state, &ring);
+        let mut client = std::net::TcpStream::connect(at).unwrap();
+        // Until the server has taken the client, nothing is sent to it.
+        let t = Instant::now();
+        while session.tcp.as_ref().unwrap().as_ref().unwrap().clients().0 == 0 {
+            assert!(
+                t.elapsed() < std::time::Duration::from_secs(2),
+                "never accepted"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let before = received(&udp).len();
+        for b in &bs[1..] {
+            session.block(b, &state, &ring);
+        }
+        let sent: Vec<i16> = received(&udp);
+        let sinks = state.lock().unwrap().listen.sinks.clone();
+        assert!(
+            sinks
+                .get(TCP_SINK)
+                .is_some_and(|s| s.as_ref().is_ok_and(|w| w.ends_with("1 client"))),
+            "{sinks:?}"
+        );
+        session.tcp = None;
+        let mut bytes = Vec::new();
+        client.read_to_end(&mut bytes).unwrap();
+        let got: Vec<i16> = bytes
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|b| i16::from_le_bytes(*b))
+            .collect();
+        assert!(before > 0);
+        assert_eq!(got, sent);
+
+        // Taken by someone else: said, and listening goes on.
+        let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        state.lock().unwrap().listen.tcp = Some(TcpTarget {
+            listen: taken.local_addr().unwrap(),
+            stereo: false,
+        });
+        session.block(&bs[1], &state, &ring);
+        let m = state.into_inner().unwrap();
+        assert!(
+            m.listen.sinks.get(TCP_SINK).is_some_and(|s| s
+                .as_ref()
+                .is_err_and(|w| w.starts_with("cannot serve the sound"))),
+            "{:?}",
+            m.listen.sinks
+        );
+        assert_eq!(m.listen.silent_why, None);
     }
 
     #[test]

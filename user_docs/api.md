@@ -396,6 +396,7 @@ Where the sound goes, as the audio_sink command takes it.
 | Name | Fields | |
 |---|---|---|
 | `"sink": "udp"` | `on`: boolean<br>`to`: string or null<br>`stereo`: boolean or null | UDP datagrams as gqrx sends them: 48 kHz, signed 16-bit little-endian, the sound before the volume. `to` is `host:port`, 127.0.0.1:7355 when left out; `stereo` sends left and right interleaved, mono (their mean) when left out. |
+| `"sink": "tcp"` | `on`: boolean<br>`listen`: string or null<br>`stereo`: boolean or null | The same bytes over TCP, to every client that connects, each behind a queue of its own so a slow one loses its own sound and stalls nobody. `listen` is `host:port`, 127.0.0.1:7356 (this machine only) when left out; `stereo` as for UDP. |
 
 ### LogLevel
 
