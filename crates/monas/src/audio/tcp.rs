@@ -231,13 +231,20 @@ mod tests {
         .unwrap()
     }
 
+    /// A client, returned once the sink has taken it: until then a stretch
+    /// sent goes to the others only, and this one never sees it.
+    ///
+    /// Waiting for "any client" (and then a fixed while) was a guess that
+    /// held for the first client only: the second found the first already
+    /// counted, and on a slow machine missed the first stretches sent.
     fn connect(s: &TcpSink) -> TcpStream {
+        let before = s.clients().0;
         let c = TcpStream::connect(s.local()).unwrap();
         c.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
         let t = Instant::now();
-        while s.clients().0 == 0 || t.elapsed() < ACCEPT_POLL * 2 {
+        while s.clients().0 <= before {
             std::thread::sleep(Duration::from_millis(5));
-            if t.elapsed() > Duration::from_secs(2) {
+            if t.elapsed() > Duration::from_secs(5) {
                 panic!("never accepted");
             }
         }
