@@ -19,9 +19,11 @@ keywords = ["sdr", "hackrf", "rtl-sdr", "soapysdr", "tui"]
 categories = ["command-line-utilities", "hardware-support", "science"]
 
 [features]
-# Sound through the speakers. Off by default, so building sdrtop still needs
-# no library at all; the release tarball turns it on, and on Linux it then
-# links libasound.
+# Sound through the speakers, on unless asked otherwise. On Linux it links
+# libasound, so building needs the ALSA headers (libasound2-dev,
+# alsa-lib-devel or alsa-lib); `--no-default-features` builds a silent
+# sdrtop that needs no library at all.
+default = ["audio"]
 audio = ["monas/audio"]
 
 [dependencies]

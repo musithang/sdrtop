@@ -360,6 +360,13 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      # Publishing builds each crate first, and sdrtop has sound by default,
+      # which links libasound.
+      - name: Install the ALSA headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev pkg-config
+
       - name: Exchange the OIDC token for a crates.io token
         id: auth
         uses: rust-lang/crates-io-auth-action@v1

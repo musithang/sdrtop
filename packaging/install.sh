@@ -725,14 +725,13 @@ if [ -z "$BINARY" ]; then
     # two that cost no build time are asked for here, as the tarball has them;
     # the link-time optimisation is left out, because on a Raspberry Pi it
     # costs more memory and time than the megabytes it saves.
-    # sdrtop plays through the speakers when it is built with its `audio`
-    # feature, which on Linux needs the ALSA headers; macOS has its sound
-    # built in. Without the headers it is built silent, and says how to fix
-    # that, rather than failing the whole install over sound.
+    # sdrtop plays through the speakers by default, which on Linux needs the
+    # ALSA headers to build; macOS has its sound built in. Without the headers
+    # it is built silent (--no-default-features), and says how to fix that,
+    # rather than failing the whole install over sound.
     sound_args=""
-    if [ "$OS" = Darwin ] || pkg-config --exists alsa 2>/dev/null; then
-        sound_args="--features audio"
-    else
+    if [ "$OS" != Darwin ] && ! pkg-config --exists alsa 2>/dev/null; then
+        sound_args="--no-default-features"
         warn "no ALSA headers (libasound2-dev, alsa-lib-devel or alsa-lib): sdrtop is built without sound; install them and run this again to hear it"
     fi
     run_cargo_install() {

@@ -180,8 +180,8 @@ pub struct Cli {
     /// The frequency is in Hz, or with k, M or G after it (92.8M, 145500k).
     /// The radio starts receiving and is tuned so the channel can be heard,
     /// at the mode's own bandwidth. A channel it cannot hear stops sdrtop
-    /// with the reason. The sound needs a build with the audio feature,
-    /// which the release has; without it, the log says so.
+    /// with the reason. A build with `--no-default-features` has no sound,
+    /// and the log says so.
     #[arg(long, value_name = "MODE:FREQ", value_parser = parse_listen)]
     pub listen: Option<ListenArg>,
 }

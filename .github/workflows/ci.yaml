@@ -105,13 +105,15 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      # The release builds sdrtop with local sound, the default build without
-      # it: both must lint, and the sound's own tests run with it on.
-      - name: Clippy with local sound
-        run: cargo clippy -p sdrtop --features audio --all-targets -- -D warnings
+      # sdrtop builds with local sound by default, and the workspace build
+      # above carries it to every crate. The silent build is what
+      # `--no-default-features` gives anyone without the ALSA headers: it must
+      # lint too, and the sound's tests run once without it.
+      - name: Clippy without local sound
+        run: cargo clippy -p sdrtop --no-default-features --all-targets -- -D warnings
 
-      - name: Test with local sound
-        run: "cargo test -p monas --features audio --locked audio::"
+      - name: Test without local sound
+        run: "cargo test -p monas --locked audio::"
 
       # A doc comment that links to the item it talks about goes stale without
       # a sound when that item is renamed, removed or gated behind cfg(test):
@@ -192,9 +194,10 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      # CoreAudio, which needs nothing installed.
-      - name: Clippy with local sound
-        run: cargo clippy -p sdrtop --features audio --all-targets -- -D warnings
+      # Local sound is CoreAudio here, on by default and needing nothing
+      # installed; the silent build must lint as well.
+      - name: Clippy without local sound
+        run: cargo clippy -p sdrtop --no-default-features --all-targets -- -D warnings
 
       - name: Test
         run: cargo test --workspace --locked
@@ -244,7 +247,8 @@ jobs:
       - name: Install build tools
         run: |
           apt-get update -qq
-          apt-get install -y --no-install-recommends build-essential ca-certificates curl git
+          # The ALSA headers: sdrtop has sound by default. No SDR library.
+          apt-get install -y --no-install-recommends build-essential ca-certificates curl git libasound2-dev pkg-config
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -275,12 +279,15 @@ jobs:
       # compile this", and the stable job above already proves the tests pass.
       # --all-targets so the test and build-script code is checked too, since
       # that is where a dependency's MSRV bump usually lands first.
-      - name: Check on the declared MSRV
-        run: cargo check --workspace --locked --all-targets
-
-      # cpal's own MSRV is below ours today; this is where a bump would show.
-      - name: Check local sound on the declared MSRV
+      # sdrtop has sound by default, which links libasound.
+      - name: Install the ALSA headers
         run: |
           sudo apt-get update
           sudo apt-get install -y libasound2-dev pkg-config
-          cargo check -p sdrtop --features audio --locked --all-targets
+
+      # With sound, so cpal's own MSRV (below ours today) is checked here.
+      - name: Check on the declared MSRV
+        run: cargo check --workspace --locked --all-targets
+
+      - name: Check the silent build on the declared MSRV
+        run: cargo check -p sdrtop --no-default-features --locked --all-targets

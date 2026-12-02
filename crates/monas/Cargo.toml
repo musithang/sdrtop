@@ -17,8 +17,9 @@ readme = "README.md"
 # from, a test radio, the native backends' test support. Switched on only
 # from `[dev-dependencies]`, so no release build carries them.
 # Local playback through the system's sound (cpal). On Linux it links
-# libasound, so it is off unless a front end asks: sdrtop's release turns it
-# on, monasd never does.
+# libasound, so it is off unless a front end asks: sdrtop asks by default,
+# monasd never does. Built together in one workspace build, monasd gets it
+# too, which is why the release builds the two apart.
 audio = ["dep:cpal"]
 testing = ["monas-ble/testing", "monas-bt/testing", "monas-dsp/testing", "monas-ft8/testing", "monas-pocsag/testing", "monas-rds/testing", "monas-wifi/testing"]
 

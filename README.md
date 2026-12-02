@@ -117,7 +117,7 @@ cargo install sdrtop --locked
 cargo install monasd --locked    # optional: the engine with no screen
 ```
 
-No SDR library is needed to build; each radio's library is loaded at runtime, and a missing one disables only its own backend. Every flag, every distribution and the tarball by hand: **[Getting started](user_docs/getting-started.md)**.
+sdrtop plays sound through your speakers out of the box. On Linux that needs the ALSA headers to build: `libasound2-dev` on Debian and Ubuntu, `alsa-lib-devel` on Fedora, `alsa-lib` on Arch. Don't want sound, or can't install them? `cargo install sdrtop --locked --no-default-features` builds a silent sdrtop that needs no library at all. No SDR library is needed to build either way; each radio's library is loaded at runtime, and a missing one disables only its own backend. Every flag, every distribution and the tarball by hand: **[Getting started](user_docs/getting-started.md)**.
 
 **First run:** sdrtop opens on its menu. `Enter` takes a layout, `Space` starts receiving, `Esc` brings the menu back, `q` quits and saves. Every key: [Keyboard shortcuts](user_docs/keys.md).
 

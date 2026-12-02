@@ -18,6 +18,32 @@ is built on beside it (the `monas` crates, published only so that this line can
 work). Building needs Rust 1.88+ and a C compiler/linker. Native SDR libraries
 are optional at runtime. What [monasd](monasd.md) is for has a page of its own.
 
+### Sound
+
+sdrtop has sound by default: the Listen screen plays through your speakers.
+On Linux, building that needs the ALSA headers, and the build stops with a
+complaint about `alsa` if they are missing:
+
+```sh
+sudo apt install libasound2-dev pkg-config     # Debian, Ubuntu, Raspberry Pi OS
+sudo dnf install alsa-lib-devel pkgconf        # Fedora
+sudo pacman -S alsa-lib pkgconf                # Arch
+```
+
+PipeWire and PulseAudio both serve ALSA programs, so this is the right one
+whatever your desktop runs. A Mac needs nothing.
+
+If you don't want sound, or can't install the headers (a headless box, a
+locked-down machine), build it silent:
+
+```sh
+cargo install sdrtop --locked --no-default-features
+```
+
+A silent sdrtop does everything else the same, and the Listen screen says the
+build has no sound instead of playing it. monasd never plays sound, so it
+needs no flag and no headers.
+
 One quirk, so it doesn't surprise you: a plain `cargo install` builds with
 Cargo's own release settings, because the project's live in the repository
 and don't travel with the crate. The binary comes out just as fast, but
@@ -36,6 +62,10 @@ curl -fsSL https://raw.githubusercontent.com/musithang/sdrtop/main/packaging/ins
 # ...and with SoapySDR, if you have an Airspy Mini, an RSP, a Pluto or a Lime
 curl -fsSL https://raw.githubusercontent.com/musithang/sdrtop/main/packaging/install.sh | sh -s -- --soapy
 ```
+
+The release binary has sound. When the installer has to compile instead, it
+builds with sound if the ALSA headers are there, and silent with a warning
+saying which package to install if they aren't.
 
 The installer puts sdrtop into `/usr/local/bin`, and [monasd](monasd.md)
 beside it: it is small next to the terminal, and the server is the program
@@ -223,7 +253,7 @@ about `lock file version 4`, that's what happened, and rustup is the fix.
 Build and install sdrtop:
 
 ```sh
-# From crates.io, straight onto your PATH
+# From crates.io, straight onto your PATH (with sound; see "Sound" above)
 cargo install sdrtop --locked
 
 # Or from a clone, if you want to poke at the source
