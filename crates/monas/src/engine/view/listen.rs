@@ -107,8 +107,11 @@ pub struct RdsView {
     pub pty: Reading<String>,
     /// Programme identification, the station's code, as four hex digits.
     pub pi: Reading<String>,
-    /// RadioText, when the station sends it.
+    /// RadioText, when the station sends it: while it is still being read,
+    /// the letters so far; `rt_whole` says when it is all there.
     pub rt: Reading<String>,
+    /// Whether all of the RadioText has been read.
+    pub rt_whole: bool,
     /// Whether the decoder holds block sync now.
     pub sync: bool,
     /// Since the last good group, seconds.
@@ -128,6 +131,18 @@ pub struct NameView {
     pub pty: Option<String>,
     /// Since it was last read whole, seconds.
     pub age_s: f64,
+}
+
+/// What you hear, drawn: the spectrogram of the sound after the squelch.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SoundSpectrum {
+    /// The bands' edges, Hz, lowest first: one more than a column's values.
+    pub edges_hz: Vec<f32>,
+    /// The time a column stands for, seconds.
+    pub column_s: f64,
+    /// The columns, oldest first, each a band's power in dB under full scale,
+    /// lowest band first.
+    pub columns: Vec<Vec<f32>>,
 }
 
 /// One place the sound goes.
@@ -173,6 +188,8 @@ pub struct Listen {
     pub rds: Reading<RdsView>,
     /// The names read whole on this run, by frequency, lowest first.
     pub names: Vec<NameView>,
+    /// What you hear, drawn.
+    pub sound_spectrum: Reading<SoundSpectrum>,
     /// The listening feed's account: each gap a fade in the sound.
     pub feed: Feed,
 }
@@ -292,6 +309,17 @@ pub fn listen(m: &SdrMetrics, clock: Clock) -> Group<Listen> {
             .collect(),
         feed: Feed::of(&l.feed),
         rds: rds_view(l, mode, clock),
+        sound_spectrum: Reading::of(
+            l.heard_spectrum
+                .as_ref()
+                .filter(|_| heard.is_some())
+                .map(|h| SoundSpectrum {
+                    edges_hz: h.edges_hz.to_vec(),
+                    column_s: h.column_s,
+                    columns: h.columns.to_vec(),
+                }),
+            silent,
+        ),
         names: l
             .names
             .iter()
@@ -375,6 +403,7 @@ fn rds_view(
             "no PI read yet".to_string()
         }),
         rt: Reading::of(d.rt.clone(), || "no RadioText sent".to_string()),
+        rt_whole: d.rt_whole,
         sync: r.sync,
         age_s: age.as_secs_f64(),
         aged: age > RDS_AGED_AFTER,

@@ -272,6 +272,7 @@ The listening readings, for their route.
 | `sinks` | list of [`SinkView`](#sinkview) | Where the sound goes; empty when nowhere. |
 | `rds` | [`RdsView`](#rdsview) or absent | RDS on the channel listened to. |
 | `names` | list of [`NameView`](#nameview) | The names read whole on this run, by frequency, lowest first. |
+| `sound_spectrum` | [`SoundSpectrum`](#soundspectrum) or absent | What you hear, drawn. |
 | `feed` | [`pager::Feed`](#pagerfeed) | The listening feed's account: each gap a fade in the sound. |
 
 ### Band
@@ -802,7 +803,8 @@ RDS on the channel, as a listener says it: the station's name and what it plays,
 | `ps_whole` | boolean | Whether every letter of the name has been read. |
 | `pty` | string or absent | The programme type, by its name in the European RDS table. |
 | `pi` | string or absent | Programme identification, the station's code, as four hex digits. |
-| `rt` | string or absent | RadioText, when the station sends it. |
+| `rt` | string or absent | RadioText, when the station sends it: while it is still being read, the letters so far; `rt_whole` says when it is all there. |
+| `rt_whole` | boolean | Whether all of the RadioText has been read. |
 | `sync` | boolean | Whether the decoder holds block sync now. |
 | `age_s` | number | Since the last good group, seconds. |
 | `aged` | boolean | Past the few seconds after which the name is said with its age. |
@@ -817,6 +819,16 @@ A station's name as its RDS gave it, where it was heard: what the dial prints, n
 | `ps` | string |  |
 | `pty` | string or null | The programme type, by its name. |
 | `age_s` | number | Since it was last read whole, seconds. |
+
+### SoundSpectrum
+
+What you hear, drawn: the spectrogram of the sound after the squelch.
+
+| Field | Type | |
+|---|---|---|
+| `edges_hz` | list of number | The bands' edges, Hz, lowest first: one more than a column's values. |
+| `column_s` | number | The time a column stands for, seconds. |
+| `columns` | list of list of number | The columns, oldest first, each a band's power in dB under full scale, lowest band first. |
 
 ### Cell
 

@@ -68,6 +68,17 @@ pub struct StationName {
     pub heard: Instant,
 }
 
+/// What you hear, drawn: the spectrogram of the sound after the squelch.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HeardSpectrum {
+    /// The bands' edges, Hz, lowest first.
+    pub edges_hz: std::sync::Arc<Vec<f32>>,
+    /// The columns, oldest first, each a band's power in dB under full scale.
+    pub columns: std::sync::Arc<Vec<Vec<f32>>>,
+    /// The time a column stands for, seconds.
+    pub column_s: f64,
+}
+
 /// The most names remembered: the ones longest unheard go first.
 pub const MAX_NAMES: usize = 64;
 
@@ -112,6 +123,8 @@ pub struct ListenState {
     pub rds: Option<ListenRds>,
     /// The names read whole, by the frequency they were heard on.
     pub names: BTreeMap<u64, StationName>,
+    /// What you hear, drawn.
+    pub heard_spectrum: Option<HeardSpectrum>,
     /// Where the sound is served over TCP, when it is.
     pub tcp: Option<crate::audio::tcp::TcpTarget>,
     /// The feed's account. Its gaps are each a fade in the sound.
@@ -133,6 +146,7 @@ impl Default for ListenState {
             tcp: None,
             rds: None,
             names: BTreeMap::new(),
+            heard_spectrum: None,
             feed: PagerFeed::default(),
         }
     }

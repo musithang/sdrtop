@@ -198,8 +198,14 @@ pub struct RdsData {
     /// Whether every position of [`Self::ps`] has been confirmed: the whole
     /// name, rather than the part of it heard so far.
     pub ps_whole: bool,
-    /// RadioText, up to 64 characters, trimmed of trailing padding.
+    /// RadioText, up to 64 characters, trimmed of trailing padding. Published
+    /// letter by letter, as [`Self::ps`] is; `rt_whole` says when it is all
+    /// there.
     pub rt: Option<String>,
+    /// Whether all of [`Self::rt`] has been read: its end is known (a 0x0D
+    /// read, or the last position of a full-length message) and every
+    /// position before it confirmed.
+    pub rt_whole: bool,
     /// Groups accepted since the decoder last lost synchronisation. A run that
     /// keeps restarting is the signal that reception is breaking up.
     pub groups_ok: u32,
@@ -591,6 +597,13 @@ impl RdsDecoder {
                 if self.rt.confirmed_any() {
                     self.data.rt = Some(self.rt.text(self.rt_len.max(1)));
                 }
+                // A message shorter than its version's room ends in 0x0D; a
+                // full one is padded to the last position (IEC 62106).
+                let room = if version_b { 32 } else { 64 };
+                let end = (0..room)
+                    .find(|&i| self.rt.seen[i] && self.rt.chars[i] == 0x0D)
+                    .or_else(|| self.rt.seen[room - 1].then_some(room));
+                self.data.rt_whole = end.is_some_and(|e| self.rt.seen[..e].iter().all(|&s| s));
             }
             _ => {}
         }
@@ -805,6 +818,33 @@ mod tests {
             }
         }
         assert_eq!(d.data().rt.as_deref(), Some("HELLO WORLD"));
+    }
+
+    /// RadioText is whole once its end is read and every letter before it:
+    /// a message ended by 0x0D, and a full one padded to the last position.
+    #[test]
+    fn radiotext_is_whole_once_its_end_and_every_letter_before_it_are_read() {
+        let send = |d: &mut RdsDecoder, seg: u16, text: &[u8; 4]| {
+            for _ in 0..CONFIRM_COUNT {
+                let c = u16::from_be_bytes([text[0], text[1]]);
+                let dd = u16::from_be_bytes([text[2], text[3]]);
+                for bit in encode_group([0xB201, GROUP_2A | TP | (3 << 5) | seg, c, dd], false) {
+                    d.push_bit(bit);
+                }
+            }
+        };
+        let mut d = RdsDecoder::new();
+        send(&mut d, 1, b"O\r  ");
+        assert!(!d.data().rt_whole, "the end without the beginning");
+        send(&mut d, 0, b"HELL");
+        assert_eq!(d.data().rt.as_deref(), Some("HELLO"));
+        assert!(d.data().rt_whole);
+
+        let mut full = RdsDecoder::new();
+        for seg in 0..16u16 {
+            send(&mut full, seg, b"abcd");
+            assert_eq!(full.data().rt_whole, seg == 15, "segment {seg}");
+        }
     }
 
     #[test]

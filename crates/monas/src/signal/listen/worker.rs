@@ -32,7 +32,7 @@ use crate::hardware::{SampleGeometry, StreamBlock};
 use crate::signal::rds::RdsDecoder;
 use crate::signal::rds_demod::RdsDemod;
 use crate::signal::stream::plan_block;
-use crate::state::listen::{Heard, ListenRds, ListenTuning, StationName, MAX_NAMES};
+use crate::state::listen::{Heard, HeardSpectrum, ListenRds, ListenTuning, StationName, MAX_NAMES};
 use crate::state::SdrMetrics;
 
 /// How long a fade out of the sound, or into it, takes, seconds.
@@ -201,6 +201,9 @@ struct Session {
     /// itself whatever the radio's centre, so only another frequency (or
     /// mode) starts it again.
     rds_for: Option<u64>,
+    /// What you hear, drawn, and the mono sound it is drawn from.
+    spectrogram: Option<super::Spectrogram>,
+    mono: Vec<f32>,
 }
 
 impl Session {
@@ -226,6 +229,8 @@ impl Session {
             rds: None,
             rds_last_group: None,
             rds_for: None,
+            spectrogram: None,
+            mono: Vec::new(),
         }
     }
 
@@ -342,6 +347,20 @@ impl Session {
                     .squelch
                     .gate(level.map(|l| l.snr_db), &mut chain.sound);
                 let s = &chain.sound;
+                // Drawn from what the squelch let through, before the volume.
+                if self
+                    .spectrogram
+                    .as_ref()
+                    .is_none_or(|g| g.rate_hz() != s.rate_hz)
+                {
+                    self.spectrogram = Some(super::Spectrogram::new(s.rate_hz));
+                }
+                self.mono.clear();
+                self.mono
+                    .extend(s.left.iter().zip(&s.right).map(|(l, r)| 0.5 * (l + r)));
+                if let Some(g) = &mut self.spectrogram {
+                    g.take(&self.mono);
+                }
                 let peak = s
                     .left
                     .iter()
@@ -448,6 +467,11 @@ impl Session {
         }
         l.feed.load = self.load;
         l.silent_why = self.chain.as_ref().err().cloned();
+        l.heard_spectrum = self.spectrogram.as_ref().map(|g| HeardSpectrum {
+            edges_hz: g.edges_hz(),
+            columns: std::sync::Arc::new(g.columns().iter().cloned().collect()),
+            column_s: super::heard::COLUMN_S,
+        });
         l.rds = self.rds.as_ref().map(|(_, decoder)| ListenRds {
             data: decoder.data().clone(),
             sync: decoder.locked(),
@@ -1025,6 +1049,29 @@ mod tests {
         assert_eq!(
             m.listen.names.get(&hz).map(|s| s.ps.as_str()),
             Some("DANKO")
+        );
+    }
+
+    /// What you hear is drawn: a 1 kHz tone lights the band 1 kHz falls in,
+    /// the loudest of the column.
+    #[test]
+    fn what_you_hear_is_drawn() {
+        let (_, m) = run(listening(CENTRE - 50_000), &blocks(&nfm(-50_000.0, 1.0)));
+        let h = m.listen.heard_spectrum.expect("nothing drawn");
+        let col = h.columns.last().unwrap();
+        let loudest = (0..col.len())
+            .max_by(|&i, &j| col[i].total_cmp(&col[j]))
+            .unwrap();
+        assert!(
+            (h.edges_hz[loudest]..h.edges_hz[loudest + 1]).contains(&1_000.0),
+            "the loudest band is {}..{} Hz",
+            h.edges_hz[loudest],
+            h.edges_hz[loudest + 1]
+        );
+        assert!(
+            h.columns.len() >= 15,
+            "{} columns in a second",
+            h.columns.len()
         );
     }
 

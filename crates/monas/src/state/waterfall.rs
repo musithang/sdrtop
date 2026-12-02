@@ -51,6 +51,20 @@ impl BinAxis {
         bin_count: usize,
         zoom: usize,
     ) -> Option<BinWindow> {
+        self.window_around(start_hz, span_hz, bin_count, zoom, None)
+    }
+
+    /// The window `zoom` keeps, centred on `focus_hz` rather than on the
+    /// middle of the span when one is given, and held inside the span where
+    /// the focus is near its edge.
+    pub fn window_around(
+        self,
+        start_hz: f64,
+        span_hz: f64,
+        bin_count: usize,
+        zoom: usize,
+        focus_hz: Option<f64>,
+    ) -> Option<BinWindow> {
         if bin_count == 0 || !start_hz.is_finite() || !span_hz.is_finite() || span_hz <= 0.0 {
             return None;
         }
@@ -61,11 +75,16 @@ impl BinAxis {
             1
         };
         let visible = (bin_count / zoom.max(1)).max(minimum).min(bin_count);
-        let first = (bin_count / 2)
-            .saturating_sub(visible / 2)
-            .min(bin_count - visible);
         let intervals = self.interval_count(bin_count)?;
         let bin_hz = span_hz / intervals as f64;
+        let centre = focus_hz
+            .filter(|f| f.is_finite())
+            .map_or(bin_count / 2, |f| {
+                ((f - start_hz) / bin_hz)
+                    .round()
+                    .clamp(0.0, bin_count as f64) as usize
+            });
+        let first = centre.saturating_sub(visible / 2).min(bin_count - visible);
         let visible_intervals = match self {
             Self::FftBins => visible,
             Self::MeasuredPoints => visible.saturating_sub(1),
@@ -150,6 +169,27 @@ impl FftFrame {
     pub fn window_for_bins(&self, bin_count: usize, zoom: usize) -> Option<BinWindow> {
         self.bin_axis
             .window_from_start(self.axis_start_hz, self.sample_rate, bin_count, zoom)
+    }
+
+    /// [`Self::window`] centred on `focus_hz` when one is given.
+    pub fn window_at(&self, zoom: usize, focus_hz: Option<f64>) -> Option<BinWindow> {
+        self.window_for_bins_at(self.bins_dbfs.len(), zoom, focus_hz)
+    }
+
+    /// [`Self::window_for_bins`] centred on `focus_hz` when one is given.
+    pub fn window_for_bins_at(
+        &self,
+        bin_count: usize,
+        zoom: usize,
+        focus_hz: Option<f64>,
+    ) -> Option<BinWindow> {
+        self.bin_axis.window_around(
+            self.axis_start_hz,
+            self.sample_rate,
+            bin_count,
+            zoom,
+            focus_hz,
+        )
     }
 
     pub fn frequency_of_bin(&self, index: usize) -> Option<f64> {
@@ -359,6 +399,27 @@ mod min_rows_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A window centred on a focus keeps the focus in its middle, and stops
+    /// at the span's edge rather than leaving it.
+    #[test]
+    fn a_focused_window_centres_on_its_focus_and_stays_inside() {
+        let axis = BinAxis::FftBins;
+        let (start, span, bins) = (90_000_000.0, 10_000_000.0, 2000usize);
+        let w = axis
+            .window_around(start, span, bins, 5, Some(92_800_000.0))
+            .unwrap();
+        let mid = w.left_hz + w.span_hz / 2.0;
+        assert!((mid - 92_800_000.0).abs() < 10_000.0, "{mid}");
+        let edge = axis
+            .window_around(start, span, bins, 5, Some(99_900_000.0))
+            .unwrap();
+        assert_eq!(edge.first_bin + edge.bin_count, bins);
+        assert_eq!(
+            axis.window_around(start, span, bins, 5, None),
+            axis.window_from_start(start, span, bins, 5)
+        );
+    }
 
     #[test]
     fn palette_cycle_wraps() {

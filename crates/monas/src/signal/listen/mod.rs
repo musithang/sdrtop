@@ -20,5 +20,9 @@ pub mod settings;
 pub mod worker;
 
 pub use monas_demod::listen::*;
+
+/// The menu section the Listen screen is filed under, by the name the
+/// layouts use.
+pub const SECTION: &str = "listen";
 pub use ring::SoundRing;
 pub use worker::ListenWorker;
