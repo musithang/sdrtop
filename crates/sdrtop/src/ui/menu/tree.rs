@@ -562,6 +562,15 @@ fn radio_table() -> Vec<Node> {
         .hint("POCSAG")
         .about("One-way messages to pocket pagers: hospitals, fire services, and DAPNET, the radio amateurs' own network."),
         heading("LISTEN"),
+        branch(
+            "Any frequency",
+            Radio,
+            vec![group(Radio, crate::signal::listen::SECTION)
+                .hint("AM · NFM · WFM")
+                .about("A receiver to listen with, anywhere the radio reaches: AM, narrow FM and broadcast FM in stereo, the station named by its RDS, through the speakers.")],
+        )
+        .hint("AM · NFM · WFM")
+        .about("Listen to what the radio hears: tune by the big digits, the dial, or a click on the spectrum."),
         soon(
             "FM broadcast",
             "88–108",
@@ -869,7 +878,7 @@ mod tests {
             .filter(|n| !n.later)
             .map(|n| n.title.as_str())
             .collect();
-        assert_eq!(live, ["Pagers", "Digital modes"]);
+        assert_eq!(live, ["Pagers", "Any frequency", "Digital modes"]);
         assert!(first.iter().filter(|n| n.later).all(|n| n.about.is_some()));
         let (tile, path) = tree.locate("radio_ft8").expect("the FT8 view is listed");
         assert_eq!(tile, Tile::Radio);

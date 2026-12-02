@@ -104,7 +104,8 @@ impl Panel for SpectrumPanel {
             return None;
         }
         let fft = state.waterfall.last_fft.as_ref()?;
-        let view = SpectrumView::from_frame(fft, None, state.waterfall.hz_zoom as usize)?;
+        let (zoom, focus) = crate::ui::panels::radio::listen::instrument_window(state);
+        let view = SpectrumView::from_frame(fft, None, zoom, focus)?;
         col_to_freq(column - canvas.x, canvas.width, view.left_hz, view.bw)
             .map(crate::ui::panel::Target::Frequency)
     }
@@ -213,12 +214,79 @@ fn contents(
     // `+` and `-` were dead keys in the standalone `spectrum` preset, and a zoom
     // set on the Command Rail vanished when you pressed `[2]` to look at the same
     // signal larger.
-    let zoom = state.waterfall.hz_zoom as usize;
-    let Some(view) = SpectrumView::from_frame(fft, state.spectrum.hold.clone(), zoom) else {
+    // On the Listen screen the window centres on the listening frequency.
+    let (zoom, focus) = crate::ui::panels::radio::listen::instrument_window(state);
+    let Some(view) = SpectrumView::from_frame(fft, state.spectrum.hold.clone(), zoom, focus) else {
         return;
     };
 
     draw_instrument(f, inner, state, theme, focused, bond, &view, fft, border);
+}
+
+/// On the Listen screen, the pane of glass over the passband: a lighter
+/// field the width of the channel, its two edges, and the squelch as a
+/// dashed line inside it, drawn at the floor of the spectrum plus the margin
+/// it opens at and labelled with that margin over the channel's noise.
+fn passband(
+    f: &mut Frame,
+    canvas: Rect,
+    view: &SpectrumView,
+    vert: &Vertical,
+    state: &crate::ui::View<'_>,
+    floor_dbfs: f32,
+    theme: &crate::Theme,
+) {
+    use crate::ui::panels::radio::listen::PRESET;
+    let Some(t) = state
+        .listen
+        .tuning
+        .filter(|_| state.ui.active_preset == PRESET)
+    else {
+        return;
+    };
+    let n = view.n();
+    let col = |hz: f64| {
+        let x = freq_to_canvas_x(
+            hz.clamp(view.left_hz, view.right_hz()),
+            view.left_hz,
+            view.bw,
+            n,
+        )?;
+        Some(canvas.x + scale::canvas_x_to_col(x, n, canvas.width))
+    };
+    let half = t.bandwidth_hz / 2.0;
+    let (Some(a), Some(b)) = (col(t.hz as f64 - half), col(t.hz as f64 + half)) else {
+        return;
+    };
+    let glass = theme.passband();
+    let edge = Style::default().fg(theme.border_default);
+    let buf = f.buffer_mut();
+    for y in canvas.top()..canvas.bottom() {
+        for x in a..=b.min(canvas.right().saturating_sub(1)) {
+            buf[(x, y)].set_bg(glass);
+        }
+        buf[(a, y)].set_char('▏').set_style(edge.bg(glass));
+        if b < canvas.right() {
+            buf[(b, y)].set_char('▕').set_style(edge.bg(glass));
+        }
+    }
+    if let crate::signal::listen::SquelchKind::Snr { open_db } = state.listen.squelch {
+        let level = floor_dbfs + open_db as f32;
+        let frac = ((vert.max - level) / (vert.max - vert.min)).clamp(0.0, 1.0);
+        let y = canvas.y + (frac * canvas.height.saturating_sub(1) as f32).round() as u16;
+        let dash = Style::default().fg(theme.value_hi).bg(glass);
+        for x in a + 1..b.min(canvas.right()) {
+            if buf[(x, y)].symbol() == " " {
+                buf[(x, y)].set_char('╌').set_style(dash);
+            }
+        }
+        let text = format!("SQL +{open_db:.0} dB");
+        for (x, ch) in (b + 2..).zip(text.chars()) {
+            if x < canvas.right() {
+                buf[(x, y)].set_char(ch).set_fg(theme.value_hi);
+            }
+        }
+    }
 }
 
 /// Border set for the spectrum given its bond. `Bond::Below` drops the bottom
@@ -384,6 +452,7 @@ fn draw_instrument(
         theme,
     );
 
+    passband(f, rows.canvas, view, &vert, state, fft.noise_floor, theme);
     labels::band_plan(f, rows.canvas, view, theme);
     labels::peak_flags(f, rows.canvas, view, &vert, fft.noise_floor, theme);
     labels::marker_labels(f, rows.canvas, view, state, theme);
@@ -487,7 +556,7 @@ mod tests {
             enbw_hz: 100.0,
             bin_axis: crate::state::BinAxis::MeasuredPoints,
         };
-        let view = SpectrumView::from_frame(&frame, None, 1).unwrap();
+        let view = SpectrumView::from_frame(&frame, None, 1, None).unwrap();
 
         for (index, frequency) in frequencies.into_iter().enumerate() {
             assert_eq!(view.freq_of_bin(index), frequency as f64);

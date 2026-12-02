@@ -1,0 +1,22 @@
+# Listen: the radio on the desk. The frequency in big digits, the mode and
+# the station as RDS names it, a dial under a fixed needle, the spectrum and
+# the waterfall with the passband over them, and what you hear, drawn.
+
+section = "listen"
+slot    = 1
+title   = "Kitchen radio"
+blurb   = "AM, NFM and broadcast FM, through the speakers"
+about   = "A receiver to listen with: click the spectrum or press f to listen anywhere in the radio's span, m for the mode, b for the bandwidth. The station's name comes from its RDS; the level is over the channel's own noise. The sound goes to the speakers, and to UDP or TCP for a decoder."
+# Click the spectrum, the waterfall or the dial to listen there, turn the
+# wheel to step, or over a digit to move that digit; Ctrl+O lets it go.
+mouse   = true
+
+panels = [
+    { name = "header_slim",  position = "top", height = 4 },
+    { name = "listen",       position = "top" },
+    { name = "listen_dial",  position = "top" },
+    { name = "spectrum",     position = "body" },
+    { name = "waterfall",    position = "body" },
+    { name = "listen_sound", position = "right", width_pct = 24 },
+    { name = "footer",       position = "bottom" },
+]

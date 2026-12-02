@@ -295,6 +295,11 @@ pub struct UiState {
     /// user preset could break by being called something sensible; the section
     /// is a field a preset **declares**, and this is that field.
     pub section: String,
+    /// The Listen screen's step, Hz; `None` is the mode's own.
+    pub listen_step_hz: Option<u64>,
+    /// The digit of the listening frequency the arrows move in LISTEN's
+    /// focus, as its place (a power of ten, Hz); `None` is the step's.
+    pub listen_digit: Option<u64>,
     /// Names of all defined presets, synced each frame alongside active_preset.
     /// Lets the footer build the lab map from presets that actually exist.
     pub preset_names: Vec<String>,
@@ -505,6 +510,8 @@ impl Default for UiState {
             focused_panel_bindings: &[],
             active_preset: String::new(),
             section: String::new(),
+            listen_step_hz: None,
+            listen_digit: None,
             preset_names: Vec::new(),
             scope: Vec::new(),
             rail_mode: RailMode::default(),

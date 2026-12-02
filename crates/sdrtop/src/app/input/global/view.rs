@@ -66,6 +66,11 @@ pub(in crate::app::input) fn end_focus(
 /// list or an arm of [`reset_positions`].
 #[cfg(test)]
 pub(in crate::app::input) const NO_POSITION: &[&str] = &[
+    // The digit LISTEN's arrows move is a choice of how to tune, kept as the
+    // step is; the dial and the sound have no cursor.
+    "listen",
+    "listen_dial",
+    "listen_sound",
     "iq_diagnostics",
     "rf_chain",
     "timing_vitals",

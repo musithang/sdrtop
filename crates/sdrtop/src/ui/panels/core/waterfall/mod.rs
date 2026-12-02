@@ -157,7 +157,8 @@ impl Panel for WaterfallPanel {
         if !plot.contains(at) {
             return None;
         }
-        let window = top_columns(&state.waterfall, plot)?.window;
+        let instrument = crate::ui::panels::radio::listen::instrument_window(state);
+        let window = top_columns(&state.waterfall, plot, instrument)?.window;
         let frac = ((column - plot.x) as f64 + 0.5) / plot.width as f64;
         Some(crate::ui::panel::Target::Frequency(
             window.left_hz + frac * window.span_hz,
@@ -198,7 +199,18 @@ impl Panel for WaterfallPanel {
         focused: bool,
     ) {
         let border = frame::frame_color(&self.chrome(state), state, focused, theme);
-        contents(f, area, state, theme, focused, Bond::None, area, border);
+        let instrument = crate::ui::panels::radio::listen::instrument_window(state);
+        contents(
+            f,
+            area,
+            state,
+            theme,
+            focused,
+            Bond::None,
+            area,
+            border,
+            instrument,
+        );
     }
 }
 
@@ -230,7 +242,10 @@ fn render(
     let inner = block.inner(area);
     f.render_widget(block, area);
     chrome::corner_accents(f, area, border);
-    contents(f, inner, state, theme, focused, bond, area, border);
+    let instrument = crate::ui::panels::radio::listen::instrument_window(state);
+    contents(
+        f, inner, state, theme, focused, bond, area, border, instrument,
+    );
 }
 
 /// The grid and its axes, drawn into whatever inner rect the caller carved.
@@ -247,6 +262,7 @@ fn contents(
     bond: Bond,
     outer: Rect,
     border: Color,
+    instrument: (usize, Option<f64>),
 ) {
     let bonded = bond == Bond::Above;
     let wf = &state.waterfall;
@@ -287,8 +303,8 @@ fn contents(
     let cols = plot.width as usize;
     let skip_data = skip_data(wf, plot);
 
-    let columns_for_row = |row_bins| columns_for_row(wf, row_bins, cols);
-    let columns = top_columns(wf, plot);
+    let columns_for_row = |row_bins| columns_for_row(wf, row_bins, cols, instrument);
+    let columns = top_columns(wf, plot, instrument);
     let window = columns
         .as_ref()
         .map(|columns| Window {
@@ -323,6 +339,29 @@ fn contents(
         wf.palette,
         theme,
     );
+
+    // On the Listen screen the passband's edges carry down the waterfall,
+    // so a station drifting out of it shows.
+    if let (Some(_), Some(t)) = (instrument.1, state.listen.tuning) {
+        let col = |hz: f64| {
+            let frac = (hz - window.left_hz) / window.bw;
+            (0.0..=1.0)
+                .contains(&frac)
+                .then(|| plot.x + ((frac * cols as f64) as u16).min(plot.width - 1))
+        };
+        let half = t.bandwidth_hz / 2.0;
+        let buf = f.buffer_mut();
+        for (at, ch) in [
+            (col(t.hz as f64 - half), '▏'),
+            (col(t.hz as f64 + half), '▕'),
+        ] {
+            if let Some(x) = at {
+                for y in plot.top()..plot.bottom() {
+                    buf[(x, y)].set_char(ch).set_fg(theme.border_focused);
+                }
+            }
+        }
+    }
 
     // Bonded, the spectrum above already carries the band plan; twice is noise.
     if !bonded {
@@ -403,26 +442,33 @@ fn skip_data(wf: &crate::state::WaterfallState, plot: Rect) -> usize {
 
 /// The columns of the row the grid starts at, which the ruler and the
 /// cursor are drawn by.
-fn top_columns(wf: &crate::state::WaterfallState, plot: Rect) -> Option<Columns> {
+fn top_columns(
+    wf: &crate::state::WaterfallState,
+    plot: Rect,
+    window: (usize, Option<f64>),
+) -> Option<Columns> {
     wf.buffer
         .rows
         .get(skip_data(wf, plot))
-        .and_then(|(_, row)| columns_for_row(wf, row.len(), plot.width as usize))
+        .and_then(|(_, row)| columns_for_row(wf, row.len(), plot.width as usize, window))
 }
 
+/// The columns of a row of `row_bins` bins over `cols` columns, under the
+/// instrument's window (a zoom, and the frequency it centres on, if any).
 fn columns_for_row(
     wf: &crate::state::WaterfallState,
     row_bins: usize,
     cols: usize,
+    (zoom, focus): (usize, Option<f64>),
 ) -> Option<Columns> {
     let (axis, window) = match wf.last_fft.as_ref() {
         Some(frame) => (
             frame.bin_axis,
-            frame.window_for_bins(row_bins, wf.hz_zoom as usize)?,
+            frame.window_for_bins_at(row_bins, zoom, focus)?,
         ),
         None => {
             let axis = crate::state::BinAxis::FftBins;
-            (axis, axis.window(0, 1.0, row_bins, wf.hz_zoom as usize)?)
+            (axis, axis.window(0, 1.0, row_bins, zoom)?)
         }
     };
     Some(Columns::new(window, cols, axis))
@@ -443,12 +489,24 @@ mod tests {
         frame.bins_dbfs = Arc::new(vec![-90.0; 1024]);
         assert!(!state.waterfall.buffer.push(&frame.bins_dbfs));
 
-        let columns = columns_for_row(&state.waterfall, old_row.len(), 64).unwrap();
+        let columns = columns_for_row(
+            &state.waterfall,
+            old_row.len(),
+            64,
+            (state.waterfall.hz_zoom as usize, None),
+        )
+        .unwrap();
         assert_eq!(columns.window.first_bin, 96);
         assert_eq!(columns.window.bin_count, 64);
         assert_eq!(columns.range(0), (96, 97));
         assert_eq!(columns.range(63), (159, 160));
-        assert!(columns_for_row(&state.waterfall, 0, 64).is_none());
+        assert!(columns_for_row(
+            &state.waterfall,
+            0,
+            64,
+            (state.waterfall.hz_zoom as usize, None)
+        )
+        .is_none());
     }
 
     #[test]
@@ -476,7 +534,7 @@ mod tests {
                     f,
                     Rect::new(0, 0, 64, 1),
                     &wf.buffer.rows,
-                    |n| columns_for_row(&wf, n, 64),
+                    |n| columns_for_row(&wf, n, 64, (wf.hz_zoom as usize, None)),
                     None,
                     0,
                     wf.db_min,
@@ -501,7 +559,13 @@ mod tests {
         frame.sample_rate = 3.0;
         frame.bins_dbfs = Arc::new(vec![-90.0; 4]);
 
-        let columns = columns_for_row(&state.waterfall, 4, 4).unwrap();
+        let columns = columns_for_row(
+            &state.waterfall,
+            4,
+            4,
+            (state.waterfall.hz_zoom as usize, None),
+        )
+        .unwrap();
         assert_eq!(columns.window.left_hz, 100_000.0);
         assert_eq!(columns.window.left_hz + columns.window.span_hz, 100_003.0);
     }

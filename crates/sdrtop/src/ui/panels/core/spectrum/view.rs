@@ -57,8 +57,15 @@ impl SpectrumView {
         Self::from_window(bins, peaks, held, window, bin_axis)
     }
 
-    pub fn from_frame(frame: &FftFrame, held: Option<Arc<Vec<f32>>>, zoom: usize) -> Option<Self> {
-        let window = frame.window(zoom)?;
+    /// The frame's bins under `zoom`, centred on `focus_hz` when one is
+    /// given.
+    pub fn from_frame(
+        frame: &FftFrame,
+        held: Option<Arc<Vec<f32>>>,
+        zoom: usize,
+        focus_hz: Option<f64>,
+    ) -> Option<Self> {
+        let window = frame.window_at(zoom, focus_hz)?;
         Self::from_window(
             &frame.bins_dbfs,
             &frame.peak_hold,
@@ -227,7 +234,7 @@ mod tests {
             enbw_hz: 1.0,
             bin_axis: BinAxis::MeasuredPoints,
         };
-        let view = SpectrumView::from_frame(&frame, None, 1).unwrap();
+        let view = SpectrumView::from_frame(&frame, None, 1, None).unwrap();
 
         assert_eq!(view.freq_of_bin(0), 100_000.0);
         assert_eq!(view.freq_of_bin(3), 100_003.0);

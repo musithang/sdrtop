@@ -25,6 +25,7 @@ mod bench;
 mod core;
 mod ft8;
 mod global;
+mod listen;
 mod menu;
 mod net;
 mod pager;
@@ -134,6 +135,33 @@ pub fn handle_mouse(
     }) else {
         return false;
     };
+    if listen::on_listen(state) {
+        match (hit, wheel) {
+            (Some((_, Target::Frequency(_))), Some(up)) => listen::step_listen(state, core, up),
+            (Some((_, Target::Frequency(hz))), None) => {
+                let s = {
+                    let m = metrics(state);
+                    let mode =
+                        m.listen.tuning.map(|t| t.mode.into()).unwrap_or_else(|| {
+                            crate::ui::panels::radio::listen::usual_mode(hz as u64)
+                        });
+                    crate::ui::panels::radio::listen::step(&m.ui, mode)
+                };
+                listen::listen_at(state, core, listen::snapped(hz, s), None, None);
+            }
+            (Some((_, Target::Digit(place))), Some(up)) => {
+                listen::move_place(state, core, place, up)
+            }
+            (Some((_, Target::Digit(place))), None) => metrics(state).ui.listen_digit = Some(place),
+            (Some((_, Target::Mode(mode))), None) => {
+                if let Some(hz) = metrics(state).listen.tuning.map(|t| t.hz) {
+                    listen::listen_at(state, core, hz, Some(mode), None);
+                }
+            }
+            _ => return false,
+        }
+        return true;
+    }
     let Some((_, Target::Frequency(hz))) = hit else {
         return false;
     };
@@ -286,6 +314,10 @@ fn handle_normal(key: KeyEvent, ctx: &mut InputCtx<'_>) -> KeyAction {
         Some("net_wifi_frames") => net::net_wifi_frames(key, ctx),
         Some("command_rail") => rail::command_rail(key, ctx),
         Some("ft8_map") => ft8::ft8_map(key, ctx),
+        Some("listen") => listen::focus(key, ctx),
+        Some("listen_dial") => listen::dial(key, ctx),
+        // Nothing of its own to move: the global keys, focused or not.
+        Some("listen_sound") => global::handle(key, ctx),
         _ => global::handle(key, ctx),
     }
 }
@@ -402,13 +434,17 @@ mod mouse_tests {
     }
 
     #[test]
-    fn the_tuning_desk_captures_the_mouse_and_no_other_layout_does() {
+    fn the_tuning_desk_and_listen_capture_the_mouse_and_no_other_layout_does() {
         let d = desk();
         assert!(d.layout.wants_mouse());
         for name in d.layout.preset_names() {
             let mut layout = crate::app::App::build_ui(&name, &HashMap::new(), None, true).0;
             layout.set_preset(&name);
-            assert_eq!(layout.wants_mouse(), name == "command_rail", "{name}");
+            assert_eq!(
+                layout.wants_mouse(),
+                ["command_rail", "listen"].contains(&name.as_str()),
+                "{name}"
+            );
         }
     }
 

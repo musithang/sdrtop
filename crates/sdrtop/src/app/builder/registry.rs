@@ -133,6 +133,9 @@ impl App {
         registry.register(ui::PagerFacePanel);
         registry.register(ui::PagerInboxPanel);
         registry.register(ui::PagerCardPanel);
+        registry.register(ui::ListenPanel);
+        registry.register(ui::ListenDialPanel);
+        registry.register(ui::ListenSoundPanel);
         registry.register(ui::Ft8MapPanel::new());
         registry.register(ui::Ft8CyclesPanel);
         registry.register(ui::Ft8LadderPanel);
@@ -1711,6 +1714,21 @@ mod tests {
         let mut m = crate::ui::panels::radio::ft8::sample::evening();
         m.ft8.view.selected = Some("JA1VQD".into());
         render_html("radio_ft8", m, &path);
+    }
+
+    /// The Listen view the same way, on a station with its RDS, to the path
+    /// in `LISTEN_VIEW_HTML` (and the text beside it, `.txt`).
+    #[test]
+    #[ignore]
+    fn render_the_listen_view() {
+        let Ok(path) = std::env::var("LISTEN_VIEW_HTML") else {
+            return;
+        };
+        render_html(
+            "listen",
+            crate::ui::panels::radio::listen::sample::listening(),
+            &path,
+        );
     }
 
     /// The FT8 Lab's Signal view the same way, on real decodes with their

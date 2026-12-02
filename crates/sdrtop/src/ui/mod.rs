@@ -72,6 +72,7 @@ pub use panels::radio::ft8::card::Ft8CardPanel;
 pub use panels::radio::ft8::cycles::Ft8CyclesPanel;
 pub use panels::radio::ft8::decodes::Ft8DecodesPanel;
 pub use panels::radio::ft8::map::Ft8MapPanel;
+pub use panels::radio::listen::{ListenDialPanel, ListenPanel, ListenSoundPanel};
 pub use panels::radio::pager::card::PagerCardPanel;
 pub use panels::radio::pager::face::PagerFacePanel;
 pub use panels::radio::pager::inbox::PagerInboxPanel;

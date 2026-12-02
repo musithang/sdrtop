@@ -57,10 +57,14 @@ pub(super) fn handle(key: KeyEvent, ctx: &mut InputCtx<'_>) -> KeyAction {
                 view::enter_focus(ctx, 'o');
             }
         }
-        // NET, locked: the next or previous place this view listens.
-        KeyCode::Left | KeyCode::Right => {
-            radio::step_net_channel(ctx, key.code == KeyCode::Right);
-        }
+        // Listen: the next or previous step. NET, locked: the next or
+        // previous place this view listens.
+        KeyCode::Left | KeyCode::Right => match (super::listen::on_listen(ctx.state), ctx.core) {
+            (true, Some(core)) => {
+                super::listen::step_listen(ctx.state, core, key.code == KeyCode::Right)
+            }
+            _ => radio::step_net_channel(ctx, key.code == KeyCode::Right),
+        },
         KeyCode::Char('f') => radio::begin_frequency_input(ctx),
         KeyCode::Char('s') => radio::begin_sample_rate_input(ctx),
         // Section-scoped, and it declines rather than absorbing: outside NET

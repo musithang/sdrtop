@@ -181,6 +181,33 @@ reason, and `Ctrl+O` again takes it back. Most terminals also let you select
 with `Shift` held down while an app has the mouse, if you'd rather not let go
 at all.
 
+## Listen
+
+The Listen screen (Radio, then Listen) is a receiver. With nothing in focus,
+`←` `→` step the listening frequency by the step, and `f` types a frequency
+to listen to rather than one to tune the radio to. The radio itself only
+moves when the channel would leave what it is taking in, and the log says
+where it went.
+
+`n` focuses the big readout:
+
+| Key | What it does |
+|-----|-------------|
+| `←` `→` | Choose the digit the arrows move (it lights up) |
+| `↑` `↓` | Move that digit, and only that one |
+| `m` | Next mode: AM, NFM, WFM |
+| `b` | Next bandwidth for the mode |
+| `t` | Next step for the mode |
+| `<` `>` | Squelch down or up a dB, in dB over the channel's own noise |
+| `x` | Squelch on or off |
+| `+` `-` | Volume |
+| `0` | Mute, or not |
+
+The mouse works here as on the Tuning desk: click the spectrum, the waterfall
+or the dial to listen there (snapped to the step), turn the wheel over any of
+them to step, turn it over a digit of the readout to move just that digit,
+click a mode to switch to it. `Ctrl+O` lets the mouse go.
+
 ## Gain
 
 | Key | What it does |

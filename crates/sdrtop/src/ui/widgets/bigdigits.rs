@@ -34,6 +34,29 @@ pub fn glyph(c: char) -> [&'static str; 3] {
     }
 }
 
+/// Cell width of a five-row glyph, and its rows.
+pub const GLYPH5_W: usize = 4;
+pub const GLYPH5_ROWS: usize = 5;
+
+/// The five-row sprite for one character: a receiver's readout, for a
+/// frequency with the room for it. The point is two columns wide.
+pub fn glyph5(c: char) -> [&'static str; 5] {
+    match c {
+        '0' => ["▄▀▀▄", "█  █", "█  █", "█  █", " ▀▀ "],
+        '1' => [" ▄█ ", "  █ ", "  █ ", "  █ ", " ▀▀▀"],
+        '2' => ["▄▀▀▄", "   █", " ▄▀ ", "▄▀  ", "▀▀▀▀"],
+        '3' => ["▄▀▀▄", "   █", "  ▀▄", "▄  █", " ▀▀ "],
+        '4' => ["  ▄█", " ▄▀█", "▄▀ █", "▀▀▀█", "   ▀"],
+        '5' => ["█▀▀▀", "█▄▄ ", "   █", "▄  █", " ▀▀ "],
+        '6' => [" ▄▀▀", "█   ", "█▀▀▄", "█  █", " ▀▀ "],
+        '7' => ["▀▀▀█", "   █", "  █ ", " █  ", " ▀  "],
+        '8' => ["▄▀▀▄", "█  █", "▄▀▀▄", "█  █", " ▀▀ "],
+        '9' => ["▄▀▀▄", "█  █", " ▀▀█", "   █", " ▀▀ "],
+        '.' => ["  ", "  ", "  ", "  ", "▄ "],
+        _ => ["    ", "    ", "    ", "    ", "    "],
+    }
+}
+
 /// Rendered width (columns) of `s` in big glyphs, including one blank column of
 /// gap between adjacent characters. Used to decide whether the rail is wide
 /// enough for the big readout or must fall back to a single line.
@@ -63,6 +86,16 @@ mod tests {
                     "char {c:?} row {r} not {GLYPH_W} cols"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn every_five_row_glyph_row_is_its_width() {
+        for c in "0123456789.".chars() {
+            let g = glyph5(c);
+            let w = g[0].chars().count();
+            assert!(w == GLYPH5_W || c == '.', "{c:?}");
+            assert!(g.iter().all(|r| r.chars().count() == w), "{c:?}");
         }
     }
 

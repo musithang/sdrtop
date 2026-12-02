@@ -97,6 +97,7 @@ const KNOWN: &[(&str, &str, Option<&str>)] = &[
     // The Radio tile's groups: a pager, then FT8.
     (crate::signal::pocsag::SECTION, "POCSAG", None),
     (crate::signal::ft8::SECTION, "FT8", None),
+    (crate::signal::listen::SECTION, "Listen", None),
 ];
 
 /// One layout, as the menu shows it.
@@ -310,7 +311,8 @@ mod tests {
                 "wifi_channel",
                 "ft8_lab",
                 "pocsag",
-                "ft8"
+                "ft8",
+                "listen"
             ]
         );
         assert!(menu.warnings.is_empty(), "{:?}", menu.warnings);
@@ -339,7 +341,8 @@ mod tests {
                 "wifi_channel",
                 "ft8_lab",
                 "pocsag",
-                "ft8"
+                "ft8",
+                "listen"
             ]
         );
         assert_eq!(menu.section("net").unwrap().title, "Overview");
@@ -373,6 +376,7 @@ mod tests {
                 ("ft8_lab", None),
                 ("pocsag", None),
                 ("ft8", None),
+                ("listen", None),
             ]
         );
     }
@@ -598,6 +602,7 @@ mod tests {
                 "ft8_lab",
                 "pocsag",
                 "ft8",
+                "listen",
                 "nightwatch"
             ]
         );

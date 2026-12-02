@@ -172,6 +172,19 @@ impl Theme {
         }
     }
 
+    /// The pane of glass over a passband: the accent pushed most of the way to
+    /// the `stale` ink, so the band reads as lit without hiding the trace
+    /// drawn over it. Only the truecolor path mixes; otherwise `stale` itself.
+    pub fn passband(&self) -> Color {
+        match (self.border_accent, self.stale) {
+            (Color::Rgb(r, g, b), Color::Rgb(sr, sg, sb)) => {
+                let mix = |ch: u8, to: u8| ((ch as u16 * 22 + to as u16 * 78) / 100) as u8;
+                Color::Rgb(mix(r, sr), mix(g, sg), mix(b, sb))
+            }
+            _ => self.stale,
+        }
+    }
+
     /// A copy with the resting border tiers cooled toward steel-blue, for the
     /// measurement labs' "instrument mode". The focus border, text and status
     /// colours are left untouched so focus stays crisp and meaning stays readable.

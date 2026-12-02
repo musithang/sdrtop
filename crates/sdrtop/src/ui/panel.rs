@@ -98,6 +98,11 @@ pub enum Tag {
     Survey,
     /// `[LOCK]` - parked on one channel: complete inside it, blind outside it.
     Lock,
+    /// `[MUTED]` - the sound is muted: what is drawn is still what is heard
+    /// on the channel, only the speakers are quiet.
+    Muted,
+    /// `[NO SINK]` - nothing takes the sound: no speakers, no client.
+    NoSink,
     /// `[↓PKTS]` - what orders a table, and which way.
     ///
     /// The sort key is shown in the chrome so the panel says how it is ordered
@@ -401,6 +406,11 @@ pub enum Target {
     /// A frequency on a plot's axis, Hz: the one the column under the
     /// pointer draws.
     Frequency(f64),
+    /// A digit of a frequency readout, by its place in Hz (a power of ten):
+    /// the wheel over it moves that digit alone.
+    Digit(u64),
+    /// A mode chip: clicking it listens in that mode.
+    Mode(crate::signal::listen::settings::Demodulation),
 }
 
 pub trait Panel: Send + Sync {

@@ -156,6 +156,16 @@ pub(super) fn frequency(
                         })
                         .filter(|&hz| caps.tunes(hz))
                 };
+                // On the Listen screen a typed frequency is listened to; the
+                // engine moves the radio only if the channel would leave
+                // its span.
+                if let (Some(hz), true) = (freq_hz, super::listen::on_listen(state)) {
+                    super::listen::listen_at(state, core, hz, None, None);
+                    let mut m = metrics(state);
+                    m.ui.input_mode = InputMode::Normal;
+                    m.ui.input_buf.clear();
+                    return;
+                }
                 let result = freq_hz.map(|hz| super::tune(core, hz));
                 let mut m = metrics(state);
                 match (freq_hz, result) {
