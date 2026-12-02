@@ -43,10 +43,12 @@ struct Face {
     chips: Vec<(Rect, Demodulation)>,
 }
 
-const MODES: [(Demodulation, &str); 3] = [
+const MODES: [(Demodulation, &str); 5] = [
     (Demodulation::Am, "AM"),
     (Demodulation::Nfm, "NFM"),
     (Demodulation::Wfm, "WFM"),
+    (Demodulation::Lsb, "LSB"),
+    (Demodulation::Usb, "USB"),
 ];
 
 /// The place, Hz, of each character of `freq` (a MHz string): `None` for the
@@ -296,17 +298,7 @@ impl Panel for ListenPanel {
             };
             put(buf, area, rect.x, rect.y, &format!(" {name} "), style);
         }
-        let mut x = face.chips.last().map_or(tx, |(r, _)| r.right() + 1);
-        for later in ["LSB", "USB"] {
-            x = put(
-                buf,
-                area,
-                x,
-                area.y,
-                &format!(" {later} "),
-                Style::default().fg(theme.stale),
-            ) + 1;
-        }
+        let x = face.chips.last().map_or(tx, |(r, _)| r.right() + 1);
         if x + 31 < face.right_x {
             let bw = format!("{}k", trim_k(t.bandwidth_hz));
             let st = format!("{}k", trim_k(step(&state.ui, t.mode) as f64));
@@ -394,7 +386,7 @@ impl Panel for ListenPanel {
                     put(buf, area, cx, y1, &format!("CTCSS {tone:.1} Hz"), value);
                 }
             }
-            Demodulation::Am => {
+            Demodulation::Am | Demodulation::Lsb | Demodulation::Usb => {
                 if let Some(gain) = r.gain_db.value() {
                     put(buf, area, cx, y1, &format!("AGC +{gain:.0} dB"), value);
                 }

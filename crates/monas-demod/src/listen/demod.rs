@@ -6,6 +6,7 @@
 use num_complex::Complex;
 
 use monas_dsp::fir::{design_lowpass_to_spec, StreamingDecimator};
+use monas_dsp::nco::Nco;
 
 use super::ListenMode;
 use crate::{ctcss_detect, CTCSS_WINDOW_S};
@@ -78,6 +79,17 @@ const TONE_RATE_HZ: f64 = 3_000.0;
 const TONE_LOWPASS_HZ: f64 = 300.0;
 /// How often the tone is decided.
 const TONE_EVERY_S: f64 = 0.25;
+/// Where a sideband's AGC puts a voice's peaks: half of full scale, so the
+/// next syllable louder than the last has room before it clips.
+const SSB_PEAK: f64 = 0.5;
+/// How fast the AGC comes down on a louder signal: a few milliseconds, so a
+/// word's first syllable is not heard too loud for long.
+const SSB_ATTACK_S: f64 = 0.002;
+/// How long the AGC holds its gain once the signal drops: the pause between
+/// two words, so the noise is not brought up in every gap.
+const SSB_HANG_S: f64 = 1.0;
+/// How fast the gain comes back up after the hang, dB a second.
+const SSB_RECOVER_DB_S: f64 = 20.0;
 /// How slowly AM's carrier level is followed: slow enough to leave a 50 Hz
 /// voice alone, fast enough to follow a fade.
 const AM_CARRIER_HZ: f64 = 5.0;
@@ -280,8 +292,25 @@ struct Wfm {
     held: [f64; 2],
 }
 
+/// A sideband: the channel, cut out around its passband, shifted back so
+/// the carrier sits at zero, and its real part, which is the voice. The
+/// other sideband never reached here, the channel filter stopped it, so the
+/// real part has no image to fold in.
+struct Ssb {
+    shift: Nco,
+    shifted: Vec<Complex<f32>>,
+    /// The peak level the gain is set from, and how many samples more it
+    /// is held before it may fall.
+    peak: Option<f64>,
+    held: usize,
+    hang: usize,
+    attack: f64,
+    recover: f64,
+}
+
 enum Kind {
     Am(Am),
+    Ssb(Box<Ssb>),
     Nfm(Box<Nfm>),
     Wfm(Box<Wfm>),
 }
@@ -316,6 +345,18 @@ impl Demodulator {
                     carrier: None,
                     follow: one_pole(rate, AM_CARRIER_HZ),
                 }),
+                rate,
+            ),
+            ListenMode::Lsb | ListenMode::Usb => (
+                Kind::Ssb(Box::new(Ssb {
+                    shift: Nco::new(mode.passband_centre_hz(bandwidth_hz), rate),
+                    shifted: Vec::new(),
+                    peak: None,
+                    held: 0,
+                    hang: (SSB_HANG_S * rate) as usize,
+                    attack: 1.0 - (-1.0 / (SSB_ATTACK_S * rate)).exp(),
+                    recover: 10f64.powf(-SSB_RECOVER_DB_S / 20.0 / rate),
+                })),
                 rate,
             ),
             ListenMode::Nfm => (
@@ -403,6 +444,36 @@ impl Demodulator {
                 }
                 sound.gain_db = am.carrier.map(|c| (20.0 * gain(c).log10()) as f32);
             }
+            Kind::Ssb(ssb) => {
+                let ceiling = 10f64.powf(AM_MAX_GAIN_DB / 20.0);
+                ssb.shift.mix_into(iq, &mut ssb.shifted);
+                for z in &ssb.shifted {
+                    let envelope = z.norm() as f64;
+                    let peak = ssb.peak.get_or_insert(envelope);
+                    if envelope > *peak {
+                        *peak += ssb.attack * (envelope - *peak);
+                        ssb.held = ssb.hang;
+                    } else if ssb.held > 0 {
+                        ssb.held -= 1;
+                    } else {
+                        *peak = (*peak * ssb.recover).max(envelope);
+                    }
+                    let gain = if *peak > 0.0 {
+                        (SSB_PEAK / *peak).min(ceiling)
+                    } else {
+                        ceiling
+                    };
+                    sound.left.push((z.re as f64 * gain) as f32);
+                }
+                sound.gain_db = ssb.peak.map(|p| {
+                    let gain = if p > 0.0 {
+                        (SSB_PEAK / p).min(ceiling)
+                    } else {
+                        ceiling
+                    };
+                    (20.0 * gain.log10()) as f32
+                });
+            }
             Kind::Nfm(nfm) => {
                 for &z in iq {
                     let Some(previous) = nfm.previous.replace(z) else {
@@ -459,6 +530,11 @@ impl Demodulator {
         let rate = self.rate_hz;
         match &mut self.kind {
             Kind::Am(am) => am.carrier = None,
+            Kind::Ssb(ssb) => {
+                ssb.shift.reset();
+                ssb.peak = None;
+                ssb.held = 0;
+            }
             Kind::Nfm(nfm) => {
                 nfm.previous = None;
                 nfm.filters.iter_mut().for_each(Biquad::reset);
@@ -752,6 +828,62 @@ mod tests {
             sound_of(ListenMode::Nfm, rate, 12_500.0, &without).tone_hz,
             None
         );
+    }
+
+    /// A sideband's channel as the channel stage hands it over: a tone
+    /// `audio` Hz from the carrier, at `amplitude`, moved so the passband's
+    /// centre is at zero.
+    fn sideband(
+        mode: ListenMode,
+        rate: f64,
+        seconds: f64,
+        amplitude: impl Fn(f64) -> f64,
+    ) -> Vec<Complex<f32>> {
+        let at = 1_000.0 - mode.passband_centre_hz(2_700.0).abs();
+        let at = if mode == ListenMode::Usb { at } else { -at };
+        (0..(rate * seconds) as usize)
+            .map(|n| {
+                let t = n as f64 / rate;
+                let p = TAU * at * t;
+                let a = amplitude(t);
+                Complex::new((a * p.cos()) as f32, (a * p.sin()) as f32)
+            })
+            .collect()
+    }
+
+    /// Either sideband gives its voice back where it was, 1 kHz up, and the
+    /// AGC brings it to its peak level and says by how much.
+    #[test]
+    fn a_sideband_is_heard_at_its_own_pitch_and_brought_up() {
+        for mode in [ListenMode::Usb, ListenMode::Lsb] {
+            let rate = 12_000.0;
+            let sound = sound_of(mode, rate, 2_700.0, &sideband(mode, rate, 1.0, |_| 0.01));
+            let heard = level(&sound.left, rate, 1_000.0);
+            assert!(db(heard / SSB_PEAK).abs() < 0.5, "{mode:?}: {heard}");
+            let gain = sound.gain_db.unwrap();
+            assert!((gain - 34.0).abs() < 0.5, "{mode:?}: {gain} dB");
+        }
+    }
+
+    /// After a loud word the gain is held through the pause, so a weak
+    /// signal in the gap stays as quiet as it is; once the hang is over the
+    /// gain comes back up.
+    #[test]
+    fn the_agc_holds_through_a_pause_then_lets_go() {
+        let rate = 12_000.0;
+        let mode = ListenMode::Usb;
+        let iq = sideband(mode, rate, 4.0, |t| if t < 0.5 { 0.1 } else { 0.001 });
+        let mut demod = Demodulator::new(mode, rate, 2_700.0, Deemphasis::Us50).unwrap();
+        let mut sound = Sound::default();
+        let mut gains = Vec::new();
+        for block in iq.chunks(1_200) {
+            demod.process(block, &mut sound);
+            gains.push(sound.gain_db.unwrap());
+        }
+        // 0.1 s blocks: during the loud word, in the hang, and well after.
+        assert!((gains[4] - 14.0).abs() < 0.5, "{gains:?}");
+        assert!((gains[12] - 14.0).abs() < 0.5, "held at {}", gains[12]);
+        assert!((gains[39] - 54.0).abs() < 0.5, "back up to {}", gains[39]);
     }
 
     #[test]

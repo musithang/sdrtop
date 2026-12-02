@@ -249,8 +249,9 @@ fn passband(
         )?;
         Some(canvas.x + scale::canvas_x_to_col(x, n, canvas.width))
     };
-    let half = t.bandwidth_hz / 2.0;
-    let (Some(a), Some(b)) = (col(t.hz as f64 - half), col(t.hz as f64 + half)) else {
+    // A sideband's glass lies on its own side of the carrier.
+    let (low, high) = t.mode.passband_hz(t.bandwidth_hz);
+    let (Some(a), Some(b)) = (col(t.hz as f64 + low), col(t.hz as f64 + high)) else {
         return;
     };
     let glass = theme.passband();

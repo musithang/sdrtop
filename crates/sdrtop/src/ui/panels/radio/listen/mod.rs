@@ -67,12 +67,14 @@ pub fn mhz(hz: u64) -> String {
 
 /// The steps a mode's tuning walks through, its own first: a broadcast
 /// channel, a land-mobile channel and its half, an aviation or a broadcast
-/// AM channel.
+/// AM channel, and for a sideband 100 Hz, fine enough to bring a voice to
+/// its pitch.
 pub fn steps(mode: Demodulation) -> &'static [u64] {
     match mode {
         Demodulation::Wfm => &[100_000, 50_000, 200_000],
         Demodulation::Nfm => &[12_500, 6_250, 25_000, 5_000],
         Demodulation::Am => &[25_000, 10_000, 9_000, 5_000, 1_000],
+        Demodulation::Lsb | Demodulation::Usb => &[100, 10, 1_000],
     }
 }
 
@@ -82,6 +84,7 @@ pub fn bandwidths(mode: Demodulation) -> &'static [f64] {
         Demodulation::Wfm => &[200_000.0, 150_000.0, 250_000.0, 100_000.0],
         Demodulation::Nfm => &[12_500.0, 6_250.0, 25_000.0],
         Demodulation::Am => &[8_000.0, 5_000.0, 10_000.0, 3_000.0],
+        Demodulation::Lsb | Demodulation::Usb => &[2_700.0, 2_400.0, 3_000.0, 1_800.0, 3_600.0],
     }
 }
 
@@ -97,9 +100,11 @@ pub fn step(ui: &crate::ui::UiState, mode: Demodulation) -> u64 {
 }
 
 /// The mode a frequency is usually heard in, for a click before anything was
-/// listened to: broadcast FM in its band, aviation AM in its, NFM elsewhere.
+/// listened to: short wave in AM, as its broadcasters send it, broadcast FM
+/// in its band, aviation AM in its, NFM elsewhere.
 pub fn usual_mode(hz: u64) -> Demodulation {
     match hz {
+        ..30_000_000 => Demodulation::Am,
         87_500_000..=108_000_000 => Demodulation::Wfm,
         118_000_000..=137_000_000 => Demodulation::Am,
         _ => Demodulation::Nfm,

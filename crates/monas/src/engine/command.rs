@@ -382,8 +382,9 @@ fn listen_plan(
     }
     let rate = m.radio.config_sample_rate;
     let tuning = setting.resolve(rate)?;
+    // Where the channel is cut out: a sideband's passband, off its carrier.
     let centre_hz = crate::signal::listen::centre_for(
-        setting.hz as f64,
+        setting.hz as f64 + tuning.mode.passband_centre_hz(tuning.bandwidth_hz),
         m.radio.frequency as f64,
         rate,
         tuning.bandwidth_hz,
@@ -1084,6 +1085,25 @@ mod tests {
     fn listen(mode: &str, hz: u64) -> Command {
         serde_json::from_value(serde_json::json!({"command": "listen", "mode": mode, "hz": hz}))
             .unwrap()
+    }
+
+    /// A sideband is placed by its passband, not its carrier: a carrier
+    /// just inside the usable span whose voice lies past it retunes.
+    #[test]
+    fn a_sideband_is_placed_by_its_passband() {
+        let (engine, bench) = on_2m();
+        // The usable span ends 960 kHz up; the channel's own half width in.
+        let Reply::Applied { detail } = engine.apply(listen("usb", 145_958_000)) else {
+            panic!("refused")
+        };
+        assert_eq!(
+            detail.split(',').next(),
+            Some("listening to USB at 145.958000 MHz")
+        );
+        assert_eq!(bench.tuned.lock().unwrap().len(), 1, "{detail}");
+        let (engine, bench) = on_2m();
+        engine.apply(listen("lsb", 145_958_000));
+        assert!(bench.tuned.lock().unwrap().is_empty(), "LSB lies inside");
     }
 
     /// A channel inside the span is heard where the radio is: nothing is

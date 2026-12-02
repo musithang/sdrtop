@@ -181,7 +181,13 @@ pub(super) fn focus(key: KeyEvent, ctx: &mut InputCtx<'_>) -> KeyAction {
             move_place(state, core, place, key.code == KeyCode::Up);
         }
         (KeyCode::Char('m'), Some((hz, mode, ..))) => {
-            let modes = [Demodulation::Am, Demodulation::Nfm, Demodulation::Wfm];
+            let modes = [
+                Demodulation::Am,
+                Demodulation::Nfm,
+                Demodulation::Wfm,
+                Demodulation::Lsb,
+                Demodulation::Usb,
+            ];
             listen_at(state, core, hz, Some(next_of(&modes, mode)), None);
         }
         (KeyCode::Char('b'), Some((hz, mode, bw, _))) => {
@@ -364,6 +370,10 @@ mod tests {
         let mut d = desk();
         d.layout.focus("listen");
         metrics(&d.screen).ui.focused_panel = Some("listen".into());
+        press(&mut d, KeyCode::Char('m'));
+        assert_eq!(listened(&d).1, Demodulation::Lsb);
+        assert_eq!(listened(&d).2, 2_700.0, "LSB at its own width");
+        press(&mut d, KeyCode::Char('m'));
         press(&mut d, KeyCode::Char('m'));
         assert_eq!(listened(&d).1, Demodulation::Am);
         assert_eq!(listened(&d).2, 8_000.0, "AM at its own width");

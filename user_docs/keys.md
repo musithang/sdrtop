@@ -195,9 +195,9 @@ where it went.
 |-----|-------------|
 | `←` `→` | Choose the digit the arrows move (it lights up) |
 | `↑` `↓` | Move that digit, and only that one |
-| `m` | Next mode: AM, NFM, WFM |
+| `m` | Next mode: AM, NFM, WFM, LSB, USB |
 | `b` | Next bandwidth for the mode |
-| `t` | Next step for the mode |
+| `t` | Next step for the mode (100 Hz, 10 Hz or 1 kHz on a sideband) |
 | `<` `>` | Squelch down or up a dB, in dB over the channel's own noise |
 | `x` | Squelch on or off |
 | `+` `-` | Volume |
@@ -216,6 +216,16 @@ rulebook does: Marine ch 16, 2 m V40, or 118.035 for the 8.33 kHz airband
 channel that is really on 118.0333 MHz. Aviation has the most confusing
 channel names of any of these bands, and they were not my idea. `f` still
 types any frequency, on the band or off it.
+
+LSB and USB listen to a sideband with its carrier left out, which is how
+radio amateurs talk on short wave: LSB under 10 MHz, USB above. The
+frequency is the one the carrier would have had, and the passband starts
+300 Hz from it, on the sideband's side, so the glass on the spectrum sits
+beside the frequency rather than on it. `b` widens it away from the
+carrier, 1.8 to 3.6 kHz. The step is 100 Hz, because a voice 100 Hz off
+sounds like a cartoon and 1 kHz off sounds like nobody at all. The gain
+follows the voice and holds for a second through each pause, so the noise
+doesn't come up between words, and LISTEN says how much it is adding.
 
 ## Gain
 

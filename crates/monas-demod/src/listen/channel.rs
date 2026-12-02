@@ -87,9 +87,38 @@ pub enum ListenMode {
     Nfm,
     /// Broadcast FM, stereo when the station sends its pilot.
     Wfm,
+    /// The lower sideband, carrier suppressed: amateur voice under 10 MHz.
+    Lsb,
+    /// The upper sideband, carrier suppressed: amateur voice from 10 MHz up,
+    /// aviation and marine on short wave.
+    Usb,
 }
 
+/// Where a sideband's passband starts, Hz from the suppressed carrier: a
+/// voice's lowest formant is over it, and the hum of what fed the
+/// transmitter is under it.
+pub const SSB_LOW_EDGE_HZ: f64 = 300.0;
+
 impl ListenMode {
+    /// The passband the channel filter keeps, as its lower and upper edges
+    /// in Hz from the listening frequency, for a channel `bandwidth_hz`
+    /// wide: centred for AM and FM, one-sided for a sideband, which starts
+    /// [`SSB_LOW_EDGE_HZ`] off the carrier and goes away from it.
+    pub fn passband_hz(self, bandwidth_hz: f64) -> (f64, f64) {
+        match self {
+            Self::Usb => (SSB_LOW_EDGE_HZ, SSB_LOW_EDGE_HZ + bandwidth_hz),
+            Self::Lsb => (-SSB_LOW_EDGE_HZ - bandwidth_hz, -SSB_LOW_EDGE_HZ),
+            _ => (-bandwidth_hz / 2.0, bandwidth_hz / 2.0),
+        }
+    }
+
+    /// The middle of [`Self::passband_hz`]: where the channel is cut out
+    /// around, Hz from the listening frequency.
+    pub fn passband_centre_hz(self, bandwidth_hz: f64) -> f64 {
+        let (low, high) = self.passband_hz(bandwidth_hz);
+        (low + high) / 2.0
+    }
+
     /// The rate the channel is brought down to before demodulation. Each
     /// leaves room for the mode's widest bandwidth and a filter edge a
     /// quarter of it wide.
@@ -98,17 +127,19 @@ impl ListenMode {
             Self::Am => 24_000.0,
             Self::Nfm => 48_000.0,
             Self::Wfm => 384_000.0,
+            Self::Lsb | Self::Usb => 12_000.0,
         }
     }
 
     /// The bandwidth a mode starts at, in Hz, edge to edge: an aviation AM
     /// channel's voice, a 12.5 kHz land-mobile channel, a broadcast
-    /// station's swing with its stereo subcarrier.
+    /// station's swing with its stereo subcarrier, a sideband's voice.
     pub fn default_bandwidth_hz(self) -> f64 {
         match self {
             Self::Am => 8_000.0,
             Self::Nfm => 12_500.0,
             Self::Wfm => 200_000.0,
+            Self::Lsb | Self::Usb => 2_700.0,
         }
     }
 
@@ -118,6 +149,7 @@ impl ListenMode {
             Self::Am => (3_000.0, 10_000.0),
             Self::Nfm => (5_000.0, 25_000.0),
             Self::Wfm => (100_000.0, 250_000.0),
+            Self::Lsb | Self::Usb => (1_800.0, 3_600.0),
         }
     }
 
@@ -300,6 +332,8 @@ impl Channel {
                 input_rate_hz / 1e3
             ));
         }
+        // A sideband is cut out around its passband, not its carrier.
+        let offset_hz = offset_hz + mode.passband_centre_hz(bandwidth_hz);
         if !offset_hz.is_finite()
             || offset_hz.abs() + bandwidth_hz / 2.0 > USABLE_SPAN * input_rate_hz / 2.0
         {
@@ -473,7 +507,13 @@ mod tests {
         assert_eq!(centre_for(100.1e6, 100e6, 250e3, 250e3), None);
     }
 
-    const MODES: [ListenMode; 3] = [ListenMode::Am, ListenMode::Nfm, ListenMode::Wfm];
+    const MODES: [ListenMode; 5] = [
+        ListenMode::Am,
+        ListenMode::Nfm,
+        ListenMode::Wfm,
+        ListenMode::Lsb,
+        ListenMode::Usb,
+    ];
 
     fn tone(rate: f64, hz: f64, seconds: f64) -> Vec<Complex<f32>> {
         (0..(rate * seconds) as usize)
@@ -510,6 +550,28 @@ mod tests {
                 "{mode:?}"
             );
         }
+    }
+
+    /// A sideband keeps its own side of the carrier and stops the other:
+    /// a tone 1 kHz above the carrier is in USB's passband and not LSB's.
+    #[test]
+    fn a_sideband_keeps_its_side_of_the_carrier() {
+        let rate = 2_400_000.0;
+        let offset = 100_000.0;
+        let above = tone(rate, offset + 1_000.0, 0.3);
+        let mut usb = Channel::new(rate, offset, ListenMode::Usb, 2_700.0).unwrap();
+        let mut lsb = Channel::new(rate, offset, ListenMode::Lsb, 2_700.0).unwrap();
+        let kept = gain_db(&through(&mut usb, &above));
+        let stopped = gain_db(&through(&mut lsb, &above));
+        assert!(kept.abs() < 0.5, "USB kept {kept} dB");
+        assert!(stopped < -55.0, "LSB let {stopped} dB through");
+    }
+
+    #[test]
+    fn a_sideband_passband_starts_off_the_carrier_and_goes_away_from_it() {
+        assert_eq!(ListenMode::Usb.passband_hz(2_700.0), (300.0, 3_000.0));
+        assert_eq!(ListenMode::Lsb.passband_hz(2_700.0), (-3_000.0, -300.0));
+        assert_eq!(ListenMode::Am.passband_hz(8_000.0), (-4_000.0, 4_000.0));
     }
 
     #[test]
@@ -556,7 +618,9 @@ mod tests {
                 let offset = 150_000.0;
                 for (at, inside) in [(0.4, true), (-0.4, true), (0.75, false), (-0.75, false)] {
                     let mut channel = Channel::new(rate, offset, mode, bw).unwrap();
-                    let out = through(&mut channel, &tone(rate, offset + at * bw, 0.1));
+                    // Around the passband's middle: a sideband's is off the carrier.
+                    let hz = offset + mode.passband_centre_hz(bw) + at * bw;
+                    let out = through(&mut channel, &tone(rate, hz, 0.1));
                     let g = gain_db(&out);
                     if inside {
                         assert!(g.abs() < 1.0, "{rate} {mode:?} {at}: {g} dB inside");

@@ -87,6 +87,23 @@ mod tests {
         assert!(apart > 25.0, "{apart} dB apart");
     }
 
+    /// A sideband voice off the centre: a tone 1 kHz over a USB carrier is
+    /// heard at 1 kHz, brought up to the AGC's level.
+    #[test]
+    fn a_sideband_off_centre_is_heard_at_its_pitch() {
+        let rate = 2_400_000.0;
+        let carrier = 250_000.0;
+        let stream: Vec<Complex<f32>> = (0..rate as usize)
+            .map(|n| {
+                let p = TAU * (carrier + 1_000.0) * n as f64 / rate;
+                Complex::new((0.01 * p.cos()) as f32, (0.01 * p.sin()) as f32)
+            })
+            .collect();
+        let sound = listen(&stream, rate, carrier, ListenMode::Usb);
+        let heard = level(&sound.left, sound.rate_hz, 1_000.0);
+        assert!((20.0 * (heard / 0.5).log10()).abs() < 1.0, "{heard}");
+    }
+
     #[test]
     fn a_voice_channel_off_centre_is_heard_at_its_level() {
         let rate = 2_400_000.0;

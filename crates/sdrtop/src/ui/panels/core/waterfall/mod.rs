@@ -349,11 +349,11 @@ fn contents(
                 .contains(&frac)
                 .then(|| plot.x + ((frac * cols as f64) as u16).min(plot.width - 1))
         };
-        let half = t.bandwidth_hz / 2.0;
+        let (low, high) = t.mode.passband_hz(t.bandwidth_hz);
         let buf = f.buffer_mut();
         for (at, ch) in [
-            (col(t.hz as f64 - half), '▏'),
-            (col(t.hz as f64 + half), '▕'),
+            (col(t.hz as f64 + low), '▏'),
+            (col(t.hz as f64 + high), '▕'),
         ] {
             if let Some(x) = at {
                 for y in plot.top()..plot.bottom() {
