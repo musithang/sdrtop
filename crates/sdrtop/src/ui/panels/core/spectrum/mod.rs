@@ -247,6 +247,82 @@ fn contents(
     draw_instrument(f, inner, state, theme, focused, bond, &view, fft, border);
 }
 
+/// On a band's Listen screen, the band and the columns of its edges that
+/// fall inside the window: a clamped edge would draw the band's end at the
+/// window's.
+fn band_edge_cols(
+    canvas: Rect,
+    view: &SpectrumView,
+    state: &crate::ui::View<'_>,
+) -> Option<(
+    &'static crate::signal::listen::bands::Band,
+    [Option<u16>; 2],
+)> {
+    let band = state.ui.listen_band.filter(|_| state.ui.listen_screen)?;
+    let (lo, hi) = band.edges()?;
+    let n = view.n();
+    let col = |hz: f64| {
+        if hz <= view.left_hz || hz >= view.right_hz() {
+            return None;
+        }
+        let x = freq_to_canvas_x(hz, view.left_hz, view.bw, n)?;
+        Some(canvas.x + scale::canvas_x_to_col(x, n, canvas.width))
+    };
+    Some((band, [col(lo), col(hi)]))
+}
+
+/// Where the band begins and ends: a dotted rule down each edge in the
+/// window. Drawn before the passband, which wins where the two meet.
+fn band_edges(
+    f: &mut Frame,
+    canvas: Rect,
+    view: &SpectrumView,
+    state: &crate::ui::View<'_>,
+    theme: &crate::Theme,
+) {
+    let Some((_, cols)) = band_edge_cols(canvas, view, state) else {
+        return;
+    };
+    let rule = Style::default().fg(theme.border_default);
+    let buf = f.buffer_mut();
+    for x in cols.into_iter().flatten() {
+        for y in canvas.top()..canvas.bottom() {
+            buf[(x, y)].set_char('┆').set_style(rule);
+        }
+    }
+}
+
+/// The band's name beside an edge, outside the band, a row under the band
+/// plan's labels; drawn after the passband, so a name is never cut by it.
+fn band_name(
+    f: &mut Frame,
+    canvas: Rect,
+    view: &SpectrumView,
+    state: &crate::ui::View<'_>,
+    theme: &crate::Theme,
+) {
+    let Some((band, [low, high])) = band_edge_cols(canvas, view, state) else {
+        return;
+    };
+    if canvas.height < 3 {
+        return;
+    }
+    let width = band.title.chars().count() as u16;
+    let at = match (low, high) {
+        (Some(a), _) if a >= canvas.x + width => Some(a - width),
+        (_, Some(b)) if b + 1 + width <= canvas.right() => Some(b + 1),
+        _ => None,
+    };
+    let Some(x) = at else {
+        return;
+    };
+    let name = Style::default().fg(theme.label);
+    let buf = f.buffer_mut();
+    for (x, ch) in (x..).zip(band.title.chars()) {
+        buf[(x, canvas.y + 1)].set_char(ch).set_style(name);
+    }
+}
+
 /// On the Listen screen, the pane of glass over the passband: a lighter
 /// field the width of the channel, its two edges, and the squelch as a
 /// dashed line inside it, drawn at the floor of the spectrum plus the margin
@@ -472,7 +548,9 @@ fn draw_instrument(
         theme,
     );
 
+    band_edges(f, rows.canvas, view, state, theme);
     passband(f, rows.canvas, view, &vert, state, fft.noise_floor, theme);
+    band_name(f, rows.canvas, view, state, theme);
     labels::band_plan(f, rows.canvas, view, theme);
     labels::peak_flags(f, rows.canvas, view, &vert, fft.noise_floor, theme);
     labels::marker_labels(f, rows.canvas, view, state, theme);
@@ -513,6 +591,35 @@ fn draw_instrument(
 
 #[cfg(test)]
 mod tests {
+    /// On a band's Listen screen the spectrum marks where the band begins,
+    /// with its name inside; with no band, no such rule.
+    #[test]
+    fn a_band_draws_its_edges_on_the_spectrum() {
+        let mut m = crate::ui::panels::radio::listen::sample::listening();
+        m.listen.tuning.as_mut().unwrap().hz = 87_600_000;
+        let draw = |band: Option<&str>| {
+            let ui = crate::ui::UiState {
+                listen_screen: true,
+                listen_band: band.and_then(crate::signal::listen::bands::band),
+                ..Default::default()
+            };
+            let view = crate::ui::View::new(&m, &ui);
+            crate::ui::fixture::draw_view(SpectrumPanel, 120, 16, &view)
+        };
+        let rows = draw(Some("fm_broadcast"));
+        let all = rows.join("\n");
+        assert!(all.contains("FM broadcast┆"), "{all}");
+        let edge = |r: &String| r.chars().position(|c| c == '┆');
+        let cols: Vec<_> = rows.iter().filter_map(edge).collect();
+        assert!(cols.len() > 8, "{all}");
+        assert!(
+            cols.iter().all(|&c| c == cols[0]),
+            "the rule wanders: {all}"
+        );
+        let plain = draw(None).join("\n");
+        assert!(!plain.contains('┆'), "{plain}");
+    }
+
     use super::*;
     use std::sync::Arc;
 

@@ -162,15 +162,17 @@ impl Band {
         GRIDS[i].get_or_init(BANDS[i].grid)
     }
 
-    /// Whether `hz` is on the band: from half a step under its lowest
-    /// channel to half a step over its highest.
-    pub fn contains(&self, hz: f64) -> bool {
+    /// Where the band begins and ends, Hz: half a step under its lowest
+    /// channel and half a step over its highest.
+    pub fn edges(&self) -> Option<(f64, f64)> {
         let c = self.channels();
         let half = self.step_hz as f64 / 2.0;
-        match (c.first(), c.last()) {
-            (Some(lo), Some(hi)) => (lo.hz as f64 - half..=hi.hz as f64 + half).contains(&hz),
-            _ => false,
-        }
+        Some((c.first()?.hz as f64 - half, c.last()?.hz as f64 + half))
+    }
+
+    /// Whether `hz` is on the band, between its [`edges`](Self::edges).
+    pub fn contains(&self, hz: f64) -> bool {
+        self.edges().is_some_and(|(lo, hi)| (lo..=hi).contains(&hz))
     }
 
     /// The channel nearest `hz`, when `hz` is on the band.
@@ -445,6 +447,12 @@ mod tests {
     fn every_band_opens_on_its_own_grid_at_a_width_its_mode_takes() {
         for b in BANDS {
             assert!(b.at(b.start_hz).is_some(), "{} starts off its grid", b.id);
+            let (lo, hi) = b.edges().expect("a band has channels");
+            assert!(
+                lo < b.start_hz as f64 && (b.start_hz as f64) < hi,
+                "{}",
+                b.id
+            );
             let (lo, hi) = monas_demod::listen::ListenMode::from(b.mode).bandwidth_range_hz();
             assert!((lo..=hi).contains(&b.bandwidth_hz), "{}", b.id);
             let c = b.channels();

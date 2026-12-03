@@ -175,8 +175,22 @@ impl Panel for ListenDialPanel {
         Some(if column >= SHORT_COLUMN { 5 } else { 3 })
     }
 
-    fn chrome(&self, _state: &crate::ui::View<'_>) -> PanelChrome {
-        PanelChrome::deck("_DIAL").stale_when(Staleness::NotStreaming)
+    /// On a band, its grid: how many channels, and the first and the last.
+    fn chrome(&self, state: &crate::ui::View<'_>) -> PanelChrome {
+        let chrome = PanelChrome::deck("_DIAL").stale_when(Staleness::NotStreaming);
+        let Some(band) = state.ui.listen_band else {
+            return chrome;
+        };
+        let c = band.channels();
+        match (c.first(), c.last()) {
+            (Some(lo), Some(hi)) => chrome.suffix(format!(
+                " · {} channels, {}-{} MHz",
+                c.len(),
+                mhz(lo.hz),
+                mhz(hi.hz)
+            )),
+            _ => chrome,
+        }
     }
 
     fn takes_mouse(&self) -> bool {
@@ -392,6 +406,24 @@ impl Panel for ListenDialPanel {
 
 #[cfg(test)]
 mod tests {
+    /// On a band the frame says its grid: how many channels, first to last.
+    #[test]
+    fn the_frame_says_the_bands_grid() {
+        let m = super::super::sample::listening();
+        let ui = crate::ui::UiState {
+            listen_screen: true,
+            listen_band: crate::signal::listen::bands::band("pmr446"),
+            ..Default::default()
+        };
+        let chrome = ListenDialPanel.chrome(&crate::ui::View::new(&m, &ui));
+        assert_eq!(
+            chrome.suffix.as_deref(),
+            Some(" · 16 channels, 446.00625-446.19375 MHz")
+        );
+        let free = ListenDialPanel.chrome(&crate::ui::View::of(&m));
+        assert_eq!(free.suffix, None);
+    }
+
     use super::*;
 
     /// On a band, the channels around the needle by their names, the one

@@ -229,8 +229,12 @@ go channel by channel instead of by a step, a click lands on the nearest
 channel, and the readout and the dial name the channel the way the band's
 rulebook does: Marine ch 16, 2 m V40, or 118.035 for the 8.33 kHz airband
 channel that is really on 118.0333 MHz. Aviation has the most confusing
-channel names of any of these bands, and they were not my idea. `f` still
-types any frequency, on the band or off it.
+channel names of any of these bands, and they were not my idea. LISTEN's
+frame names the band (`LISTEN · PMR446`), the dial's says how many channels
+it has and where they run, and the spectrum draws a dotted rule where the
+band starts and ends, so it is obvious when a signal is just outside it.
+`f` still types any frequency, on the band or off it, and the frame then
+says `off the band`.
 
 LSB and USB listen to a sideband with its carrier left out, which is how
 radio amateurs talk on short wave: LSB under 10 MHz, USB above. The

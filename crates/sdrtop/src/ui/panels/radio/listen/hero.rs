@@ -226,9 +226,13 @@ impl Panel for ListenPanel {
     }
 
     fn chrome(&self, state: &crate::ui::View<'_>) -> PanelChrome {
-        PanelChrome::deck("LISTE_N")
+        let chrome = PanelChrome::deck("LISTE_N")
             .stale_when(Staleness::NotStreaming)
-            .tag_if(state.listen.muted, Tag::Muted)
+            .tag_if(state.listen.muted, Tag::Muted);
+        match band_title(state) {
+            Some(title) => chrome.suffix(title),
+            None => chrome,
+        }
     }
 
     fn takes_mouse(&self) -> bool {
@@ -682,6 +686,22 @@ fn slider(
     )
 }
 
+/// The band this layout listens in, for the frame: its name, and whether
+/// what is listened to has left it, since a layout keeps a frequency
+/// tuned off its band rather than throw it away.
+fn band_title(state: &crate::ui::View<'_>) -> Option<String> {
+    let band = state.ui.listen_band?;
+    let off = state
+        .listen
+        .tuning
+        .is_some_and(|t| !band.contains(t.hz as f64));
+    Some(if off {
+        format!(" · {}, off the band", band.title)
+    } else {
+        format!(" · {}", band.title)
+    })
+}
+
 /// `text` at `x` if it ends by `edge`, and where the next goes; else
 /// nothing, and `x`.
 fn put_fit(
@@ -1031,6 +1051,27 @@ fn trim_k(hz: f64) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// The frame names the band the layout listens in, and says so when
+    /// what is listened to has left it.
+    #[test]
+    fn the_frame_names_the_band_and_says_when_off_it() {
+        let mut m = super::super::sample::listening();
+        let band = crate::signal::listen::bands::band("pmr446");
+        let ui = crate::ui::UiState {
+            listen_screen: true,
+            listen_band: band,
+            ..Default::default()
+        };
+        m.listen.tuning.as_mut().unwrap().hz = 446_006_250;
+        let on = ListenPanel.chrome(&crate::ui::View::new(&m, &ui)).suffix;
+        assert_eq!(on.as_deref(), Some(" · PMR446"));
+        m.listen.tuning.as_mut().unwrap().hz = 145_500_000;
+        let off = ListenPanel.chrome(&crate::ui::View::new(&m, &ui)).suffix;
+        assert_eq!(off.as_deref(), Some(" · PMR446, off the band"));
+        let free = ListenPanel.chrome(&crate::ui::View::of(&m)).suffix;
+        assert_eq!(free, None);
+    }
+
     use super::*;
 
     /// Wide, the radio has a column of its own: a slider for each stage by
