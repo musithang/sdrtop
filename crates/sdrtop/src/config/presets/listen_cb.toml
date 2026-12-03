@@ -11,7 +11,7 @@ band    = "cb"
 panels = [
     { name = "header_slim",  position = "top", height = 4 },
     { name = "listen",       position = "top" },
-    { name = "listen_dial",  position = "top" },
+    { name = "listen_dial",  position = "body" },
     { name = "spectrum",     position = "body" },
     { name = "waterfall",    position = "body" },
     { name = "listen_sound", position = "right", width_pct = 24 },

@@ -1688,6 +1688,33 @@ mod tests {
         }
     }
 
+    /// The dial draws the spectrum's own scale, so in every layout that has
+    /// one it stands in the spectrum's column, right over it: anywhere else
+    /// its names would sit a hand's width from their stations.
+    #[test]
+    fn every_dial_stands_right_over_its_spectrum() {
+        let cfg = crate::config::LayoutConfig::default_config();
+        let mut seen = 0;
+        for (name, preset) in &cfg.presets {
+            let body: Vec<&str> = preset
+                .panels
+                .iter()
+                .filter(|p| p.position == crate::config::Position::Body)
+                .map(|p| p.name.as_str())
+                .collect();
+            if !preset.panels.iter().any(|p| p.name == "listen_dial") {
+                continue;
+            }
+            seen += 1;
+            let at = body.iter().position(|n| *n == "listen_dial");
+            assert!(
+                at.is_some_and(|i| body.get(i + 1) == Some(&"spectrum")),
+                "{name}: the dial is not right over the spectrum: {body:?}"
+            );
+        }
+        assert!(seen >= 9, "only {seen} layouts have a dial");
+    }
+
     /// Every panel a preset can name is listed in `user_docs/presets.md`'s
     /// panel names, so a new panel is not a name nobody can find.
     #[test]

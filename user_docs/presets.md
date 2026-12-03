@@ -225,7 +225,8 @@ goes) and the radio's own gain, a slider per stage. `listen_dial`, the
 spectrum's own scale standing over it, the needle where you listen, with
 the stations whose names RDS gave centred over their traces where you
 heard them, and on a band its channels by their names. `listen_sound`, what you hear drawn as a spectrogram, the
-sound's latency, gaps and the sound card's clock, and where it goes; it gives
+sound's latency, gaps and the sound card's clock, where it goes, and when
+the speakers or another sink refuse it, why; it gives
 its column up under 120 columns. `pager_face`, a POCSAG pager as one looks: the page on its
 dot-matrix display, its address and what it took repairing, the buttons
 with their keys, and the link along the bottom. `pager_inbox`, every page

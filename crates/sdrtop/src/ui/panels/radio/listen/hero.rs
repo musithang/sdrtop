@@ -143,6 +143,15 @@ impl Face {
                 None,
             ),
         };
+        // Where the six do not fit before the right block, the mode in use
+        // alone: a chip drawn under the squelch would be clicked as one.
+        if rf_x.is_none() && cx > right_x.saturating_sub(1) {
+            let name = MODES
+                .iter()
+                .find(|(m, _)| *m == t.mode)
+                .map_or("", |(_, n)| n);
+            chips = vec![(Rect::new(text_x, area.y, name.len() as u16 + 2, 1), t.mode)];
+        }
         Face {
             glyphs,
             digits,
@@ -340,8 +349,8 @@ impl Panel for ListenPanel {
                 );
             }
         } else if x + 31 < face.right_x {
-            let bw = format!("{}k", trim_k(t.bandwidth_hz));
-            let st = format!("{}k", trim_k(step(&state.ui, t.mode) as f64));
+            let bw = width_text(t.bandwidth_hz);
+            let st = width_text(step(&state.ui, t.mode) as f64);
             let mut cx = put(buf, area, x + 1, area.y, "BW ", label);
             cx = put(buf, area, cx, area.y, &bw, value);
             cx = put(buf, area, cx + 2, area.y, "STEP ", label);
@@ -361,9 +370,14 @@ impl Panel for ListenPanel {
         // What is on the channel: the station by name, or the mode's own
         // readings.
         let y1 = area.y + 1;
+        // Where the signal column ends: what does not fit whole is left out,
+        // as a PI code cut short would be another station's.
+        let edge = face
+            .right_x
+            .saturating_sub(if face.rf_x.is_some() { GAP } else { 1 });
         let mut cx = tx;
         if let Some(text) = channel_text(&state.ui, t.hz) {
-            cx = put(buf, area, cx, y1, &text, value) + 2;
+            cx = put_fit(buf, area, edge, cx, y1, &text, value) + 2;
         }
         match t.mode {
             Demodulation::Wfm => {
@@ -374,33 +388,43 @@ impl Panel for ListenPanel {
                         } else {
                             label
                         };
-                        cx = put(buf, area, cx, y1, ps.trim_end(), style) + 2;
+                        cx = put_fit(buf, area, edge, cx, y1, ps.trim_end(), style) + 2;
                     }
                     if let Some(pty) = rds.pty.value() {
-                        cx = put(buf, area, cx, y1, pty, value) + 2;
+                        cx = put_fit(buf, area, edge, cx, y1, pty, value) + 2;
                     }
                     if rds.aged {
-                        cx = put(buf, area, cx, y1, &format!("{:.0} s ago", rds.age_s), label) + 2;
+                        cx = put_fit(
+                            buf,
+                            area,
+                            edge,
+                            cx,
+                            y1,
+                            &format!("{:.0} s ago", rds.age_s),
+                            label,
+                        ) + 2;
                     }
                 }
                 match r.stereo.value() {
                     Some(true) => {
-                        cx = put(
+                        cx = put_fit(
                             buf,
                             area,
+                            edge,
                             cx,
                             y1,
                             "●STEREO",
                             Style::default().fg(theme.status_ok),
                         ) + 1
                     }
-                    Some(false) => cx = put(buf, area, cx, y1, "○MONO", label) + 1,
+                    Some(false) => cx = put_fit(buf, area, edge, cx, y1, "○MONO", label) + 1,
                     None => {}
                 }
                 if let (Some(p), true) = (r.pilot_hz.value(), area.width >= 120) {
-                    cx = put(
+                    cx = put_fit(
                         buf,
                         area,
+                        edge,
                         cx,
                         y1,
                         &format!("pilot {:.1} kHz", p / 1e3),
@@ -411,9 +435,10 @@ impl Panel for ListenPanel {
                     r.rds.value().and_then(|rds| rds.pi.value()),
                     area.width >= 120,
                 ) {
-                    put(
+                    put_fit(
                         buf,
                         area,
+                        edge,
                         cx,
                         y1,
                         &format!("PI {pi}"),
@@ -423,12 +448,28 @@ impl Panel for ListenPanel {
             }
             Demodulation::Nfm => {
                 if let Some(tone) = r.tone_hz.value() {
-                    put(buf, area, cx, y1, &format!("CTCSS {tone:.1} Hz"), value);
+                    put_fit(
+                        buf,
+                        area,
+                        edge,
+                        cx,
+                        y1,
+                        &format!("CTCSS {tone:.1} Hz"),
+                        value,
+                    );
                 }
             }
             Demodulation::Am | Demodulation::Lsb | Demodulation::Usb | Demodulation::Cw => {
                 if let Some(gain) = r.gain_db.value() {
-                    put(buf, area, cx, y1, &format!("AGC +{gain:.0} dB"), value);
+                    put_fit(
+                        buf,
+                        area,
+                        edge,
+                        cx,
+                        y1,
+                        &format!("AGC +{gain:.0} dB"),
+                        value,
+                    );
                 }
             }
         }
@@ -470,7 +511,7 @@ impl Panel for ListenPanel {
                     &format!("{:+.1} dB", l.snr_db),
                     lead,
                 );
-                if area.height > 3 {
+                if area.height > 3 && bar_w >= 24 {
                     for v in [0u16, 20, 40, 60] {
                         let at = tx + 4 + (v as usize * bar_w / 60) as u16;
                         let at = if v == 60 { at.saturating_sub(2) } else { at };
@@ -641,6 +682,23 @@ fn slider(
     )
 }
 
+/// `text` at `x` if it ends by `edge`, and where the next goes; else
+/// nothing, and `x`.
+fn put_fit(
+    buf: &mut ratatui::buffer::Buffer,
+    area: Rect,
+    edge: u16,
+    x: u16,
+    y: u16,
+    text: &str,
+    style: Style,
+) -> u16 {
+    if x + text.chars().count() as u16 > edge {
+        return x;
+    }
+    put(buf, area, x, y, text, style)
+}
+
 /// `text` cut to `room` columns, an ellipsis where it was cut.
 fn fit(text: &str, room: usize) -> String {
     if text.chars().count() <= room {
@@ -728,21 +786,14 @@ fn sound_column(
     let y = area.y + 3;
     if y < area.bottom() {
         let mut bx = put(buf, area, x, y, "BW ", label);
-        bx = put(
-            buf,
-            area,
-            bx,
-            y,
-            &format!("{}k", trim_k(t.bandwidth_hz)),
-            value,
-        );
+        bx = put(buf, area, bx, y, &width_text(t.bandwidth_hz), value);
         bx = put(buf, area, bx + 2, y, "STEP ", label);
         put(
             buf,
             area,
             bx,
             y,
-            &format!("{}k", trim_k(step(&state.ui, t.mode) as f64)),
+            &width_text(step(&state.ui, t.mode) as f64),
             value,
         );
     }
@@ -963,6 +1014,16 @@ fn sink_line(r: &Listen, narrow: bool, theme: &crate::Theme) -> (String, Style) 
 }
 
 /// kHz without a trailing `.0`: 200, 12.5, 6.25.
+/// A width or a step as the readout says it: `200k`, `2.7k`, and under a
+/// kilohertz in hertz, `500 Hz`, where `0.5k` read as a typo.
+fn width_text(hz: f64) -> String {
+    if hz < 1e3 {
+        format!("{hz:.0} Hz")
+    } else {
+        format!("{}k", trim_k(hz))
+    }
+}
+
 fn trim_k(hz: f64) -> String {
     let k = format!("{:.2}", hz / 1e3);
     k.trim_end_matches('0').trim_end_matches('.').to_string()
@@ -1025,6 +1086,40 @@ mod tests {
         }
     }
 
+    /// What does not fit the signal column whole is left out, never cut:
+    /// "PI B20" would be another station's code.
+    #[test]
+    fn a_station_line_item_is_whole_or_absent() {
+        let m = super::super::sample::listening();
+        for w in 100..=200 {
+            let all = crate::ui::fixture::draw(ListenPanel, w, 6, &m).join("\n");
+            if all.contains("PI B20") {
+                assert!(all.contains("PI B206"), "at {w} columns:\n{all}");
+            }
+        }
+    }
+
+    /// On a screen too narrow for all six mode chips, the mode in use
+    /// alone, so no chip lies under the squelch to be clicked; and the
+    /// meter's scale numbers only where they have room apart.
+    #[test]
+    fn narrow_the_mode_in_use_alone_and_no_crowded_scale() {
+        let m = super::super::sample::listening();
+        let rows = crate::ui::fixture::draw(ListenPanel, 80, 6, &m);
+        let all = rows.join("\n");
+        assert!(all.contains(" WFM ") && !all.contains("LSB"), "{all}");
+        let view = crate::ui::View::of(&m);
+        let area = Rect::new(1, 1, 78, 4);
+        let g = readings(&view);
+        let face = Face::of(area, g.readings.tuned.value().unwrap());
+        assert!(
+            face.chips.iter().all(|(r, _)| r.right() < face.right_x),
+            "a chip under the right block"
+        );
+        let snr = rows.iter().position(|r| r.contains("SNR")).expect(&all);
+        assert!(!rows[snr + 1].contains("20"), "{all}");
+    }
+
     /// Narrow, the radio's gain is one line under the sound.
     #[test]
     fn narrow_the_radios_gain_is_one_line() {
@@ -1081,6 +1176,8 @@ mod tests {
 
     #[test]
     fn widths_lose_their_trailing_zeros() {
+        assert_eq!(width_text(100.0), "100 Hz");
+        assert_eq!(width_text(2_700.0), "2.7k");
         assert_eq!(trim_k(200_000.0), "200");
         assert_eq!(trim_k(12_500.0), "12.5");
         assert_eq!(trim_k(6_250.0), "6.25");

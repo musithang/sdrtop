@@ -25,12 +25,25 @@ use crate::ui::panel::{Bond, Panel, PanelChrome, Staleness, Target};
 pub const CELLS_PER_STEP: u16 = 5;
 /// Steps between two labels.
 const LABEL_EVERY: i64 = 5;
+/// The body column's height from which the dial has its three rows.
+const SHORT_COLUMN: u16 = 16;
 /// The screen width from which the dial has three rows.
 const FULL_FROM: u16 = 120;
 
 pub struct ListenDialPanel;
 
 use crate::ui::panels::core::spectrum::GUTTER_W;
+
+/// The spectrum's window, when the dial can draw on it: wide enough, and
+/// with the listening frequency in it. Just after a retune the spectrum
+/// still shows where the radio was, and a dial on that scale would have no
+/// needle and the wrong numbers; its own scale is right until the spectrum
+/// catches up.
+fn spectrum_window(area: Rect, state: &crate::ui::View<'_>, hz: i64) -> Option<(f64, f64)> {
+    crate::ui::panels::core::spectrum::drawn_window(state).filter(|&(left, span)| {
+        area.width > GUTTER_W + 10 && (left..=left + span).contains(&(hz as f64))
+    })
+}
 
 /// Where the dial draws each frequency, and which it marks.
 struct Scale {
@@ -59,8 +72,7 @@ impl Scale {
     /// column, so a station's name is over its trace; else the dial's own,
     /// [`CELLS_PER_STEP`] cells to a step under a fixed needle.
     fn of(area: Rect, state: &crate::ui::View<'_>, hz: i64, step: i64) -> Scale {
-        let window = crate::ui::panels::core::spectrum::drawn_window(state)
-            .filter(|_| area.width > GUTTER_W + 10);
+        let window = spectrum_window(area, state, hz);
         if let Some((left, span)) = window {
             let canvas = Rect {
                 x: area.x + GUTTER_W,
@@ -157,8 +169,10 @@ impl Panel for ListenDialPanel {
 
     /// Over the spectrum in the body, the scale, its ticks and the names
     /// under them: three rows and the frame.
-    fn column_height(&self, _column: u16) -> Option<u16> {
-        Some(5)
+    /// On a short screen, one row that steps, so the spectrum and the
+    /// waterfall keep rows to draw in.
+    fn column_height(&self, column: u16) -> Option<u16> {
+        Some(if column >= SHORT_COLUMN { 5 } else { 3 })
     }
 
     fn chrome(&self, _state: &crate::ui::View<'_>) -> PanelChrome {
@@ -186,9 +200,7 @@ impl Panel for ListenDialPanel {
             return None;
         }
         if area.height >= 3 {
-            if let Some((left, span)) = crate::ui::panels::core::spectrum::drawn_window(state)
-                .filter(|_| area.width > GUTTER_W + 10)
-            {
+            if let Some((left, span)) = spectrum_window(area, state, t.hz as i64) {
                 let x = area.x + GUTTER_W;
                 return column
                     .checked_sub(x)
@@ -247,15 +259,21 @@ impl Panel for ListenDialPanel {
         if area.height < 3 {
             // One row that steps: every second step, the listened one bracketed.
             let mut x = area.x + 1;
-            let first = (hz / s - (area.width as i64 / 16)) * s;
+            // Every second step, counted from the one listened to, so it is
+            // always among them: counted from anywhere else, half the widths
+            // stepped over it.
+            // Off the grid, the stop it falls in carries the frequency itself.
+            let on = hz.div_euclid(s) * s;
+            let first = on - 2 * s * (area.width as i64 / 32);
             let mut f = first;
             while x + 8 < area.right() {
-                let text = if f == hz {
-                    format!("[{} {}]", mhz(f as u64), name_at(f).unwrap_or(""))
+                let text = if f == on {
+                    let name = name_at(hz).map(|n| format!(" {n}")).unwrap_or_default();
+                    format!("[{}{name}]", mhz(hz as u64))
                 } else {
                     mhz(f as u64)
                 };
-                let style = if f == hz {
+                let style = if f == on {
                     Style::default()
                         .fg(theme.value_hi)
                         .add_modifier(Modifier::BOLD)
@@ -426,6 +444,47 @@ mod tests {
             .unwrap() as usize;
         assert_eq!(needle, want, "{}", rows.join("\n"));
         assert_eq!(name + "DANKO".len() / 2, needle, "{}", rows.join("\n"));
+    }
+
+    /// Just after a retune the spectrum still shows the old window: the
+    /// dial then keeps its own scale around the listening frequency rather
+    /// than draw the old numbers with no needle.
+    #[test]
+    fn off_the_spectrum_the_dial_keeps_its_own_scale() {
+        let mut m = super::super::sample::listening();
+        m.listen.tuning.as_mut().unwrap().hz = 145_500_000;
+        m.listen.names.clear();
+        let ui = crate::ui::UiState {
+            listen_screen: true,
+            ..Default::default()
+        };
+        let view = crate::ui::View::new(&m, &ui);
+        let rows = crate::ui::fixture::draw_view(ListenDialPanel, 140, 5, &view).join("\n");
+        assert!(rows.contains('▼'), "{rows}");
+        assert!(rows.contains("145.5"), "{rows}");
+        assert!(!rows.contains("92."), "{rows}");
+    }
+
+    /// A short body column gets the one-row dial, so the spectrum and the
+    /// waterfall under it are not squeezed to nothing.
+    #[test]
+    fn a_short_column_gets_the_one_row_dial() {
+        assert_eq!(ListenDialPanel.column_height(10), Some(3));
+        assert_eq!(ListenDialPanel.column_height(18), Some(5));
+    }
+
+    /// The one-row dial brackets the frequency listened to at every width.
+    #[test]
+    fn the_one_row_dial_always_shows_the_frequency_listened_to() {
+        let m = super::super::sample::listening();
+        for w in 60..=200 {
+            let row = crate::ui::fixture::draw(ListenDialPanel, w, 3, &m).join("\n");
+            assert!(row.contains("[92.800"), "at {w}:\n{row}");
+        }
+        let mut m = m;
+        m.listen.tuning.as_mut().unwrap().hz = 92_850_000;
+        let row = crate::ui::fixture::draw(ListenDialPanel, 120, 3, &m).join("\n");
+        assert!(row.contains("[92.850]"), "off the grid:\n{row}");
     }
 
     #[test]

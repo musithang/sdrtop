@@ -19,6 +19,8 @@ use crate::ui::panel::{Panel, PanelChrome, Staleness, Tag};
 const RANGE_DB: f32 = 60.0;
 /// Rows under the picture: health, clock, sinks.
 const UNDER: u16 = 3;
+/// Rows at most for why a sink refused.
+const MAX_WHY_ROWS: usize = 3;
 /// The labels on the left, and their width.
 const GUTTER: u16 = 4;
 
@@ -67,7 +69,19 @@ impl Panel for ListenSoundPanel {
         let g = readings(state);
         let r = &g.readings;
         let buf = f.buffer_mut();
-        let plot_h = area.height.saturating_sub(UNDER);
+        // A sink that refused says why under the rest, in as many rows as it
+        // takes (three at most): "speakers (refused)" alone left nobody the
+        // wiser.
+        let why: Vec<String> = r
+            .sinks
+            .iter()
+            .filter_map(|s| match &s.playing_on {
+                Reading::Absent(why) => Some(format!("{}: {why}", s.sink)),
+                Reading::Value(_) => None,
+            })
+            .collect();
+        let why = wrap(&why.join("; "), area.width as usize, MAX_WHY_ROWS);
+        let plot_h = area.height.saturating_sub(UNDER + why.len() as u16);
         let plot = Rect::new(
             area.x + GUTTER,
             area.y,
@@ -125,6 +139,13 @@ impl Panel for ListenSoundPanel {
                 );
             }
             Reading::Absent(why) => {
+                // The engine says it as the API would ("send the listen
+                // command"); here there is a key for it.
+                let why = if state.listen.tuning.is_none() {
+                    "nothing is listened to: press f, or click the spectrum"
+                } else {
+                    why.as_str()
+                };
                 let words: Vec<&str> = why.split(' ').collect();
                 let mut line = String::new();
                 let mut y = plot.y;
@@ -146,16 +167,15 @@ impl Panel for ListenSoundPanel {
         // The output's health, its clock, and where it goes.
         let y = area.y + plot_h;
         let o = &r.output;
+        // Each part whole or not at all: "0 g" was a cut "0 gaps".
+        let edge = area.right();
+        let fits = |x: u16, text: &str| x + text.chars().count() as u16 <= edge;
         let mut x = put(buf, area, area.x, y, "48 kHz", label);
         if let Some(l) = o.latency_s.value() {
-            x = put(
-                buf,
-                area,
-                x,
-                y,
-                &format!(" · {:.0} ms ahead", l * 1e3),
-                label,
-            );
+            let text = format!(" · {:.0} ms ahead", l * 1e3);
+            if fits(x, &text) {
+                x = put(buf, area, x, y, &text, label);
+            }
         }
         let gaps = r.feed.gaps;
         let gap_style = if gaps > 0 {
@@ -163,14 +183,18 @@ impl Panel for ListenSoundPanel {
         } else {
             label
         };
-        x = put(buf, area, x, y, &format!(" · {gaps} gaps"), gap_style);
-        if o.underruns > 0 {
+        let text = format!(" · {gaps} gaps");
+        if fits(x, &text) {
+            x = put(buf, area, x, y, &text, gap_style);
+        }
+        let text = format!(" · {} short", o.underruns);
+        if o.underruns > 0 && fits(x, &text) {
             put(
                 buf,
                 area,
                 x,
                 y,
-                &format!(" · {} short", o.underruns),
+                &text,
                 Style::default().fg(theme.status_warn),
             );
         }
@@ -216,5 +240,104 @@ impl Panel for ListenSoundPanel {
                 label
             },
         );
+        for (i, line) in why.iter().enumerate() {
+            put(
+                buf,
+                area,
+                area.x,
+                y + 3 + i as u16,
+                line,
+                Style::default().fg(theme.status_warn),
+            );
+        }
+    }
+}
+
+/// `text` in lines of `width`, broken between words, at most `rows` of
+/// them, the last ending in an ellipsis where more was left.
+fn wrap(text: &str, width: usize, rows: usize) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    if text.is_empty() || width == 0 {
+        return lines;
+    }
+    let mut line = String::new();
+    for word in text.split(' ') {
+        if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > width {
+            lines.push(std::mem::take(&mut line));
+        }
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line.push_str(word);
+    }
+    lines.push(line);
+    for l in &mut lines {
+        if l.chars().count() > width {
+            *l = l.chars().take(width - 1).collect::<String>() + "…";
+        }
+    }
+    if lines.len() > rows {
+        lines.truncate(rows);
+        let last = &mut lines[rows - 1];
+        let keep = last.chars().count().min(width - 1);
+        *last = last.chars().take(keep).collect::<String>() + "…";
+    }
+    lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A sink that refused says why, not only that it did.
+    #[test]
+    fn a_refused_sink_says_why() {
+        let mut m = super::super::sample::listening();
+        m.listen.sinks.insert(
+            "speakers".into(),
+            Err("no output device: the sound server is not running".into()),
+        );
+        let all = crate::ui::fixture::draw(ListenSoundPanel, 36, 20, &m).join("\n");
+        assert!(all.contains("speakers (refused)"), "{all}");
+        assert!(all.contains("speakers: no output device"), "{all}");
+        assert!(all.contains("not running"), "{all}");
+    }
+
+    /// The health line keeps each part whole, however narrow the column.
+    #[test]
+    fn the_health_line_cuts_no_part_in_two() {
+        let m = super::super::sample::listening();
+        for w in 24..=50 {
+            let rows = crate::ui::fixture::draw(ListenSoundPanel, w, 20, &m);
+            let health = rows.iter().find(|r| r.contains("48 kHz")).unwrap();
+            for part in health.split(" · ").skip(1) {
+                let part = part.trim_end_matches(['│', ' ']);
+                assert!(
+                    part.ends_with("ahead") || part.ends_with("gaps") || part.ends_with("short"),
+                    "at {w}: {health}"
+                );
+            }
+        }
+    }
+
+    /// With nothing listened to, it says how to listen here, not what an
+    /// API client would send.
+    #[test]
+    fn untuned_it_says_how_to_listen_here() {
+        let mut m = super::super::sample::listening();
+        m.listen.tuning = None;
+        m.listen.heard_spectrum = None;
+        let all = crate::ui::fixture::draw(ListenSoundPanel, 36, 20, &m).join("\n");
+        assert!(!all.contains("command"), "{all}");
+        assert!(all.contains("click the spectrum"), "{all}");
+    }
+
+    #[test]
+    fn a_long_reason_wraps_between_words_and_stops_at_three_rows() {
+        assert_eq!(wrap("one two three", 7, 3), ["one two", "three"]);
+        let many = wrap("a b c d e f g h i j k l", 3, 3);
+        assert_eq!(many.len(), 3);
+        assert!(many[2].ends_with('…'), "{many:?}");
+        assert!(wrap("", 10, 3).is_empty());
     }
 }
