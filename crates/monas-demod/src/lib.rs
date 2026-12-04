@@ -30,6 +30,7 @@
 #![allow(rustdoc::private_intra_doc_links)]
 
 pub mod listen;
+pub mod watch;
 
 use std::time::Duration;
 
