@@ -224,28 +224,31 @@ pub(super) fn focus(key: KeyEvent, ctx: &mut InputCtx<'_>) -> KeyAction {
             };
             apply(state, core, Command::Squelch { setting });
         }
-        (KeyCode::Char('+' | '=' | '-' | '0'), _) => {
-            let (level, muted) = {
-                let m = metrics(state);
-                (m.listen.volume, m.listen.muted)
-            };
-            let (level, muted) = match key.code {
-                KeyCode::Char('0') => (level, !muted),
-                KeyCode::Char('-') => ((level - 0.1).max(0.0), muted),
-                _ => ((level + 0.1).min(1.0), muted),
-            };
-            apply(
-                state,
-                core,
-                Command::Volume {
-                    level: (level * 10.0).round() / 10.0,
-                    muted,
-                },
-            );
-        }
+        (KeyCode::Char('+' | '=' | '-' | '0'), _) => volume(state, core, key.code),
         _ => return global::handle(key, ctx),
     }
     KeyAction::Continue
+}
+
+/// `+` (or `=`) and `-` a tenth up or down, `0` mute or sound again.
+pub(super) fn volume(state: &crate::ui::Screen, core: &crate::engine::Engine, code: KeyCode) {
+    let (level, muted) = {
+        let m = metrics(state);
+        (m.listen.volume, m.listen.muted)
+    };
+    let (level, muted) = match code {
+        KeyCode::Char('0') => (level, !muted),
+        KeyCode::Char('-') => ((level - 0.1).max(0.0), muted),
+        _ => ((level + 0.1).min(1.0), muted),
+    };
+    apply(
+        state,
+        core,
+        Command::Volume {
+            level: (level * 10.0).round() / 10.0,
+            muted,
+        },
+    );
 }
 
 /// DIAL in focus: the arrows step, as they do with nothing in focus.

@@ -665,7 +665,7 @@ impl Panel for ListenPanel {
 }
 
 /// `cells` of slider, `frac` of them lit.
-fn slider(
+pub(crate) fn slider(
     buf: &mut ratatui::buffer::Buffer,
     area: Rect,
     x: u16,
@@ -720,7 +720,7 @@ fn put_fit(
 }
 
 /// `text` cut to `room` columns, an ellipsis where it was cut.
-fn fit(text: &str, room: usize) -> String {
+pub(crate) fn fit(text: &str, room: usize) -> String {
     if text.chars().count() <= room {
         return text.to_string();
     }
@@ -900,7 +900,7 @@ fn knobs(state: &crate::ui::View<'_>, theme: &crate::Theme) -> Vec<Knob> {
 
 /// The radio's column: a slider for each gain stage, as many as there are
 /// rows, the last saying how many more there are when they do not fit.
-fn radio_column(
+pub(crate) fn radio_column(
     buf: &mut ratatui::buffer::Buffer,
     area: Rect,
     x: u16,
@@ -1008,7 +1008,7 @@ fn rf_parts(
 }
 
 /// Where the sound goes, as the right block says it.
-fn sink_line(r: &Listen, narrow: bool, theme: &crate::Theme) -> (String, Style) {
+pub(crate) fn sink_line(r: &Listen, narrow: bool, theme: &crate::Theme) -> (String, Style) {
     let speakers = r.sinks.iter().find(|s| s.sink == "speakers");
     match speakers.map(|s| &s.playing_on) {
         Some(crate::engine::view::Reading::Value(on)) => (

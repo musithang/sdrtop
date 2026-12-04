@@ -93,6 +93,8 @@ pub struct App {
     /// starts its listening once, when it comes on screen, and not again
     /// each frame.
     pub(super) band_opened: Option<&'static str>,
+    /// The band the screen last asked the engine to watch.
+    pub(super) band_watched: Option<&'static str>,
     /// What could not be saved when the session ended, and why: said once
     /// the terminal is restored, as a warning, since the session itself
     /// ended as asked.
@@ -519,6 +521,22 @@ impl App {
         self.note(line);
     }
 
+    /// A band watch came on screen, or went: ask the engine to watch its
+    /// band, or nothing.
+    fn watch_band(&self, band: Option<&'static crate::signal::listen::bands::Band>) {
+        use crate::engine::command::{Command, Reply};
+        let Some(core) = self.core.as_ref() else {
+            return;
+        };
+        let line = match core.apply(Command::Watch {
+            band: band.map(|b| b.id.to_string()),
+        }) {
+            Reply::Applied { detail } => format!("Watch: {detail}"),
+            Reply::Refused { reason } => format!("Watch refused: {reason}"),
+        };
+        self.note(line);
+    }
+
     /// A line in the app's own log, from outside the event loop.
     pub fn note(&self, line: impl Into<String>) {
         self.state
@@ -606,6 +624,17 @@ impl App {
             }
         }
         ui.listen_band = band;
+        // A band watch on screen watches its band; leaving it stops the
+        // watch, so its feed and its worker cost nothing elsewhere.
+        let watched = self
+            .engine
+            .band()
+            .filter(|_| self.engine.lists_panel("watch_now"));
+        if watched.map(|b| b.id) != self.band_watched {
+            self.band_watched = watched.map(|b| b.id);
+            self.watch_band(watched);
+        }
+        ui.watch_band = watched;
         ui.preset_names = self.engine.preset_names();
         // The footer names the keys that work right now, and the digits are
         // scoped, so it reads the active section rather than keeping a table.
@@ -632,6 +661,7 @@ impl App {
         let size = terminal.size().unwrap_or_default();
         let size = ratatui::layout::Rect::new(0, 0, size.width, size.height);
         ui.screen_cols = size.width;
+        ui.screen_rows = size.height;
         // The one place the wall clock reaches the panels: the header's RX
         // lamp breathes by it.
         ui.drawn_at_ms = std::time::SystemTime::now()

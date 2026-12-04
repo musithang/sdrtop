@@ -1,0 +1,315 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 MusiThang <viktor.laszlo92@protonmail.com>
+
+//! BAND: the watched band's spectrum, channel by channel, and its last
+//! minute under it.
+//!
+//! The spectrum is the band worker's own, a bin about a kilohertz wide,
+//! not the display's: it reads the same at any radio rate. Under it the
+//! last minute, newest at the top, each row the strongest each bin read in
+//! its slice of time, so an over of a second still shows. The channels are
+//! numbered along the foot, the listened one in the lead colour and a
+//! skipped one dim, and a pane of glass stands over the listened channel.
+
+use ratatui::{layout::Rect, style::Style, Frame};
+
+use super::readings;
+use crate::palette::{magnitude_to_color_themed, ColorDepth};
+use crate::ui::panel::{Panel, PanelChrome, Staleness};
+use crate::ui::panels::radio::listen::put;
+use crate::ui::widgets::charts::braille_profile_in;
+
+pub struct WatchBandPanel;
+
+/// The gutter for the dBFS scale.
+const GUTTER: u16 = 6;
+/// The spectrum's window, dB: from a little under the band's quiet bins up.
+const WINDOW_DB: f32 = 50.0;
+/// The body rows under which BAND gives way: ACTIVITY's 19 and BAND's
+/// fewest useful 7.
+const BODY_FROM: u16 = 26;
+/// The waterfall's span, seconds.
+const MINUTE_S: f64 = 60.0;
+
+impl Panel for WatchBandPanel {
+    fn name(&self) -> &'static str {
+        "watch_band"
+    }
+
+    fn min_size(&self) -> (u16, u16) {
+        (60, 6)
+    }
+
+    fn reads_spectrum(&self) -> bool {
+        false
+    }
+
+    fn focus_key(&self) -> Option<char> {
+        Some('b')
+    }
+
+    fn column_height(&self, column: u16) -> Option<u16> {
+        (column < BODY_FROM).then_some(0)
+    }
+
+    fn chrome(&self, state: &crate::ui::View<'_>) -> PanelChrome {
+        let chrome = PanelChrome::deck("_BAND").stale_when(Staleness::NotStreaming);
+        match state.watch.band.and_then(|b| b.edges()) {
+            Some((lo, hi)) => chrome.suffix(format!(
+                " · {:.3}-{:.3} MHz · the last minute under it",
+                lo / 1e6,
+                hi / 1e6
+            )),
+            None => chrome,
+        }
+    }
+
+    fn render(
+        &self,
+        f: &mut Frame,
+        area: Rect,
+        state: &crate::ui::View<'_>,
+        theme: &crate::Theme,
+        _focused: bool,
+    ) {
+        let label = Style::default().fg(theme.label);
+        let lead = Style::default().fg(theme.value_hi);
+        let dim = Style::default().fg(theme.stale);
+        let g = readings(state);
+        let r = &g.readings;
+        let buf = f.buffer_mut();
+        let Some(band) = state.watch.band else {
+            put(buf, area, area.x + 1, area.y, "No band is watched.", label);
+            return;
+        };
+        let Some((lo_hz, hi_hz)) = band.edges() else {
+            return;
+        };
+        let cw = area.width.saturating_sub(GUTTER);
+        let x0 = area.x + GUTTER;
+        let colx = |hz: f64| x0 + (((hz - lo_hz) / (hi_hz - lo_hz)) * f64::from(cw)) as u16;
+        let foot = area.bottom().saturating_sub(1);
+        // The channel numbers along the foot.
+        let listened = r.listened.value().copied();
+        for c in &r.channels {
+            let cx = colx(c.hz as f64);
+            let words = c.number.to_string();
+            let style = if Some(c.number as usize - 1) == listened {
+                lead
+            } else if c.skipped || r.outside_window {
+                dim
+            } else {
+                label
+            };
+            let half = words.chars().count() as u16 / 2;
+            put(buf, area, cx.saturating_sub(half), foot, &words, style);
+        }
+        let plot_h = area.height.saturating_sub(1);
+        // Under three rows there is no room for a trace and its scale.
+        if plot_h < 3 {
+            return;
+        }
+        let spec_h = (plot_h * 5 / 9).max(3).min(plot_h);
+        let wf_h = plot_h - spec_h;
+        let s = match r.spectrum.value() {
+            Some(s) => s,
+            None => {
+                let why = r.spectrum.absent().unwrap_or("not measured yet");
+                let words = format!("{} is {why}", band.title);
+                let words = if why.starts_with("outside") {
+                    words
+                } else {
+                    why.to_string()
+                };
+                put(
+                    buf,
+                    area,
+                    x0 + 1,
+                    area.y + plot_h / 2,
+                    &words,
+                    Style::default().fg(theme.status_warn),
+                );
+                return;
+            }
+        };
+        // The glass over the listened channel, under the trace.
+        if let Some(l) = listened.and_then(|l| r.channels.get(l)) {
+            let half = band.bandwidth_hz / 2.0;
+            let (a, b) = (colx(l.hz as f64 - half), colx(l.hz as f64 + half));
+            for x in a..=b.min(area.right().saturating_sub(1)) {
+                for y in area.y..area.y + plot_h {
+                    buf[(x, y)].set_bg(theme.passband());
+                }
+            }
+        }
+        // The window: from a little under the quiet bins.
+        let mut sorted: Vec<f32> = s.dbfs.iter().copied().filter(|v| v.is_finite()).collect();
+        sorted.sort_by(f32::total_cmp);
+        let quiet = sorted.get(sorted.len() / 5).copied().unwrap_or(-100.0);
+        let lo = ((quiet - 8.0) / 10.0).floor() * 10.0;
+        let hi = lo + WINDOW_DB;
+        let columns = resample(&s.dbfs, cw as usize);
+        let trace = braille_profile_in(&columns, cw as usize, spec_h as usize, lo, hi);
+        let accent = Style::default().fg(theme.border_accent);
+        for (i, line) in trace.iter().enumerate() {
+            put(buf, area, x0, area.y + i as u16, line, accent);
+        }
+        for (i, db) in [hi, lo + WINDOW_DB / 2.0, lo].iter().enumerate() {
+            let y = area.y + (i as u16 * (spec_h - 1)) / 2;
+            put(buf, area, area.x, y, &format!("{:>4.0}┤", db), label);
+        }
+        // The last minute, newest at the top.
+        if wf_h > 0 && !s.history.is_empty() {
+            let depth = ColorDepth::detect();
+            let per_row = MINUTE_S / f64::from(wf_h);
+            let n = s.history.len();
+            for row in 0..wf_h {
+                let newer = f64::from(row) * per_row;
+                let older = newer + per_row;
+                let mut slice: Vec<f32> = Vec::new();
+                for (j, h) in s.history.iter().enumerate() {
+                    let age = (n - 1 - j) as f64 * s.row_s;
+                    if age >= newer && age < older {
+                        if slice.is_empty() {
+                            slice = h.clone();
+                        } else {
+                            for (a, b) in slice.iter_mut().zip(h) {
+                                *a = a.max(*b);
+                            }
+                        }
+                    }
+                }
+                if slice.is_empty() {
+                    continue;
+                }
+                let y = area.y + spec_h + row;
+                for (k, v) in resample(&slice, cw as usize).iter().enumerate() {
+                    let colour = magnitude_to_color_themed(*v, lo, hi, depth, theme);
+                    put(
+                        buf,
+                        area,
+                        x0 + k as u16,
+                        y,
+                        "█",
+                        Style::default().fg(colour),
+                    );
+                }
+            }
+            put(buf, area, area.x, area.y + spec_h, " 0 s", label);
+            put(buf, area, area.x, area.y + spec_h + wf_h - 1, "-1 m", label);
+        }
+    }
+}
+
+/// `values` onto `n` columns, each the strongest of the bins it covers.
+fn resample(values: &[f32], n: usize) -> Vec<f32> {
+    if values.is_empty() || n == 0 {
+        return vec![f32::NEG_INFINITY; n];
+    }
+    (0..n)
+        .map(|k| {
+            let a = k * values.len() / n;
+            let b = ((k + 1) * values.len() / n).max(a + 1).min(values.len());
+            values[a..b]
+                .iter()
+                .copied()
+                .fold(f32::NEG_INFINITY, f32::max)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::fixture::{draw, draw_buffer};
+    use crate::ui::panels::radio::watch::sample::watching;
+    use std::collections::VecDeque;
+    use std::sync::Arc;
+
+    fn text(lines: &[String]) -> String {
+        lines.join("\n")
+    }
+
+    /// Watching, with a carrier on ch 3 in the spectrum and the last
+    /// minute's rows, the newest hot on ch 3.
+    fn with_spectrum() -> crate::state::SdrMetrics {
+        let mut m = watching();
+        let mut row = vec![-110.0f32; 205];
+        // ch 3 sits 31.25 kHz up a 200 kHz band of 205 bins.
+        for v in &mut row[30..36] {
+            *v = -75.0;
+        }
+        if let Some((_, l)) = m.watch.levels.as_mut() {
+            l.spectrum_dbfs = row.clone();
+        }
+        let mut history: VecDeque<Vec<f32>> = (0..119).map(|_| vec![-110.0f32; 205]).collect();
+        history.push_back(row);
+        m.watch.history = Some(Arc::new(history));
+        m
+    }
+
+    #[test]
+    fn the_band_numbers_its_channels_and_lights_the_listened_one() {
+        let m = with_spectrum();
+        let lines = draw(WatchBandPanel, 191, 10, &m);
+        let foot = &lines[8];
+        let mut at = 0;
+        for n in 1..=16 {
+            let found = foot[at..].find(&n.to_string()).map(|i| i + at);
+            assert!(found.is_some(), "{n}: {foot}");
+            at = found.unwrap() + 1;
+        }
+        let col = |s: &str, from: usize| {
+            foot[..foot[from..].find(s).unwrap() + from].chars().count() as u16
+        };
+        let buf = draw_buffer(WatchBandPanel, 191, 10, &m);
+        let theme = crate::Theme::sdr();
+        let three = col("3", foot.find("2").unwrap() + 1);
+        assert_eq!(buf[(three, 8)].fg, theme.value_hi);
+        let sixteen = col("16", 0);
+        assert_eq!(buf[(sixteen, 8)].fg, theme.stale);
+        assert!(
+            lines[0].contains("BAND╶ · 446.000-446.200 MHz · the last minute under it"),
+            "{}",
+            lines[0]
+        );
+    }
+
+    #[test]
+    fn the_band_keeps_the_last_minute_under_the_spectrum() {
+        let lines = draw(WatchBandPanel, 191, 10, &with_spectrum());
+        let t = text(&lines);
+        assert!(t.contains(" 0 s"), "{t}");
+        assert!(t.contains("-1 m"), "{t}");
+        assert!(lines.iter().any(|l| l.contains('█')), "{t}");
+        assert!(lines.iter().any(|l| l.contains('┤')), "{t}");
+    }
+
+    #[test]
+    fn any_height_draws_without_a_panic() {
+        let m = with_spectrum();
+        for h in 1..8 {
+            draw(WatchBandPanel, 191, h, &m);
+        }
+    }
+
+    #[test]
+    fn short_screens_lose_the_band_first() {
+        assert_eq!(WatchBandPanel.column_height(25), Some(0));
+        assert_eq!(WatchBandPanel.column_height(29), None);
+    }
+
+    #[test]
+    fn outside_the_window_it_says_so() {
+        let mut m = with_spectrum();
+        m.radio.frequency = 433_920_000;
+        if let Some((_, l)) = m.watch.levels.as_mut() {
+            l.channels = vec![None; 16];
+        }
+        let t = text(&draw(WatchBandPanel, 191, 10, &m));
+        assert!(
+            t.contains("outside the radio's window (433.920 MHz)"),
+            "{t}"
+        );
+    }
+}

@@ -301,6 +301,14 @@ pub struct UiState {
     pub listen_screen: bool,
     /// The band the layout on screen opens on, when it names one.
     pub listen_band: Option<&'static crate::signal::listen::bands::Band>,
+    /// The band the layout on screen watches whole, when it is a band
+    /// watch: one that lists the `watch_now` panel and names a band.
+    pub watch_band: Option<&'static crate::signal::listen::bands::Band>,
+    /// How far back the band watch's ACTIVITY reaches, seconds: 5, 15 or
+    /// 60 minutes.
+    pub watch_span_s: u32,
+    /// The ACTIVITY row the arrows have picked, by channel index from 0.
+    pub watch_row: Option<usize>,
     /// The Listen screen's step, Hz; `None` is the mode's own.
     pub listen_step_hz: Option<u64>,
     /// The digit of the listening frequency the arrows move in LISTEN's
@@ -341,6 +349,9 @@ pub struct UiState {
     /// that take over what it showed decide alike. Zero, unknown, reads as
     /// wide.
     pub screen_cols: u16,
+    /// The screen's height this frame, rows, for the panels that give way
+    /// on a short screen. Zero, unknown, reads as tall.
+    pub screen_rows: u16,
     /// When this frame is drawn, in milliseconds since the Unix epoch: the
     /// clock the header's RX lamp breathes by. Set by the app before every
     /// frame, the one place the wall clock reaches the panels; a test that
@@ -508,6 +519,7 @@ impl Default for UiState {
     fn default() -> Self {
         Self {
             screen_cols: 0,
+            screen_rows: 0,
             drawn_at_ms: 0,
             input_mode: InputMode::Normal,
             input_buf: String::new(),
@@ -518,6 +530,9 @@ impl Default for UiState {
             section: String::new(),
             listen_screen: false,
             listen_band: None,
+            watch_band: None,
+            watch_span_s: 900,
+            watch_row: None,
             listen_step_hz: None,
             listen_digit: None,
             preset_names: Vec::new(),

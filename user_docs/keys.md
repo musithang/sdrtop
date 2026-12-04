@@ -224,7 +224,8 @@ them to step, turn it over a digit of the readout to move just that digit,
 click a mode to switch to it. `Ctrl+O` lets the mouse go.
 
 The bands under Radio (FM broadcast, Aviation, Marine, Ham bands,
-Walkie-talkies) open the same screen on a band. There the arrows and the wheel
+Walkie-talkies) open the same screen on a band, except PMR446, which has
+a screen of its own (below). There the arrows and the wheel
 go channel by channel instead of by a step, a click lands on the nearest
 channel, and the readout and the dial name the channel the way the band's
 rulebook does: Marine ch 16, 2 m V40, or 118.035 for the 8.33 kHz airband
@@ -252,6 +253,39 @@ CW is Morse. The frequency is the carrier's own, and you hear it as a
 filter that narrow, 100 Hz is the difference between a signal and the one
 next to it. Reading the Morse is still your job; sdrtop only makes the
 beeps.
+
+### PMR446: all sixteen channels at once
+
+PMR446 (Radio, then Walkie-talkies) is not the Listen screen on a band. It
+watches all sixteen channels together and the sound follows whoever talks,
+which is the only sane way to listen to a band where a conversation hops
+channels because someone's kid pressed the wrong button. Its keys work
+with nothing in focus:
+
+| Key | What it does |
+|-----|-------------|
+| `Shift+F` | Follow: the sound goes to whoever opens a channel, and waits 5 s for the reply before it moves on |
+| `l` | Lock: the sound stays on this channel, whoever talks elsewhere |
+| `←` `→` | The next channel down or up, locked there |
+| `x` | Skip the picked channel (the listened one if none is picked), or follow it again |
+| `g` | Lock here, with the squelch opened only by the code this channel carries |
+| `z` | ACTIVITY's span: 5, 15 or 60 minutes |
+| `o` | When the band is out of the radio's window, tune the radio back over it |
+| `+` `-` | Volume |
+| `0` | Mute, or not |
+
+Follow is `Shift+F` because a plain `f` still types a frequency, here as
+everywhere. A skipped channel stays on the board, dim, and is never
+followed; a locked listener never moves on its own. `v` focuses ACTIVITY,
+where `↑` `↓` pick a channel and `Enter` listens there, locked. The "code"
+is the CTCSS tone a handheld sends under the voice, numbered the way the
+handhelds number it, with the tone in Hz beside it, since the manuals
+cannot agree whether 88.5 Hz is code 8 or code 9 either. sdrtop uses the
+common 38-tone table.
+
+The mouse: click a row of ACTIVITY or a call in CALLS to listen there,
+locked; right-click a row to skip it; click the FOLLOW or LOCK chip; click
+the code to lock on it, as `g` does.
 
 ## Gain
 

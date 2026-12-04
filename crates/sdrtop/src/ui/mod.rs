@@ -76,6 +76,9 @@ pub use panels::radio::listen::{ListenDialPanel, ListenPanel, ListenSoundPanel};
 pub use panels::radio::pager::card::PagerCardPanel;
 pub use panels::radio::pager::face::PagerFacePanel;
 pub use panels::radio::pager::inbox::PagerInboxPanel;
+pub use panels::radio::watch::{
+    WatchActivityPanel, WatchBandPanel, WatchCallsPanel, WatchNowPanel,
+};
 
 pub use panels::lab::adc_loading::AdcLoadingPanel;
 pub use panels::lab::bars::{LabBannerPanel, LabMarkerPanel};

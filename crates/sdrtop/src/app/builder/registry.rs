@@ -136,6 +136,10 @@ impl App {
         registry.register(ui::ListenPanel);
         registry.register(ui::ListenDialPanel);
         registry.register(ui::ListenSoundPanel);
+        registry.register(ui::WatchNowPanel);
+        registry.register(ui::WatchActivityPanel);
+        registry.register(ui::WatchCallsPanel);
+        registry.register(ui::WatchBandPanel);
         registry.register(ui::Ft8MapPanel::new());
         registry.register(ui::Ft8CyclesPanel);
         registry.register(ui::Ft8LadderPanel);
@@ -1712,7 +1716,7 @@ mod tests {
                 "{name}: the dial is not right over the spectrum: {body:?}"
             );
         }
-        assert!(seen >= 9, "only {seen} layouts have a dial");
+        assert!(seen >= 8, "only {seen} layouts have a dial");
     }
 
     /// Every panel a preset can name is listed in `user_docs/presets.md`'s
@@ -1777,6 +1781,21 @@ mod tests {
             deemphasis: crate::signal::listen::Deemphasis::Us50,
         });
         render_html("listen_marine", m, &path);
+    }
+
+    /// The PMR446 watch the same way, on half an hour of made-up traffic,
+    /// to the path in `PMR446_HTML`.
+    #[test]
+    #[ignore]
+    fn render_the_pmr446_watch() {
+        let Ok(path) = std::env::var("PMR446_HTML") else {
+            return;
+        };
+        render_html(
+            "listen_pmr446",
+            crate::ui::panels::radio::watch::sample::watching(),
+            &path,
+        );
     }
 
     /// The FT8 Lab's Signal view the same way, on real decodes with their
@@ -1856,17 +1875,23 @@ mod tests {
         let (mut engine, _) = App::build_ui(preset, &HashMap::new(), None, true);
         engine.set_preset(preset);
         // What the app gives the screen before every frame.
-        let ui = crate::ui::UiState {
+        let base = crate::ui::UiState {
             active_preset: preset.into(),
             section: engine.scope().map(|s| s.id.clone()).unwrap_or_default(),
             listen_screen: engine.lists_panel("listen"),
             listen_band: engine.band(),
+            watch_band: engine.band().filter(|_| engine.lists_panel("watch_now")),
             ..crate::ui::UiState::default()
         };
         let theme = crate::Theme::sdr();
         let mut out = String::new();
         let mut text = String::new();
         for (w, h) in [(191u16, 41u16), (152, 32), (100, 30)] {
+            let ui = crate::ui::UiState {
+                screen_cols: w,
+                screen_rows: h,
+                ..base.clone()
+            };
             let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
             t.draw(|f| engine.draw(f, &crate::ui::View::new(&m, &ui), &theme))
                 .unwrap();

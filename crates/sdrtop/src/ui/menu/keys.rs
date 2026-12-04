@@ -59,6 +59,10 @@ impl Needs {
     }
 }
 
+/// The menu section the band watch's screens sit in.
+#[cfg(test)]
+const WATCH_SECTION: &str = "listen_walkie";
+
 /// Where a key is named on the deck's footer, if anywhere: the footer is
 /// built from this table, the same one the Keys pane draws and the dispatch
 /// check reads, so the three cannot disagree.
@@ -76,6 +80,10 @@ pub enum Footer {
     Section(&'static [&'static str], &'static str),
     /// The group every footer ends with.
     Tail(&'static str),
+    /// The band watch's own group, on a screen that watches a band, under
+    /// this short label. Not a section's: the walkie-talkie section holds
+    /// Listen screens too, where these keys mean nothing.
+    Watch(&'static str),
 }
 
 /// A global key and what it does.
@@ -292,6 +300,53 @@ pub const GLOBAL: &[(&str, &[Binding])] = &[
                 Some('c'),
                 "on the pager: empty the inbox",
                 Footer::Section(&[crate::signal::pocsag::SECTION], "clear"),
+            ),
+        ],
+    ),
+    (
+        "A watched band",
+        &[
+            f(
+                "\u{21e7}F",
+                None,
+                "on a watched band: the sound follows whoever talks",
+                Footer::Watch("follow"),
+            ),
+            f(
+                "L",
+                Some('l'),
+                "on a watched band: the sound stays on this channel",
+                Footer::Watch("lock"),
+            ),
+            f(
+                "\u{2190} \u{2192}",
+                None,
+                "on a watched band: the next channel down or up, locked there",
+                Footer::Watch("channel"),
+            ),
+            f(
+                "X",
+                Some('x'),
+                "on a watched band: skip the picked channel (the listened one if none), or follow it again",
+                Footer::Watch("skip"),
+            ),
+            f(
+                "G",
+                Some('g'),
+                "on a watched band: lock here, opened only by the code this channel carries",
+                Footer::Watch("code"),
+            ),
+            f(
+                "Z",
+                Some('z'),
+                "on a watched band: ACTIVITY's span, 5, 15 or 60 minutes",
+                Footer::Watch("span"),
+            ),
+            f(
+                "O",
+                None,
+                "on a watched band out of the radio's window: tune the radio back over it",
+                Footer::No,
             ),
         ],
     ),
@@ -653,6 +708,7 @@ mod tests {
             include_str!("../../app/input/global/mod.rs"),
             include_str!("../../app/input/pager.rs"),
             include_str!("../../app/input/ft8.rs"),
+            include_str!("../../app/input/watch.rs"),
         ]
         .concat();
         for (group, bindings) in GLOBAL {
@@ -685,6 +741,10 @@ mod tests {
                         (Footer::Section(a, _), Footer::Section(b, _)) => {
                             !a.iter().any(|s| b.contains(s))
                         }
+                        // A watched band is only ever on a walkie-talkie
+                        // screen.
+                        (Footer::Section(a, _), Footer::Watch(_))
+                        | (Footer::Watch(_), Footer::Section(a, _)) => !a.contains(&WATCH_SECTION),
                         _ => false,
                     };
                     assert!(apart, "[{other}] is documented twice");

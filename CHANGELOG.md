@@ -12,6 +12,10 @@ field falls back to a default rather than refusing to start.
 
 ## [Unreleased]
 
+### Added
+
+- Radio › Walkie-talkies › PMR446 watches all sixteen channels at once: who is talking now and their code, every channel against the last 15 minutes, the session's conversations, and the band's spectrum with its last minute. The sound follows whoever talks, or stays locked. monasd serves the same at `GET /v1/listen/watch`.
+
 ### Changed
 
 - sdrtop builds with sound by default: `cargo install sdrtop` plays through the speakers with no flag. On Linux that needs the ALSA headers (`libasound2-dev`, `alsa-lib-devel` or `alsa-lib`); `--no-default-features` builds a silent sdrtop that needs no library. The release binaries had sound already; the installer builds silent only when the headers are missing, and says so.

@@ -226,6 +226,7 @@ impl App {
             recorder: None,
             end_answered: false,
             band_opened: None,
+            band_watched: None,
             user_presets: cfg.tui.presets,
         })
     }

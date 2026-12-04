@@ -227,7 +227,25 @@ the stations whose names RDS gave centred over their traces where you
 heard them, and on a band its channels by their names. `listen_sound`, what you hear drawn as a spectrogram, the
 sound's latency, gaps and the sound card's clock, where it goes, and when
 the speakers or another sink refuse it, why; it gives
-its column up under 120 columns. `pager_face`, a POCSAG pager as one looks: the page on its
+its column up under 120 columns. `watch_now`, the PMR446 screen's top:
+the channel someone is talking on in big digits, the code the handhelds
+would show beside the tone in Hz, how long this over has run, the level
+over the channel's own noise, that channel's last two minutes drawn as
+bars, whether the sound follows the talker or stays locked, and on the
+right the squelch, the volume, where the sound goes and the radio's gain.
+`watch_activity`, every channel of the band against time, a row each over
+the last 5, 15 or 60 minutes: a cell lit wherever someone talked, as warm
+as they were strong, solid where you heard them and shaded where the sound
+was elsewhere, with the last code heard, how long ago, and the session's
+conversations on it; a skipped channel stays on the board, dim.
+`watch_calls`, the conversations of the session, the latest first: when
+each began, the channel, the code where it was measured, its overs, how
+long, its peak, and whether it is on now, was missed or is skipped, with
+the busiest channel and the silent ones at the foot; it gives its column up
+under 120 columns. `watch_band`, the band's own spectrum, channel by
+channel, with the last minute as a waterfall under it and the channels
+numbered along the foot; it gives way first on a short screen.
+`pager_face`, a POCSAG pager as one looks: the page on its
 dot-matrix display, its address and what it took repairing, the buttons
 with their keys, and the link along the bottom. `pager_inbox`, every page
 received this session, newest first, with its text. `pager_card`, the page

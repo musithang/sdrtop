@@ -115,6 +115,17 @@ fn section_group(m: &crate::ui::View<'_>) -> Group {
     let mut out = Vec::new();
     for (_, rows) in GLOBAL {
         for row in rows.iter() {
+            if let Footer::Watch(label) = row.footer {
+                if m.ui.watch_band.is_some() {
+                    out.push(match row.ch {
+                        Some('z') => {
+                            format!("[{}] {label}={} min", row.key, m.ui.watch_span_s / 60)
+                        }
+                        _ => format!("[{}] {label}", row.key),
+                    });
+                }
+                continue;
+            }
             let Footer::Section(sections, label) = row.footer else {
                 continue;
             };
@@ -1111,6 +1122,44 @@ mod tests {
         let spans = item_spans("[M] mode=LOCK", &crate::Theme::sdr());
         let text: String = spans.iter().map(|s| s.content.as_ref()).collect();
         assert_eq!(text, "[M] mode LOCK");
+    }
+
+    /// **A watched band's footer names the watch's keys**, ACTIVITY's span
+    /// as it stands, and a Listen screen in the same section names none.
+    #[test]
+    fn the_watch_footer_names_its_keys() {
+        let m = SdrMetrics::fixture();
+        let walkie = slots(&[
+            ("listen_pmr446", "PMR446"),
+            ("listen_lpd433", "LPD433"),
+            ("listen_cb", "CB"),
+        ]);
+        let mut ui = crate::ui::UiState {
+            active_preset: "listen_pmr446".to_string(),
+            section: "listen_walkie".to_string(),
+            scope: walkie,
+            watch_band: crate::signal::listen::bands::band("pmr446"),
+            ..crate::ui::UiState::default()
+        };
+        let groups = normal_groups(&crate::ui::View::new(&m, &ui), 200);
+        assert_eq!(
+            groups[1],
+            vec![
+                "[\u{21e7}F] follow",
+                "[L] lock",
+                "[\u{2190} \u{2192}] channel",
+                "[X] skip",
+                "[G] code",
+                "[Z] span=15 min"
+            ]
+        );
+        ui.active_preset = "listen_lpd433".to_string();
+        ui.watch_band = None;
+        let groups = normal_groups(&crate::ui::View::new(&m, &ui), 200);
+        assert!(
+            !groups.iter().flatten().any(|i| i.contains("follow")),
+            "{groups:?}"
+        );
     }
 
     /// **No focus letters on the footer**: every panel that takes focus names

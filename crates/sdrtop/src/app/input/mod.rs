@@ -33,6 +33,7 @@ mod rail;
 mod signal;
 mod sweep;
 mod text;
+mod watch;
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, MouseButton, MouseEvent, MouseEventKind};
 
@@ -120,8 +121,9 @@ pub fn handle_mouse(
     engine: &ui::LayoutEngine,
 ) -> bool {
     use crate::ui::panel::Target;
+    let right = event.kind == MouseEventKind::Down(MouseButton::Right);
     let wheel = match event.kind {
-        MouseEventKind::Down(MouseButton::Left) => None,
+        MouseEventKind::Down(MouseButton::Left | MouseButton::Right) => None,
         MouseEventKind::ScrollUp => Some(true),
         MouseEventKind::ScrollDown => Some(false),
         _ => return false,
@@ -135,6 +137,19 @@ pub fn handle_mouse(
     }) else {
         return false;
     };
+    if watch::on_watch(state) {
+        match (hit, wheel, right) {
+            (Some((_, Target::Follow(mode))), None, false) => watch::set_follow(state, core, mode),
+            (Some((_, Target::WatchChannel(i))), None, false) => watch::listen_on(state, core, i),
+            (Some((_, Target::WatchChannel(i))), None, true) => watch::toggle_skip(state, core, i),
+            (Some((_, Target::WatchCode)), None, false) => watch::lock_on_code(state, core),
+            _ => return false,
+        }
+        return true;
+    }
+    if right {
+        return false;
+    }
     if listen::on_listen(state) {
         match (hit, wheel) {
             (Some((_, Target::Frequency(_))), Some(up)) => listen::step_listen(state, core, up),
@@ -311,6 +326,10 @@ fn handle_normal(key: KeyEvent, ctx: &mut InputCtx<'_>) -> KeyAction {
         Some("listen_dial") => listen::dial(key, ctx),
         // Nothing of its own to move: the global keys, focused or not.
         Some("listen_sound") => global::handle(key, ctx),
+        Some("watch_now") => global::handle(key, ctx),
+        Some("watch_activity") => global::handle(key, ctx),
+        Some("watch_calls") => global::handle(key, ctx),
+        Some("watch_band") => global::handle(key, ctx),
         _ => global::handle(key, ctx),
     }
 }

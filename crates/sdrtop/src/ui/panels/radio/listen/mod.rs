@@ -114,7 +114,7 @@ pub fn usual_mode(hz: u64) -> Demodulation {
 }
 
 /// `text` at `x`, `y`, clipped to `area`.
-pub(super) fn put(buf: &mut Buffer, area: Rect, x: u16, y: u16, text: &str, style: Style) -> u16 {
+pub(crate) fn put(buf: &mut Buffer, area: Rect, x: u16, y: u16, text: &str, style: Style) -> u16 {
     let mut cx = x;
     if y >= area.top() && y < area.bottom() {
         for ch in text.chars() {

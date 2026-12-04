@@ -411,6 +411,14 @@ pub enum Target {
     Digit(u64),
     /// A mode chip: clicking it listens in that mode.
     Mode(crate::signal::listen::settings::Demodulation),
+    /// The band watch's FOLLOW or LOCK chip.
+    Follow(crate::signal::watch::FollowMode),
+    /// A channel of the watched band, by its index from 0: clicking listens
+    /// there and locks.
+    WatchChannel(usize),
+    /// The code heard on the channel listened to: clicking keeps to that
+    /// group, as a handheld set to the code does.
+    WatchCode,
 }
 
 pub trait Panel: Send + Sync {
