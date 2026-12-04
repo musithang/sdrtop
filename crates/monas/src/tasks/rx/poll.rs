@@ -233,6 +233,14 @@ pub(super) fn drain(
     if listen_drops > 0 {
         m.listen.feed.last_loss = Some(now);
     }
+    // And the watch worker's.
+    let (watch_depth, watch_drops) = rx_ctx.watch_feed.take();
+    m.watch.feed.peak_depth = watch_depth;
+    m.watch.feed.refused = watch_drops;
+    m.watch.feed.refused_session += watch_drops;
+    if watch_drops > 0 {
+        m.watch.feed.last_loss = Some(now);
+    }
     let buf_sample = (m.iq.buf_fill_pct * 10.0) as u64;
     if m.iq.buf_fill_history.len() >= THROUGHPUT_HISTORY_LEN {
         m.iq.buf_fill_history.pop_front();
@@ -281,6 +289,8 @@ mod tests {
             floor_feed: crate::hardware::FeedHealth::default(),
             listen_tx: crossbeam_channel::bounded(1).0,
             listen_feed: crate::hardware::FeedHealth::default(),
+            watch_tx: crossbeam_channel::bounded(1).0,
+            watch_feed: crate::hardware::FeedHealth::default(),
             power_tx,
             geometry: SampleGeometry {
                 format: SampleFormat::Int8,

@@ -61,6 +61,7 @@ dB here, a header that could not be read.
 | `GET /v1/doppler` | The doppler lab's rows newer than `since`, each carrier's and the differential's, with what every frequency is relative to. | group of [`Doppler`](#doppler) |
 | `GET /v1/floor` | The floor lab's exposure: its depth, the band in cells, the lines chance does not explain and the grids they fall on, relative to a floor it names. | group of [`Floor`](#floor) |
 | `GET /v1/listen` | What is listened to and what was heard: the listening frequency and the radio's centre apart, the channel's level over its own noise, the squelch and why, and where the sound stands on its way out. | group of [`Listen`](#listen) |
+| `GET /v1/listen/watch` | A band watched whole: every channel's level over the band's floor, the conversations heard with their codes where the listener measured them, the band's spectrum and its last minute, and how the listener follows. | group of [`Watch`](#watch) |
 | `POST /v1/listen/recording` | Record what is listened to into the recordings folder: a WAV of the sound before the volume, and a journal of every tuning and loss in it, answered as a command is. | Response |
 | `POST /v1/listen/recording/stop` | Stop the sound recording, writing what was taken: answered as a command is. | Response |
 | `GET /v1/net/band` | The 2.4 GHz band's occupancy, one megahertz to a cell: the occupancy export's account, unobserved cells unobserved rather than zero. | group of [`Band`](#band) or absent |
@@ -107,6 +108,9 @@ dB here, a header that could not be read.
 | `"command": "squelch"` | *(the fields of)* [`SquelchSetting`](#squelchsetting) | What opens the squelch. |
 | `"command": "volume"` | `level`: number<br>`muted`: boolean | The sound's level, from silence at 0 to full scale at 1, and whether it is muted. |
 | `"command": "audio_sink"` | *(the fields of)* [`SinkSetting`](#sinksetting) | Send the sound somewhere besides the speakers, or stop. |
+| `"command": "watch"` | `band`: string or null | Watch a band whole, by its id ("pmr446"), or stop watching (left out). The radio moves to hold the band clear of DC, and the listener goes to its first channel. |
+| `"command": "follow"` | `mode`: [`FollowMode`](#followmode) | Whether the listener follows whoever talks on the watched band, or stays locked where it is. |
+| `"command": "skip"` | `channel`: integer<br>`skipped`: boolean | Never follow a channel of the watched band (by its index, from 0), or follow it again. |
 
 The reply:
 
@@ -275,6 +279,24 @@ The listening readings, for their route.
 | `sound_spectrum` | [`SoundSpectrum`](#soundspectrum) or absent | What you hear, drawn. |
 | `feed` | [`pager::Feed`](#pagerfeed) | The listening feed's account: each gap a fade in the sound. |
 
+### Watch
+
+The band watch.
+
+| Field | Type | |
+|---|---|---|
+| `band` | string or absent | The band's name. |
+| `since_unix_ms` | integer or null | When the watch of this band began, milliseconds since the Unix epoch; null while none is watched. |
+| `follow` | [`FollowMode`](#followmode) | Whether the listener follows whoever talks. |
+| `listened` | integer or absent | The index of the channel listened to. |
+| `open_db` | number | The level a channel lights at, dB over the band's floor: the SNR squelch's, else 12. |
+| `lit_at_default` | boolean | Whether `open_db` is the 12 dB default, because the squelch is off or on a tone and gives no level. |
+| `hold_left_s` | number or null | How much longer the channel just heard is held for its reply, seconds; null when nothing is held. |
+| `outside_window` | boolean | Whether the radio has moved so that none of the band is in its window. |
+| `channels` | list of [`ChannelReading`](#channelreading) | Every channel of the band, lowest first. |
+| `calls` | list of [`CallReading`](#callreading) | The conversations, the latest activity first. |
+| `spectrum` | [`BandSpectrum`](#bandspectrum) or absent | The band's spectrum and its last minute. |
+
 ### Band
 
 The band's occupancy, one megahertz to a cell.
@@ -400,6 +422,12 @@ Where the sound goes, as the audio_sink command takes it.
 |---|---|---|
 | `"sink": "udp"` | `on`: boolean<br>`to`: string or null<br>`stereo`: boolean or null | UDP datagrams as gqrx sends them: 48 kHz, signed 16-bit little-endian, the sound before the volume. `to` is `host:port`, 127.0.0.1:7355 when left out; `stereo` sends left and right interleaved, mono (their mean) when left out. |
 | `"sink": "tcp"` | `on`: boolean<br>`listen`: string or null<br>`stereo`: boolean or null | The same bytes over TCP, to every client that connects, each behind a queue of its own so a slow one loses its own sound and stalls nobody. `listen` is `host:port`, 127.0.0.1:7356 (this machine only) when left out; `stereo` as for UDP. |
+
+### FollowMode
+
+Whether the listener follows whoever talks or stays where it is.
+
+One of: `"follow"`, `"lock"`.
 
 ### LogLevel
 
@@ -830,6 +858,52 @@ What you hear, drawn: the spectrogram of the sound after the squelch.
 | `column_s` | number | The time a column stands for, seconds. |
 | `columns` | list of list of number | The columns, oldest first, each a band's power in dB under full scale, lowest band first. |
 
+### ChannelReading
+
+One channel of the band.
+
+| Field | Type | |
+|---|---|---|
+| `number` | integer | Its number on the band, from 1. |
+| `hz` | integer | Its frequency, Hz. |
+| `snr_db` | number or absent | What is on it over the band's floor, dB. |
+| `open` | boolean | Whether a transmission is on it now. |
+| `skipped` | boolean | Whether the follower passes it by. |
+| `last_heard_s` | number or absent | How long ago its last over ended, seconds; 0 while one lasts. |
+| `code` | [`Code`](#code) or absent | The last CTCSS tone heard on it. |
+| `calls` | integer | The conversations on it this session. |
+
+### CallReading
+
+One conversation: overs on one channel under half a minute apart.
+
+| Field | Type | |
+|---|---|---|
+| `channel` | integer | The channel's number on the band, from 1. |
+| `began_unix_ms` | integer | When it began, milliseconds since the Unix epoch. |
+| `overs` | integer | How many times a button was pressed in it. |
+| `length_s` | number | From its first over's start to its last over's end, or to now while it lasts, seconds. |
+| `live` | boolean | Whether its last over lasts. |
+| `peak_db` | number | Its strongest level over the band's floor, dB. |
+| `heard` | boolean | Whether the listener heard every over of it. |
+| `skipped` | boolean | Whether its channel is skipped now. |
+| `gap` | boolean | Whether the feed broke while it lasted: its times are then bounds. |
+| `code` | [`Code`](#code) or absent | The CTCSS tone heard in it. |
+| `spans` | list of [`OverSpan`](#overspan) | Its overs, oldest first. |
+
+### BandSpectrum
+
+The band's spectrum and its last minute.
+
+| Field | Type | |
+|---|---|---|
+| `lo_hz` | number | The band's low edge, Hz. |
+| `hi_hz` | number | The band's high edge, Hz. |
+| `dbfs` | list of number | From the low edge to the high, dB under full scale. |
+| `floor_dbfs` | number | What one channel's width holds with nothing on it, dB under full scale. |
+| `history` | list of list of number | The band over the last minute, oldest first, a row each `row_s`: the strongest each bin read in it. |
+| `row_s` | number | How long one row of the history covers, seconds. |
+
 ### Cell
 
 One megahertz of the band.
@@ -1258,6 +1332,26 @@ How much faster the sink's clock runs than the radio's, ppm, with its standard e
 |---|---|---|
 | `ppm` | number | Positive when the sink runs fast. |
 | `sigma_ppm` | number | The standard error, from the scatter over the minute measured. |
+
+### Code
+
+A CTCSS tone, with its handheld number where it has one.
+
+| Field | Type | |
+|---|---|---|
+| `hz` | number | The tone, Hz. |
+| `number` | integer or null | Its number in the order most handhelds count the 38 standard tones (1 is 67.0 Hz, 8 is 88.5 Hz); null for a tone they do not number. |
+
+### OverSpan
+
+One over of a conversation, as the timeline draws it.
+
+| Field | Type | |
+|---|---|---|
+| `began_ago_s` | number | How long ago it began, seconds. |
+| `ended_ago_s` | number or null | How long ago it ended, seconds; null while it lasts. |
+| `peak_db` | number | Its strongest level over the band's floor, dB. |
+| `heard` | boolean | Whether the listener was on its channel. |
 
 ### Sigma
 

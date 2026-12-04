@@ -132,6 +132,7 @@ impl SdrMetrics {
             doppler: crate::state::DopplerState::default(),
             floor: crate::state::FloorState::default(),
             listen: crate::state::ListenState::default(),
+            watch: crate::state::WatchState::default(),
             ft8: crate::state::Ft8State::default(),
             home: crate::state::Home::default(),
             record: crate::state::RecordState::default(),

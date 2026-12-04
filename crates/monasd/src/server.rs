@@ -133,6 +133,7 @@ pub fn router(access: Access) -> Router {
         .route("/v1/doppler", get(doppler))
         .route("/v1/floor", get(floor))
         .route("/v1/listen", get(listen))
+        .route("/v1/listen/watch", get(watch))
         .route("/v1/listen/recording", post(sound_start))
         .route("/v1/listen/recording/stop", post(sound_stop))
         .route("/v1/net/band", get(net_band))
@@ -347,6 +348,19 @@ async fn listen(
 ) -> Json<crate::engine::view::Group<crate::engine::view::listen::Listen>> {
     let state = access.engine.snapshot();
     Json(crate::engine::view::listen::listen(
+        &state,
+        crate::engine::view::Clock::now(),
+    ))
+}
+
+/// A band watched whole: every channel's level over the band's floor, the
+/// conversations heard with their codes where the listener measured them,
+/// the band's spectrum and its last minute, and how the listener follows.
+async fn watch(
+    State(access): State<Access>,
+) -> Json<crate::engine::view::Group<crate::engine::view::watch::Watch>> {
+    let state = access.engine.snapshot();
+    Json(crate::engine::view::watch::watch(
         &state,
         crate::engine::view::Clock::now(),
     ))
@@ -940,6 +954,38 @@ mod tests {
         let (_, json) = ask(app, get("/v1/listen")).await;
         assert_eq!(json["tuned"]["value"]["hz"], hz, "{json}");
         assert_eq!(json["tuned"]["value"]["mode"], "nfm", "{json}");
+    }
+
+    /// The watch route answers with no band as absent, saying how to start,
+    /// and after a watch command with the band's channels.
+    #[tokio::test]
+    async fn the_watch_route_answers_with_no_band_as_absent() {
+        let (engine, _) = engine_on(Bench::new());
+        let app = router(Access::loopback(engine.clone()));
+        let (status, json) = ask(app.clone(), get("/v1/listen/watch")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            json["testimony"]["absent"]
+                .as_str()
+                .is_some_and(|w| w.contains("send the watch command")),
+            "{json}"
+        );
+        let reply = engine.apply(
+            serde_json::from_value(serde_json::json!({"command": "watch", "band": "pmr446"}))
+                .unwrap(),
+        );
+        assert!(
+            matches!(reply, crate::engine::command::Reply::Applied { .. }),
+            "{reply:?}"
+        );
+        let (_, json) = ask(app, get("/v1/listen/watch")).await;
+        assert_eq!(json["band"]["value"], "PMR446", "{json}");
+        assert_eq!(json["follow"], "follow", "{json}");
+        assert_eq!(
+            json["channels"].as_array().map(Vec::len),
+            Some(16),
+            "{json}"
+        );
     }
 
     /// The floor route answers off its mode as absent, saying so, with what

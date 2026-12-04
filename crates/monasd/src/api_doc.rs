@@ -355,6 +355,12 @@ impl Types {
             "floor_settings".into(),
             format!("{root}/monas/src/signal/floor/settings.rs"),
         ));
+        // How the listener follows a watched band, as the follow command
+        // takes it.
+        files.push((
+            "watch_follow".into(),
+            format!("{root}/monas-demod/src/watch/follow.rs"),
+        ));
         files.push(("server".into(), format!("{root}/monasd/src/server.rs")));
         let mut items = Vec::new();
         let mut uses = Vec::new();

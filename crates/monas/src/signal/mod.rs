@@ -14,6 +14,7 @@ pub mod power;
 pub mod reference;
 pub mod retune;
 pub mod rf_calc;
+pub mod watch;
 
 /// The Bluetooth LE receivers and measurements, under their old name.
 pub use monas_ble as ble;

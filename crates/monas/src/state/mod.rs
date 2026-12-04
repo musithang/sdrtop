@@ -25,6 +25,7 @@ mod spectrum;
 mod sweep;
 mod system;
 mod timing;
+pub mod watch;
 mod waterfall;
 
 pub(crate) use acc::{Accumulators, Lead};
@@ -81,6 +82,7 @@ pub use timing::{
     TimingCause, TimingQuality, TimingState, HACKRF_SAMPLES_PER_TRANSFER, RELAYED_CLOCK_FLOOR_PPM,
     RELAY_BASELINE_US, RELAY_STRETCH_US,
 };
+pub use watch::WatchState;
 pub use waterfall::{
     BinAxis, BinWindow, FftFrame, WaterfallPalette, WaterfallState, WATERFALL_MIN_ROWS,
 };
@@ -159,6 +161,8 @@ pub struct SdrMetrics {
     pub floor: FloorState,
     /// What is listened to, and what was heard. See [`ListenState`].
     pub listen: ListenState,
+    /// A band watched whole. See [`WatchState`].
+    pub watch: WatchState,
     /// Where you listen from and your call. See [`Home`].
     pub home: Home,
     /// What the IQ recorder is doing. See [`RecordState`].

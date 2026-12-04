@@ -155,6 +155,7 @@ pub struct Feeds {
     doppler_rx: crossbeam_channel::Receiver<hardware::StreamBlock>,
     floor_rx: crossbeam_channel::Receiver<hardware::StreamBlock>,
     listen_rx: crossbeam_channel::Receiver<hardware::StreamBlock>,
+    watch_rx: crossbeam_channel::Receiver<hardware::StreamBlock>,
     /// The sound the listening worker makes, for whatever plays it.
     sound: Arc<crate::signal::listen::SoundRing>,
     /// Where the listening worker offers its sound to a recording.
@@ -202,6 +203,9 @@ pub fn feeds(
     let (listen_tx, listen_rx) = crossbeam_channel::bounded::<crate::hardware::StreamBlock>(
         crate::signal::listen::worker::FEED_BLOCKS,
     );
+    // The watch queue, the floor's depth for the floor's reason: a level is
+    // a tenth of a second of blocks, every one of them wanted.
+    let (watch_tx, watch_rx) = crossbeam_channel::bounded::<crate::hardware::StreamBlock>(8);
     let (power_tx, power_rx) = crossbeam_channel::bounded::<hardware::PowerTrace>(4);
     let rx_ctx = Arc::new(hardware::RxContext {
         metrics: Arc::clone(state),
@@ -220,6 +224,8 @@ pub fn feeds(
         floor_feed: hardware::FeedHealth::default(),
         listen_tx,
         listen_feed: hardware::FeedHealth::default(),
+        watch_tx,
+        watch_feed: hardware::FeedHealth::default(),
         power_tx,
         geometry,
         stream_pairs: std::sync::atomic::AtomicU64::new(0),
@@ -238,6 +244,7 @@ pub fn feeds(
             doppler_rx,
             floor_rx,
             listen_rx,
+            watch_rx,
             sound: Arc::new(crate::signal::listen::SoundRing::new()),
             sound_tap: Arc::new(crate::audio::wav::SoundTap::new()),
             power_rx,
@@ -395,6 +402,13 @@ pub fn run(
                     listen_tap,
                 )
                 .run()
+            }));
+
+            // And for a band watched whole: nothing is forwarded while no
+            // band is.
+            let watch_state = Arc::clone(state);
+            threads.push(spawn_worker("watch-worker", move || {
+                crate::signal::watch::WatchWorker::new(feeds.watch_rx, watch_state, geometry).run()
             }));
 
             tasks.push(tasks::spawn_rx_task(

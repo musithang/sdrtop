@@ -30,6 +30,7 @@ pub mod pager;
 pub mod record;
 pub mod spectrum;
 pub mod vitals;
+pub mod watch;
 pub mod wifi;
 
 use std::time::Instant;

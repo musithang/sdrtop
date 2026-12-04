@@ -1635,6 +1635,11 @@ pub struct RxContext {
     pub listen_tx: crossbeam_channel::Sender<StreamBlock>,
     /// What the listen feed did with the blocks handed to it, for the poll task.
     pub listen_feed: FeedHealth,
+    /// Raw blocks for the watch worker, carrying their stream position,
+    /// while a band is watched. Counted as the listen feed's.
+    pub watch_tx: crossbeam_channel::Sender<StreamBlock>,
+    /// What the watch feed did with the blocks handed to it.
+    pub watch_feed: FeedHealth,
     /// Direct power-spectrum traces from backends that do not publish IQ.
     pub power_tx: crossbeam_channel::Sender<PowerTrace>,
     pub geometry: SampleGeometry,

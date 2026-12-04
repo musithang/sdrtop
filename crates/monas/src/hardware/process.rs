@@ -221,6 +221,7 @@ pub struct Arrival {
     doppler_enabled: bool,
     floor_enabled: bool,
     listen_enabled: bool,
+    watch_enabled: bool,
     /// Unix seconds at arrival, taken only when something needs it (the FT8
     /// feed, a recording); zero otherwise.
     arrived_unix: f64,
@@ -279,6 +280,7 @@ pub fn arrive(
         doppler_enabled,
         floor_enabled,
         listen_enabled,
+        watch_enabled,
         centre_hz,
         rate_hz,
         gain,
@@ -297,6 +299,7 @@ pub fn arrive(
             m.mode.feeds.doppler,
             m.mode.feeds.floor,
             m.listen.tuning.is_some(),
+            m.watch.band.is_some(),
             m.radio.frequency,
             m.radio.config_sample_rate,
             recording.then(|| (m.radio.gains.clone(), m.radio.amp_enabled)),
@@ -348,6 +351,7 @@ pub fn arrive(
         doppler_enabled,
         floor_enabled,
         listen_enabled,
+        watch_enabled,
         arrived_unix,
         centre_hz,
         rate_hz,
@@ -434,6 +438,7 @@ pub fn digest(
         doppler_enabled,
         floor_enabled,
         listen_enabled,
+        watch_enabled,
         arrived_unix,
         centre_hz,
         rate_hz,
@@ -661,6 +666,22 @@ pub fn digest(
             })
             .is_ok();
         ctx.listen_feed.record(ctx.listen_tx.len(), taken);
+    }
+    // The ninth, to the watch worker, while a band is watched: a lost block
+    // is a gap the worker marks on the overs it falls in.
+    if watch_enabled {
+        let taken = ctx
+            .watch_tx
+            .try_send(super::StreamBlock {
+                seq: block_seq,
+                gap_before: dropped_pairs > 0,
+                bytes: forward.clone(),
+                first_pair,
+                centre_hz,
+                rate_hz,
+            })
+            .is_ok();
+        ctx.watch_feed.record(ctx.watch_tx.len(), taken);
     }
     // The one point where a lost block is observable. This channel is lossy by
     // design - dropping under load beats blocking the USB callback - but lossy
@@ -974,6 +995,8 @@ pub(crate) mod tests {
             floor_feed: crate::hardware::FeedHealth::default(),
             listen_tx: crossbeam_channel::bounded(1).0,
             listen_feed: crate::hardware::FeedHealth::default(),
+            watch_tx: crossbeam_channel::bounded(1).0,
+            watch_feed: crate::hardware::FeedHealth::default(),
             power_tx,
             geometry,
             stream_pairs: std::sync::atomic::AtomicU64::new(0),
@@ -1399,6 +1422,8 @@ pub(crate) mod tests {
             floor_feed: crate::hardware::FeedHealth::default(),
             listen_tx: crossbeam_channel::bounded(1).0,
             listen_feed: crate::hardware::FeedHealth::default(),
+            watch_tx: crossbeam_channel::bounded(1).0,
+            watch_feed: crate::hardware::FeedHealth::default(),
             power_tx: ctx.power_tx.clone(),
             geometry: ctx.geometry,
             stream_pairs: std::sync::atomic::AtomicU64::new(0),
@@ -1451,6 +1476,8 @@ pub(crate) mod tests {
             floor_feed: crate::hardware::FeedHealth::default(),
             listen_tx: crossbeam_channel::bounded(1).0,
             listen_feed: crate::hardware::FeedHealth::default(),
+            watch_tx: crossbeam_channel::bounded(1).0,
+            watch_feed: crate::hardware::FeedHealth::default(),
             power_tx: ctx.power_tx.clone(),
             geometry: ctx.geometry,
             stream_pairs: std::sync::atomic::AtomicU64::new(0),
@@ -1500,6 +1527,8 @@ pub(crate) mod tests {
             floor_feed: crate::hardware::FeedHealth::default(),
             listen_tx,
             listen_feed: crate::hardware::FeedHealth::default(),
+            watch_tx: crossbeam_channel::bounded(1).0,
+            watch_feed: crate::hardware::FeedHealth::default(),
             power_tx: ctx.power_tx.clone(),
             geometry: ctx.geometry,
             stream_pairs: std::sync::atomic::AtomicU64::new(0),
@@ -1526,6 +1555,56 @@ pub(crate) mod tests {
         assert_eq!(listen_rx.len(), 1);
     }
 
+    /// The watch feed runs only while a band is watched, and counts the block
+    /// it could not take.
+    #[test]
+    fn the_watch_feed_runs_only_while_a_band_is_watched() {
+        let (ctx, _sample_rx, _demod_rx, _net_rx) = rx_ctx_holding(8, 1);
+        let (watch_tx, watch_rx) = crossbeam_channel::bounded(1);
+        let ctx = Arc::new(RxContext {
+            metrics: Arc::clone(&ctx.metrics),
+            sample_tx: ctx.sample_tx.clone(),
+            fft_feed: crate::hardware::FeedHealth::default(),
+            demod_tx: ctx.demod_tx.clone(),
+            net_tx: ctx.net_tx.clone(),
+            net_feed: crate::hardware::FeedHealth::default(),
+            pager_tx: crossbeam_channel::bounded(1).0,
+            pager_feed: crate::hardware::FeedHealth::default(),
+            ft8_tx: crossbeam_channel::bounded(1).0,
+            ft8_feed: crate::hardware::FeedHealth::default(),
+            doppler_tx: crossbeam_channel::bounded(1).0,
+            doppler_feed: crate::hardware::FeedHealth::default(),
+            floor_tx: crossbeam_channel::bounded(1).0,
+            floor_feed: crate::hardware::FeedHealth::default(),
+            listen_tx: crossbeam_channel::bounded(1).0,
+            listen_feed: crate::hardware::FeedHealth::default(),
+            watch_tx,
+            watch_feed: crate::hardware::FeedHealth::default(),
+            power_tx: ctx.power_tx.clone(),
+            geometry: ctx.geometry,
+            stream_pairs: std::sync::atomic::AtomicU64::new(0),
+            streams_begun: std::sync::atomic::AtomicU64::new(0),
+            record: Default::default(),
+            intake: Default::default(),
+        });
+        let block = vec![0x10u8; 64];
+
+        super::process_block(&block, eight_bit(), 0, &ctx, Instant::now());
+        assert_eq!(ctx.watch_feed.take(), (0, 0), "no band watched");
+        assert!(watch_rx.is_empty());
+
+        ctx.metrics
+            .lock()
+            .unwrap()
+            .watch
+            .watch(crate::signal::listen::bands::band("pmr446"));
+        super::process_block(&block, eight_bit(), 0, &ctx, Instant::now());
+        assert_eq!(ctx.watch_feed.take(), (1, 0), "the queue took it");
+        super::process_block(&block, eight_bit(), 0, &ctx, Instant::now());
+        assert_eq!(ctx.watch_feed.take(), (1, 1), "a block the watch lost");
+        assert_eq!(watch_rx.len(), 1);
+    }
+
     /// The floor feed runs only in its mode, and counts the block it could not
     /// take, as the doppler's does.
     #[test]
@@ -1549,6 +1628,8 @@ pub(crate) mod tests {
             floor_feed: crate::hardware::FeedHealth::default(),
             listen_tx: crossbeam_channel::bounded(1).0,
             listen_feed: crate::hardware::FeedHealth::default(),
+            watch_tx: crossbeam_channel::bounded(1).0,
+            watch_feed: crate::hardware::FeedHealth::default(),
             power_tx: ctx.power_tx.clone(),
             geometry: ctx.geometry,
             stream_pairs: std::sync::atomic::AtomicU64::new(0),
@@ -1612,6 +1693,8 @@ pub(crate) mod tests {
             floor_feed: crate::hardware::FeedHealth::default(),
             listen_tx: crossbeam_channel::bounded(1).0,
             listen_feed: crate::hardware::FeedHealth::default(),
+            watch_tx: crossbeam_channel::bounded(1).0,
+            watch_feed: crate::hardware::FeedHealth::default(),
             power_tx: ctx.power_tx.clone(),
             geometry: ctx.geometry,
             stream_pairs: std::sync::atomic::AtomicU64::new(0),

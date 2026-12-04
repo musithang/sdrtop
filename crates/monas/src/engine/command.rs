@@ -93,6 +93,27 @@ pub enum Command {
         #[serde(flatten)]
         sink: crate::signal::listen::settings::SinkSetting,
     },
+    /// Watch a band whole, by its id ("pmr446"), or stop watching (left
+    /// out). The radio moves to hold the band clear of DC, and the listener
+    /// goes to its first channel.
+    Watch { band: Option<String> },
+    /// Whether the listener follows whoever talks on the watched band, or
+    /// stays locked where it is.
+    Follow {
+        #[serde(with = "FollowModeName")]
+        mode: crate::signal::watch::FollowMode,
+    },
+    /// Never follow a channel of the watched band (by its index, from 0),
+    /// or follow it again.
+    Skip { channel: usize, skipped: bool },
+}
+
+/// How a follow mode is spelt in a command: "follow" or "lock".
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "crate::signal::watch::FollowMode", rename_all = "snake_case")]
+pub(crate) enum FollowModeName {
+    Follow,
+    Lock,
 }
 
 /// The highest pager address: an address is 21 bits.
@@ -322,6 +343,21 @@ pub fn plan(m: &SdrMetrics, command: &Command) -> Result<Planned, String> {
             }
         }
         Command::ListenOff => Ok(Planned::as_asked(command)),
+        Command::Watch { band: None } => Ok(Planned::as_asked(command)),
+        Command::Watch { band: Some(id) } => {
+            watch_plan(m, id)?;
+            Ok(Planned::as_asked(command))
+        }
+        Command::Follow { .. } => Ok(Planned::as_asked(command)),
+        Command::Skip { channel, .. } => match m.watch.band {
+            None => Err("no band is watched".to_string()),
+            Some(b) if *channel >= b.channels().len() => Err(format!(
+                "{} has channels 0 to {}, not {channel}",
+                b.title,
+                b.channels().len() - 1
+            )),
+            Some(_) => Ok(Planned::as_asked(command)),
+        },
         Command::AudioSink { sink } => match sink {
             crate::signal::listen::settings::SinkSetting::Udp {
                 on: true,
@@ -347,6 +383,78 @@ pub fn plan(m: &SdrMetrics, command: &Command) -> Result<Planned, String> {
         | Command::Stream { .. }
         | Command::DcBlock { .. } => Ok(Planned::as_asked(command)),
     }
+}
+
+/// What a watch command comes to: the band, where the radio sits for it,
+/// and the tuning on its first channel.
+struct WatchPlan {
+    band: &'static crate::signal::listen::bands::Band,
+    centre_hz: u64,
+    tuning: crate::state::listen::ListenTuning,
+}
+
+/// Decide a watch command against the state: refused for a band nobody
+/// knows, a radio with no samples, a centre it does not tune.
+fn watch_plan(m: &SdrMetrics, id: &str) -> Result<WatchPlan, String> {
+    let band = crate::signal::listen::bands::band(id)
+        .ok_or_else(|| format!("there is no band called {id}"))?;
+    if m.caps.acquisition != crate::hardware::AcquisitionKind::IqSamples {
+        return Err(
+            "this radio gives power traces, not samples: there is no band to watch".to_string(),
+        );
+    }
+    let rate = m.radio.config_sample_rate;
+    let first = band
+        .channels()
+        .first()
+        .ok_or_else(|| format!("{} has no channels", band.title))?;
+    let centre = crate::signal::watch::worker::centre_for_band(band, rate)
+        .ok_or_else(|| format!("{} has no edges", band.title))?;
+    let centre_hz = centre.round().max(0.0) as u64;
+    if !m.caps.tunes(centre_hz) {
+        return Err(format!(
+            "{} is watched with the radio at {:.6} MHz, which it does not tune",
+            band.title,
+            centre_hz as f64 / 1e6
+        ));
+    }
+    let setting = crate::signal::listen::settings::ListenSetting {
+        mode: band.mode,
+        hz: first.hz,
+        bandwidth_hz: Some(band.bandwidth_hz),
+        deemphasis_us: None,
+    };
+    Ok(WatchPlan {
+        band,
+        centre_hz,
+        tuning: setting.resolve(rate)?,
+    })
+}
+
+/// Move the listener to `hz` with its mode and width kept, where the radio
+/// already holds it: the follower's move, which must never retune the radio
+/// out from under the band it watches. Refused while nothing is listened
+/// to, or when `hz` is outside the radio's window.
+pub(crate) fn retune_within_span(m: &mut SdrMetrics, hz: u64) -> Result<(), String> {
+    let mut tuning = m
+        .listen
+        .tuning
+        .ok_or_else(|| "nothing is listened to".to_string())?;
+    let outside = crate::signal::listen::centre_for(
+        hz as f64 + tuning.mode.passband_centre_hz(tuning.bandwidth_hz),
+        m.radio.frequency as f64,
+        m.radio.config_sample_rate,
+        tuning.bandwidth_hz,
+    );
+    if outside.is_some() {
+        return Err(format!(
+            "{:.6} MHz is outside the radio's window",
+            hz as f64 / 1e6
+        ));
+    }
+    tuning.hz = hz;
+    m.listen.tuning = Some(tuning);
+    Ok(())
 }
 
 /// What a listen command comes to: the tuning, where the radio must move
@@ -707,6 +815,59 @@ impl Engine {
                     detail: format!(
                         "listening to {}{moved}{squelch}",
                         listen_words(&decided.tuning)
+                    ),
+                }
+            }
+            Command::Watch { band: None } => {
+                self.lock().watch.watch(None);
+                Reply::Applied {
+                    detail: "watching no band".to_string(),
+                }
+            }
+            Command::Watch { band: Some(id) } => {
+                let decided = match watch_plan(&self.lock(), &id) {
+                    Ok(d) => d,
+                    Err(reason) => return Reply::Refused { reason },
+                };
+                let tuned = match device.set_frequency(decided.centre_hz) {
+                    Ok(tuned) => tuned,
+                    Err(e) => return refused(e),
+                };
+                let mut m = self.lock();
+                m.radio.frequency = tuned;
+                m.watch.watch(Some(decided.band));
+                m.listen.tuning = Some(decided.tuning);
+                Reply::Applied {
+                    detail: format!(
+                        "watching {}, the radio at {:.6} MHz; listening to {}",
+                        decided.band.title,
+                        tuned as f64 / 1e6,
+                        listen_words(&decided.tuning)
+                    ),
+                }
+            }
+            Command::Follow { mode } => {
+                self.lock().watch.follow = mode;
+                Reply::Applied {
+                    detail: match mode {
+                        crate::signal::watch::FollowMode::Follow => "following whoever talks",
+                        crate::signal::watch::FollowMode::Lock => "locked on this channel",
+                    }
+                    .to_string(),
+                }
+            }
+            Command::Skip { channel, skipped } => {
+                let mut m = self.lock();
+                if skipped {
+                    m.watch.skipped.insert(channel);
+                } else {
+                    m.watch.skipped.remove(&channel);
+                }
+                Reply::Applied {
+                    detail: format!(
+                        "channel {} {}",
+                        channel + 1,
+                        if skipped { "skipped" } else { "followed again" }
                     ),
                 }
             }
@@ -1304,6 +1465,71 @@ mod tests {
         );
         let c: Command = serde_json::from_str(r#"{"command":"listen_off"}"#).unwrap();
         assert_eq!(c, Command::ListenOff);
+    }
+
+    fn watch(band: Option<&str>) -> Command {
+        Command::Watch {
+            band: band.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn watching_a_band_moves_the_radio_to_hold_it_off_dc() {
+        let (engine, bench) = on_2m();
+        let Reply::Applied { detail } = engine.apply(watch(Some("pmr446"))) else {
+            panic!("refused")
+        };
+        assert!(detail.contains("watching PMR446"), "{detail}");
+        assert_eq!(bench.tuned.lock().unwrap().last(), Some(&445_600_000));
+        let m = engine.snapshot();
+        assert_eq!(m.radio.frequency, 445_600_000);
+        assert_eq!(m.watch.band.map(|b| b.id), Some("pmr446"));
+        let t = m.listen.tuning.expect("listening");
+        assert_eq!(t.mode, crate::signal::listen::ListenMode::Nfm);
+        assert_eq!(t.hz, 446_006_250);
+        assert_eq!(t.bandwidth_hz, 12_500.0);
+    }
+
+    #[test]
+    fn watching_nothing_stops_the_watch() {
+        let (engine, _) = on_2m();
+        engine.apply(watch(Some("pmr446")));
+        let Reply::Applied { detail } = engine.apply(watch(None)) else {
+            panic!("refused")
+        };
+        assert_eq!(detail, "watching no band");
+        assert!(engine.snapshot().watch.band.is_none());
+    }
+
+    #[test]
+    fn an_unknown_band_is_refused_by_name() {
+        let (engine, bench) = on_2m();
+        let Reply::Refused { reason } = engine.apply(watch(Some("cb27"))) else {
+            panic!("applied")
+        };
+        assert!(reason.contains("cb27"), "{reason}");
+        assert!(bench.tuned.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn skip_and_follow_are_kept() {
+        let (engine, _) = on_2m();
+        engine.apply(watch(Some("pmr446")));
+        let c: Command = serde_json::from_str(r#"{"command":"follow","mode":"lock"}"#).unwrap();
+        assert!(matches!(engine.apply(c), Reply::Applied { .. }));
+        let c: Command =
+            serde_json::from_str(r#"{"command":"skip","channel":15,"skipped":true}"#).unwrap();
+        assert!(matches!(engine.apply(c), Reply::Applied { .. }));
+        let m = engine.snapshot();
+        assert_eq!(m.watch.follow, crate::signal::watch::FollowMode::Lock);
+        assert!(m.watch.skipped.contains(&15));
+        let Reply::Refused { reason } = engine.apply(Command::Skip {
+            channel: 16,
+            skipped: true,
+        }) else {
+            panic!("applied")
+        };
+        assert!(reason.contains("16"), "{reason}");
     }
 
     fn on_31m() -> super::super::Engine {

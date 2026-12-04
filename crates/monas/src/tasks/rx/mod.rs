@@ -441,6 +441,8 @@ mod power_control_tests {
             floor_feed: crate::hardware::FeedHealth::default(),
             listen_tx: crossbeam_channel::bounded(1).0,
             listen_feed: crate::hardware::FeedHealth::default(),
+            watch_tx: crossbeam_channel::bounded(1).0,
+            watch_feed: crate::hardware::FeedHealth::default(),
             power_tx,
             geometry: SampleGeometry::default(),
             stream_pairs: std::sync::atomic::AtomicU64::new(0),
