@@ -53,28 +53,35 @@ struct Board {
     tl_w: u16,
     /// Whether the heading row is drawn.
     top: u16,
+    /// The time axis's row: only under a full board, since a channel
+    /// left off would be hidden and the axis only explains the others.
+    axis_y: Option<u16>,
 }
 
 impl Board {
-    fn of(area: Rect) -> Self {
+    fn of(area: Rect, channels: usize) -> Self {
         let narrow = area.width < CODE_FROM;
         let code_w = if narrow { 0 } else { 9 };
         let tail = if narrow { 14 } else { 22 };
         let tl_x = area.x + 4 + code_w;
         let tl_w = area.width.saturating_sub(4 + code_w + tail).max(1);
         let top = u16::from(area.height >= 18);
+        let full = usize::from(area.height) > usize::from(top) + channels;
+        let axis_y = full.then(|| area.bottom().saturating_sub(1));
         Self {
             code_w,
             tl_x,
             tl_w,
             top,
+            axis_y,
         }
     }
 
     /// The channel on screen row `y`, if any.
     fn channel_at(&self, area: Rect, y: u16, channels: usize) -> Option<usize> {
         let i = y.checked_sub(area.y + self.top)? as usize;
-        (i < channels && y < area.bottom().saturating_sub(1)).then_some(i)
+        let end = self.axis_y.unwrap_or(area.bottom());
+        (i < channels && y < end).then_some(i)
     }
 }
 
@@ -128,7 +135,7 @@ impl Panel for WatchActivityPanel {
         _focused: bool,
     ) -> Option<Target> {
         let n = state.watch.band?.channels().len();
-        Board::of(area)
+        Board::of(area, n)
             .channel_at(area, row, n)
             .map(Target::WatchChannel)
     }
@@ -153,14 +160,16 @@ impl Panel for WatchActivityPanel {
             put(buf, area, area.x + 1, area.y, "No band is watched.", value);
             return;
         }
-        let b = Board::of(area);
+        let b = Board::of(area, r.channels.len());
         let span = span_s(&state.ui) as f64;
         let per = span / b.tl_w as f64;
-        let ay = area.bottom().saturating_sub(1);
+        let ay = b.axis_y.unwrap_or(area.bottom());
         let tail_x = b.tl_x + b.tl_w + 2;
-        axis(buf, area, &b, span, ay, theme);
-        if b.top == 1 || area.height < 18 {
-            let hy = if b.top == 1 { area.y } else { ay };
+        if let Some(ay) = b.axis_y {
+            axis(buf, area, &b, span, ay, theme);
+        }
+        let heading = if b.top == 1 { Some(area.y) } else { b.axis_y };
+        if let Some(hy) = heading {
             put(buf, area, tail_x, hy, "last", label);
             if b.code_w > 0 {
                 put(buf, area, tail_x + 9, hy, "calls", label);
@@ -406,6 +415,20 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_row_short_the_axis_goes_before_a_channel() {
+        let m = watching();
+        let lines = draw(WatchActivityPanel, 152, 18, &m);
+        let r = row(&lines, 16);
+        assert!(r.contains("16 skipped"), "{}", text(&lines));
+        assert!(!text(&lines).contains("-15 min"), "{}", text(&lines));
+        let mut view = crate::ui::View::of(&m);
+        view.ui.to_mut().screen_cols = 152;
+        let area = Rect::new(1, 1, 150, 16);
+        let hit = WatchActivityPanel.hit(area, Bond::None, 0, 16, &view, false);
+        assert!(matches!(hit, Some(Target::WatchChannel(15))), "{hit:?}");
     }
 
     #[test]

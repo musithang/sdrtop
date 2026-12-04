@@ -314,8 +314,10 @@ impl Panel for WatchNowPanel {
                     None => "—".to_string(),
                 };
                 let nx = put(buf, area, bx + 1, y + 1, &words, value);
-                if !face.narrow && snr.is_some() {
-                    put(buf, area, nx + 1, y + 1, "over the channel's noise", dim);
+                // Whole or not at all: cut short it would say less.
+                let noise = "over the channel's noise";
+                if !face.narrow && snr.is_some() && nx + 1 + noise.len() as u16 <= edge {
+                    put(buf, area, nx + 1, y + 1, noise, dim);
                 }
                 put(
                     buf,
@@ -691,7 +693,7 @@ fn right_block(
     let dim = Style::default().fg(theme.stale);
     let rb = face.rb;
     let y = area.y;
-    for row in 0..area.height.min(4) {
+    for row in 0..area.height {
         put(buf, area, rb - 2, y + row, "│", dim);
     }
     let short = area.height < 3;
@@ -707,7 +709,8 @@ fn right_block(
         };
         put(buf, area, rect.x, rect.y, name, style);
     }
-    put(buf, area, face.chips[1].0.right() + 1, y, "F L", dim);
+    // Shift: a bare `f` is the frequency entry.
+    put(buf, area, face.chips[1].0.right() + 1, y, "⇧F L", dim);
     if short {
         return;
     }
@@ -781,7 +784,7 @@ fn right_block(
     );
     if !face.narrow {
         let x2 = rb + 27;
-        for row in 0..area.height.min(4) {
+        for row in 0..area.height {
             put(buf, area, x2 - 2, y + row, "│", dim);
         }
         let column = Rect::new(area.x, area.y, area.width, area.height.min(4));
@@ -976,6 +979,35 @@ mod tests {
             &watching_with(&without_live(), 2),
         ));
         assert!(quiet.contains("quiet for 0:2"), "{quiet}");
+    }
+
+    #[test]
+    fn the_right_block_is_ruled_off_the_whole_height_and_names_shift_f() {
+        let lines = draw(WatchNowPanel, 191, 7, &watching());
+        let col = lines[1][..lines[1].find(" FOLLOW ").unwrap()]
+            .chars()
+            .count()
+            - 2;
+        for (i, row) in lines[1..6].iter().enumerate() {
+            assert_eq!(row.chars().nth(col), Some('│'), "row {i}\n{}", text(&lines));
+        }
+        assert!(lines[1].contains("⇧F L"), "{}", lines[1]);
+        // At the narrowest wide face the text stops short of the rule.
+        let tight = draw(WatchNowPanel, 120, 7, &watching());
+        let col = tight[1][..tight[1].find(" FOLLOW ").unwrap()]
+            .chars()
+            .count()
+            - 2;
+        for row in &tight[1..6] {
+            let around: String = row.chars().skip(col - 1).take(3).collect();
+            assert!(
+                around.starts_with(' ') && around.chars().nth(1) == Some('│'),
+                "{around:?}\n{}",
+                text(&tight)
+            );
+        }
+        let one = draw(WatchNowPanel, 100, 3, &watching());
+        assert!(one[1].contains("⇧F L"), "{}", one[1]);
     }
 
     #[test]

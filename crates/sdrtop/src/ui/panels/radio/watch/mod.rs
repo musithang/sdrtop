@@ -91,7 +91,7 @@ pub(crate) fn ordinal(n: u32) -> String {
 /// skipped.
 #[cfg(test)]
 pub(crate) mod sample {
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeSet, VecDeque};
     use std::sync::Arc;
     use std::time::{Instant, SystemTime};
 
@@ -221,11 +221,33 @@ pub(crate) mod sample {
         tx
     }
 
+    /// The band's spectrum with `ch` (dBFS per channel) on it: a channel
+    /// 12.5 kHz wide, 205 bins of about a kilohertz across 200 kHz, a
+    /// little ripple on the floor so it reads as a floor.
+    fn spectrum(ch: &[Option<ChannelPower>]) -> Vec<f32> {
+        (0..205)
+            .map(|k| {
+                let khz = k as f64 * 200.0 / 205.0;
+                let floor = -100.0 + 1.5 * ((k * 7 % 11) as f64 / 11.0);
+                ch.iter()
+                    .enumerate()
+                    .filter_map(|(i, p)| {
+                        let centre = 6.25 + 12.5 * i as f64;
+                        let off = (khz - centre).abs();
+                        let p = p.as_ref()?;
+                        (p.snr_db > 0.0 && off < 5.0).then_some(p.dbfs - off * off * 0.8)
+                    })
+                    .fold(floor, f64::max) as f32
+            })
+            .collect()
+    }
+
     /// The tracker `traffic` makes, pushed a level each tenth of a second,
-    /// and the levels last pushed.
-    pub fn tracked(traffic: &[Tx]) -> (Tracker, Levels) {
+    /// the levels last pushed, and the last minute of spectrum rows.
+    pub fn tracked(traffic: &[Tx]) -> (Tracker, Levels, VecDeque<Vec<f32>>) {
         let mut t = Tracker::new(16);
         let mut last = None;
+        let mut history: VecDeque<Vec<f32>> = VecDeque::new();
         let steps = (NOW_S * 10.0) as usize;
         for k in 0..=steps {
             let at = k as f64 / 10.0;
@@ -251,15 +273,18 @@ pub(crate) mod sample {
                 }
             }
             let levels = Levels {
+                spectrum_dbfs: spectrum(&ch),
                 channels: ch,
-                spectrum_dbfs: vec![-100.0; 205],
                 floor_dbfs: -100.0,
             };
+            if ago < 60.0 && k % 5 == 0 {
+                history.push_back(levels.spectrum_dbfs.clone());
+            }
             t.push(&levels, at, false, 12.0);
             t.note_listened(listened.map(|l| l.0), listened.and_then(|l| l.1));
             last = Some(levels);
         }
-        (t, last.expect("a level"))
+        (t, last.expect("a level"), history)
     }
 
     /// PMR446 watched, streaming, with [`traffic`] on it, listening on ch 3.
@@ -281,7 +306,8 @@ pub(crate) mod sample {
             bandwidth_hz: 12_500.0,
             deemphasis: Deemphasis::Us50,
         });
-        let (tracker, levels) = tracked(traffic);
+        let (tracker, levels, history) = tracked(traffic);
+        m.watch.history = Some(Arc::new(history));
         m.watch.tracker = Some(Arc::new(tracker));
         m.watch.levels = Some((Instant::now(), levels));
         m.watch.now_s = NOW_S;

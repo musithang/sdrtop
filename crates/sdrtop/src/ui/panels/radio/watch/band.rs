@@ -26,8 +26,8 @@ const GUTTER: u16 = 6;
 /// The spectrum's window, dB: from a little under the band's quiet bins up.
 const WINDOW_DB: f32 = 50.0;
 /// The body rows under which BAND gives way: ACTIVITY's 19 and BAND's
-/// fewest useful 7.
-const BODY_FROM: u16 = 26;
+/// fewest useful 4, a row of trace over the numbers in its frame.
+const BODY_FROM: u16 = 23;
 /// The waterfall's span, seconds.
 const MINUTE_S: f64 = 60.0;
 
@@ -37,7 +37,7 @@ impl Panel for WatchBandPanel {
     }
 
     fn min_size(&self) -> (u16, u16) {
-        (60, 6)
+        (60, 4)
     }
 
     fn reads_spectrum(&self) -> bool {
@@ -105,8 +105,7 @@ impl Panel for WatchBandPanel {
             put(buf, area, cx.saturating_sub(half), foot, &words, style);
         }
         let plot_h = area.height.saturating_sub(1);
-        // Under three rows there is no room for a trace and its scale.
-        if plot_h < 3 {
+        if plot_h == 0 {
             return;
         }
         let spec_h = (plot_h * 5 / 9).max(3).min(plot_h);
@@ -148,14 +147,22 @@ impl Panel for WatchBandPanel {
         let quiet = sorted.get(sorted.len() / 5).copied().unwrap_or(-100.0);
         let lo = ((quiet - 8.0) / 10.0).floor() * 10.0;
         let hi = lo + WINDOW_DB;
-        let columns = resample(&s.dbfs, cw as usize);
+        // Two braille dots to a cell, so twice the columns.
+        let columns = resample(&s.dbfs, cw as usize * 2);
         let trace = braille_profile_in(&columns, cw as usize, spec_h as usize, lo, hi);
         let accent = Style::default().fg(theme.border_accent);
         for (i, line) in trace.iter().enumerate() {
             put(buf, area, x0, area.y + i as u16, line, accent);
         }
-        for (i, db) in [hi, lo + WINDOW_DB / 2.0, lo].iter().enumerate() {
-            let y = area.y + (i as u16 * (spec_h - 1)) / 2;
+        // The scale on rows of its own: the middle needs three, a row of
+        // trace has no room for one.
+        let marks: &[(u16, f32)] = match spec_h {
+            1 => &[],
+            2 => &[(0, hi), (1, lo)],
+            _ => &[(0, hi), (1, lo + WINDOW_DB / 2.0), (2, lo)],
+        };
+        for &(i, db) in marks {
+            let y = area.y + (i * (spec_h - 1)) / (marks.len() as u16 - 1);
             put(buf, area, area.x, y, &format!("{:>4.0}┤", db), label);
         }
         // The last minute, newest at the top.
@@ -286,6 +293,29 @@ mod tests {
     }
 
     #[test]
+    fn the_trace_stands_over_its_channel_and_spans_the_band() {
+        let m = with_spectrum();
+        let lines = draw(WatchBandPanel, 191, 10, &m);
+        let foot: Vec<char> = lines[8].chars().collect();
+        let two = foot.iter().position(|&c| c == '2').unwrap();
+        let three = two + 1 + foot[two + 1..].iter().position(|&c| c == '3').unwrap();
+        // The carrier's top: the first trace row with any dot raised.
+        let top: Vec<char> = lines[1].chars().collect();
+        let peak = top
+            .iter()
+            .position(|&c| ('\u{2801}'..='\u{28ff}').contains(&c))
+            .expect("the carrier reaches the top row");
+        assert!(peak.abs_diff(three) <= 2, "peak {peak}, label {three}");
+        // The quiet floor runs to the band's top edge, not half way.
+        let floor: Vec<char> = lines[3].chars().collect();
+        let last = floor
+            .iter()
+            .rposition(|&c| ('\u{2801}'..='\u{28ff}').contains(&c))
+            .unwrap();
+        assert!(last + 4 >= floor.len() - 1, "floor ends at {last}");
+    }
+
+    #[test]
     fn any_height_draws_without_a_panic() {
         let m = with_spectrum();
         for h in 1..8 {
@@ -295,8 +325,21 @@ mod tests {
 
     #[test]
     fn short_screens_lose_the_band_first() {
-        assert_eq!(WatchBandPanel.column_height(25), Some(0));
-        assert_eq!(WatchBandPanel.column_height(29), None);
+        assert_eq!(WatchBandPanel.column_height(22), Some(0));
+        assert_eq!(WatchBandPanel.column_height(23), None);
+    }
+
+    #[test]
+    fn a_short_band_still_draws_its_trace_and_a_scale_that_reads() {
+        let m = with_spectrum();
+        // Four rows: one of trace over the numbers.
+        let four = draw(WatchBandPanel, 191, 4, &m);
+        assert!(four[1].contains('⣿'), "{}", text(&four));
+        assert!(four[2].contains("16"), "{}", text(&four));
+        // Five: two of trace, the top and the bottom of the window.
+        let five = draw(WatchBandPanel, 191, 5, &m);
+        assert!(five[1].contains("-70┤"), "{}", text(&five));
+        assert!(five[2].contains("-120┤"), "{}", text(&five));
     }
 
     #[test]
