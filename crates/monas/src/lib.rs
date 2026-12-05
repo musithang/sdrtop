@@ -25,5 +25,6 @@ pub mod geo;
 pub mod hardware;
 pub mod host;
 pub mod signal;
+pub mod sked;
 pub mod state;
 pub mod tasks;
