@@ -24,7 +24,7 @@ name as a built-in (`command_rail`, `spectrum`, `waterfall`,
 `micro_sweep`, `net`, `net_survey`, `net_census`, `net_ble`, `net_bt`,
 `net_piconet`, `net_bench`, `net_connection`, `net_coded`, `wifi_survey`,
 `wifi_frames`, `wifi_airtime`, `radio_pocsag`, `radio_ft8`, `listen`, `listen_fm`,
-`listen_air`, `listen_marine`, `listen_pmr446`, `listen_lpd433`, `listen_cb`,
+`listen_air`, `listen_marine`, `listen_sw`, `listen_pmr446`, `listen_lpd433`, `listen_cb`,
 `listen_2m`, `listen_70cm`, `lab_ft8_signal`, `lab_ft8_band`, `lab_ft8_receiver`, `observer`) and your version replaces it, so the number key that
 opens it now opens your layout. Those names are the whole list; a name that isn't
 on it is a new preset, which appears in the menu automatically rather than taking
@@ -246,6 +246,20 @@ under 120 columns. `watch_band`, the band's own spectrum, channel by
 channel, with a live waterfall under it, a row every tenth of a second,
 and the channels numbered along the foot; it gives way first on a short
 screen.
+`sw_bands`, the shortwave screen's bands: a tile for each broadcasting
+band your ITU region has (the tropical ones marked `tropics`), how many
+broadcasts the schedule has on it now, and what you heard there when you
+last watched it; without a position set, every band with its regions.
+`sw_now`, the station you listen to: the frequency in big digits, the
+carrier heard over the band's floor and its last minute, and on rows of
+their own what the schedule says is on it, where it is sent from, how far
+and whether the path is dark. `sw_clock`, UTC in big digits, your local
+time, day or night where you are, the minutes to the top of the hour, and
+the schedule's season; it stands beside `sw_now` and gives way under 140
+columns. `sw_stations`, the band's frequencies heard or on the schedule,
+a row each, `◆` where a broadcast is aimed at you. `sw_band`, the band's
+spectrum with its waterfall and the kilohertz every 50; it gives way under
+120 columns.
 `pager_face`, a POCSAG pager as one looks: the page on its
 dot-matrix display, its address and what it took repairing, the buttons
 with their keys, and the link along the bottom. `pager_inbox`, every page

@@ -574,6 +574,9 @@ fn radio_table() -> Vec<Node> {
         group(Radio, "listen_marine")
             .hint("156–162")
             .about("Ships and harbours on the channels of Appendix 18; channel 16 is the calling and distress channel."),
+        group(Radio, "listen_sw")
+            .hint("AM · 2-26 MHz")
+            .about("The shortwave broadcasters in AM, on the bands allocated where you are, each station named by the EiBi schedule and what was heard kept apart from it."),
         heading("AMATEUR RADIO"),
         branch(
             "Digital modes",
@@ -870,6 +873,7 @@ mod tests {
                 "FM broadcast",
                 "Aviation",
                 "Marine",
+                "Shortwave",
                 "Digital modes",
                 "Ham bands",
                 "Walkie-talkies"

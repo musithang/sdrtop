@@ -551,6 +551,14 @@ pub trait Panel: Send + Sync {
         None
     }
 
+    /// The columns this top panel takes beside the top panel before it, at
+    /// the right of that panel's row, on a screen `screen` columns wide;
+    /// `Some(0)` gives the place up, and the panel is not drawn. `None`, the
+    /// default, stands on a row of its own.
+    fn beside_width(&self, _screen: u16) -> Option<u16> {
+        None
+    }
+
     /// Preferred rendered height in rows, given the available terminal width and current state.
     /// Used by the layout engine for top/bottom panels. Default: 3 (1 content + 2 borders).
     fn preferred_height(&self, _available_width: u16, _state: &crate::ui::View<'_>) -> u16 {

@@ -1447,6 +1447,23 @@ impl Panel for SlimHeaderPanel {
             Paragraph::new(band_strip_line(state, theme, outer.width)),
             dial_area,
         );
+        // The shortwave screen's clock, where CLOCK has given way: the
+        // schedule and the stations keep UTC.
+        let cols = state.ui.screen_cols;
+        if state.ui.shortwave_band.is_some()
+            && state.ui.drawn_at_ms > 0
+            && cols > 0
+            && cols < crate::ui::panels::radio::shortwave::CLOCK_FROM
+        {
+            let s = (state.ui.drawn_at_ms / 1000) as u64 % 86_400;
+            let words = format!(" {:02}:{:02} UTC ", s / 3600, s % 3600 / 60);
+            let w = words.chars().count() as u16;
+            let x = inner.right().saturating_sub(w + 1);
+            f.render_widget(
+                Paragraph::new(Span::styled(words, Style::default().fg(theme.value))),
+                Rect::new(x, inner.y + 1, w, 1),
+            );
+        }
     }
 }
 

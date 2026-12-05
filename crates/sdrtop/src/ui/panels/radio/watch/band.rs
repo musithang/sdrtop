@@ -22,7 +22,7 @@ use crate::ui::widgets::charts::braille_profile_in;
 pub struct WatchBandPanel;
 
 /// The gutter for the dBFS scale.
-const GUTTER: u16 = 6;
+pub(crate) const GUTTER: u16 = 6;
 /// The spectrum's window, dB: from a little under the band's quiet bins up.
 const WINDOW_DB: f32 = 50.0;
 /// The body rows under which BAND gives way: ACTIVITY's 19 and BAND's
@@ -106,8 +106,6 @@ impl Panel for WatchBandPanel {
         if plot_h == 0 {
             return;
         }
-        let spec_h = (plot_h * 5 / 9).max(3).min(plot_h);
-        let wf_h = plot_h - spec_h;
         let s = match r.spectrum.value() {
             Some(s) => s,
             None => {
@@ -130,70 +128,104 @@ impl Panel for WatchBandPanel {
             }
         };
         // The glass over the listened channel, under the trace.
-        if let Some(l) = listened.and_then(|l| r.channels.get(l)) {
+        let glass = listened.and_then(|l| r.channels.get(l)).map(|l| {
             let half = band.bandwidth_hz / 2.0;
-            let (a, b) = (colx(l.hz as f64 - half), colx(l.hz as f64 + half));
-            for x in a..=b.min(area.right().saturating_sub(1)) {
-                for y in area.y..area.y + plot_h {
-                    buf[(x, y)].set_bg(theme.passband());
-                }
+            (l.hz as f64 - half, l.hz as f64 + half)
+        });
+        plot(
+            buf,
+            Rect::new(area.x, area.y, area.width, plot_h),
+            s,
+            glass,
+            theme,
+        );
+    }
+}
+
+/// A band's spectrum over its waterfall in `area`, the dBFS scale in its
+/// gutter, and a pane of glass from `glass.0` to `glass.1` Hz when one is
+/// given: the band watch's drawing, shared by every screen that watches a
+/// band.
+pub(crate) fn plot(
+    buf: &mut ratatui::buffer::Buffer,
+    area: Rect,
+    s: &crate::engine::view::watch::BandSpectrum,
+    glass: Option<(f64, f64)>,
+    theme: &crate::Theme,
+) {
+    let label = Style::default().fg(theme.label);
+    let plot_h = area.height;
+    if plot_h == 0 || area.width <= GUTTER {
+        return;
+    }
+    let (lo_hz, hi_hz) = (s.lo_hz, s.hi_hz);
+    let cw = area.width.saturating_sub(GUTTER);
+    let x0 = area.x + GUTTER;
+    let colx = |hz: f64| x0 + (((hz - lo_hz) / (hi_hz - lo_hz)) * f64::from(cw)).max(0.0) as u16;
+    let spec_h = (plot_h * 5 / 9).max(3).min(plot_h);
+    let wf_h = plot_h - spec_h;
+    if let Some((from, to)) = glass {
+        let (a, b) = (colx(from), colx(to));
+        for x in a..=b.min(area.right().saturating_sub(1)) {
+            for y in area.y..area.y + plot_h {
+                buf[(x, y)].set_bg(theme.passband());
             }
         }
-        // The window: from a little under the quiet bins.
-        let mut sorted: Vec<f32> = s.dbfs.iter().copied().filter(|v| v.is_finite()).collect();
-        sorted.sort_by(f32::total_cmp);
-        let quiet = sorted.get(sorted.len() / 5).copied().unwrap_or(-100.0);
-        let lo = ((quiet - 8.0) / 10.0).floor() * 10.0;
-        let hi = lo + WINDOW_DB;
-        // Two braille dots to a cell, so twice the columns.
-        let columns = resample(&s.dbfs, cw as usize * 2);
-        let trace = braille_profile_in(&columns, cw as usize, spec_h as usize, lo, hi);
-        let accent = Style::default().fg(theme.border_accent);
-        for (i, line) in trace.iter().enumerate() {
-            put(buf, area, x0, area.y + i as u16, line, accent);
-        }
-        // The scale on rows of its own: the middle needs three, a row of
-        // trace has no room for one.
-        let marks: &[(u16, f32)] = match spec_h {
-            1 => &[],
-            2 => &[(0, hi), (1, lo)],
-            _ => &[(0, hi), (1, lo + WINDOW_DB / 2.0), (2, lo)],
-        };
-        for &(i, db) in marks {
-            let y = area.y + (i * (spec_h - 1)) / (marks.len() as u16 - 1);
-            put(buf, area, area.x, y, &format!("{:>4.0}┤", db), label);
-        }
-        // The band as it was measured, a row each level, newest at the top.
-        if wf_h > 0 && !s.history.is_empty() {
-            let depth = ColorDepth::detect();
-            for (row, slice) in s.history.iter().rev().take(wf_h as usize).enumerate() {
-                let y = area.y + spec_h + row as u16;
-                for (k, v) in resample(slice, cw as usize).iter().enumerate() {
-                    let colour = magnitude_to_color_themed(*v, lo, hi, depth, theme);
-                    put(
-                        buf,
-                        area,
-                        x0 + k as u16,
-                        y,
-                        "█",
-                        Style::default().fg(colour),
-                    );
-                }
-            }
-            if wf_h == 1 {
-                put(buf, area, area.x, area.y + spec_h, " now", label);
-            } else {
-                put(buf, area, area.x, area.y + spec_h, " 0 s", label);
-                let ago = f64::from(wf_h - 1) * s.row_s;
+    }
+    // The window: from a little under the quiet bins.
+    let mut sorted: Vec<f32> = s.dbfs.iter().copied().filter(|v| v.is_finite()).collect();
+    sorted.sort_by(f32::total_cmp);
+    let quiet = sorted.get(sorted.len() / 5).copied().unwrap_or(-100.0);
+    let lo = ((quiet - 8.0) / 10.0).floor() * 10.0;
+    let hi = lo + WINDOW_DB;
+    // Two braille dots to a cell, so twice the columns.
+    let columns = resample(&s.dbfs, cw as usize * 2);
+    let trace = braille_profile_in(&columns, cw as usize, spec_h as usize, lo, hi);
+    let accent = Style::default().fg(theme.border_accent);
+    for (i, line) in trace.iter().enumerate() {
+        put(buf, area, x0, area.y + i as u16, line, accent);
+    }
+    // The scale on rows of its own: the middle needs three, a row of
+    // trace has no room for one.
+    let marks: &[(u16, f32)] = match spec_h {
+        1 => &[],
+        2 => &[(0, hi), (1, lo)],
+        _ => &[(0, hi), (1, lo + WINDOW_DB / 2.0), (2, lo)],
+    };
+    for &(i, db) in marks {
+        let y = area.y + (i * (spec_h - 1)) / (marks.len() as u16 - 1);
+        put(buf, area, area.x, y, &format!("{:>4.0}┤", db), label);
+    }
+    // The band as it was measured, a row each level, newest at the top.
+    if wf_h > 0 && !s.history.is_empty() {
+        let depth = ColorDepth::detect();
+        for (row, slice) in s.history.iter().rev().take(wf_h as usize).enumerate() {
+            let y = area.y + spec_h + row as u16;
+            for (k, v) in resample(slice, cw as usize).iter().enumerate() {
+                let colour = magnitude_to_color_themed(*v, lo, hi, depth, theme);
                 put(
                     buf,
                     area,
-                    area.x,
-                    area.y + spec_h + wf_h - 1,
-                    &ago_words(ago),
-                    label,
+                    x0 + k as u16,
+                    y,
+                    "█",
+                    Style::default().fg(colour),
                 );
             }
+        }
+        if wf_h == 1 {
+            put(buf, area, area.x, area.y + spec_h, " now", label);
+        } else {
+            put(buf, area, area.x, area.y + spec_h, " 0 s", label);
+            let ago = f64::from(wf_h - 1) * s.row_s;
+            put(
+                buf,
+                area,
+                area.x,
+                area.y + spec_h + wf_h - 1,
+                &ago_words(ago),
+                label,
+            );
         }
     }
 }

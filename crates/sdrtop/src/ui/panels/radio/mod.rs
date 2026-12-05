@@ -8,4 +8,5 @@
 pub mod ft8;
 pub mod listen;
 pub mod pager;
+pub mod shortwave;
 pub mod watch;

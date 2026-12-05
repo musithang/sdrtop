@@ -1,0 +1,19 @@
+# Shortwave: the AM broadcasting bands of ITU Radio Regulations Article 5,
+# as allocated where the listener is, the stations named by EiBi's schedule.
+
+section = "listen_sw"
+slot    = 1
+title   = "Broadcasters"
+blurb   = "AM broadcasters, 2 to 26 MHz, by the bands of your region"
+about   = "The shortwave broadcasting bands of your ITU region, the tropical ones marked. A station's name is the EiBi schedule's, always said as the schedule's: AM carries no name, so what was heard is kept apart from what should be on the air."
+band    = "sw_41"
+
+panels = [
+    { name = "header_slim", position = "top", height = 4 },
+    { name = "sw_bands",    position = "top" },
+    { name = "sw_now",      position = "top" },
+    { name = "sw_clock",    position = "top" },
+    { name = "sw_band",     position = "body" },
+    { name = "sw_stations", position = "right" },
+    { name = "footer",      position = "bottom" },
+]

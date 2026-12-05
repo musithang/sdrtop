@@ -304,6 +304,9 @@ pub struct UiState {
     /// The band the layout on screen watches whole, when it is a band
     /// watch: one that lists the `watch_now` panel and names a band.
     pub watch_band: Option<&'static crate::signal::listen::bands::Band>,
+    /// The shortwave band the layout on screen watches, when it is the
+    /// shortwave screen: one that lists the `sw_now` panel.
+    pub shortwave_band: Option<&'static crate::signal::listen::bands::Band>,
     /// How far back the band watch's ACTIVITY reaches, seconds: 5, 15 or
     /// 60 minutes.
     pub watch_span_s: u32,
@@ -531,6 +534,7 @@ impl Default for UiState {
             listen_screen: false,
             listen_band: None,
             watch_band: None,
+            shortwave_band: None,
             watch_span_s: 900,
             watch_row: None,
             listen_step_hz: None,

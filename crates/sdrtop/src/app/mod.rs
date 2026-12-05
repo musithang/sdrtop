@@ -629,12 +629,13 @@ impl App {
         let watched = self
             .engine
             .band()
-            .filter(|_| self.engine.lists_panel("watch_now"));
+            .filter(|_| self.engine.lists_panel("watch_now") || self.engine.lists_panel("sw_now"));
         if watched.map(|b| b.id) != self.band_watched {
             self.band_watched = watched.map(|b| b.id);
             self.watch_band(watched);
         }
-        ui.watch_band = watched;
+        ui.watch_band = watched.filter(|_| self.engine.lists_panel("watch_now"));
+        ui.shortwave_band = watched.filter(|_| self.engine.lists_panel("sw_now"));
         ui.preset_names = self.engine.preset_names();
         // The footer names the keys that work right now, and the digits are
         // scoped, so it reads the active section rather than keeping a table.

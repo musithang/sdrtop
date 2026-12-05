@@ -102,6 +102,7 @@ const KNOWN: &[(&str, &str, Option<&str>)] = &[
     ("listen_fm", "FM broadcast", None),
     ("listen_air", "Aviation", None),
     ("listen_marine", "Marine", None),
+    ("listen_sw", "Shortwave", None),
     ("listen_walkie", "Walkie-talkies", None),
     ("listen_ham", "Ham bands", None),
 ];
@@ -322,6 +323,7 @@ mod tests {
                 "listen_fm",
                 "listen_air",
                 "listen_marine",
+                "listen_sw",
                 "listen_walkie",
                 "listen_ham"
             ]
@@ -357,6 +359,7 @@ mod tests {
                 "listen_fm",
                 "listen_air",
                 "listen_marine",
+                "listen_sw",
                 "listen_walkie",
                 "listen_ham"
             ]
@@ -396,6 +399,7 @@ mod tests {
                 ("listen_fm", None),
                 ("listen_air", None),
                 ("listen_marine", None),
+                ("listen_sw", None),
                 ("listen_walkie", None),
                 ("listen_ham", None),
             ]
@@ -627,6 +631,7 @@ mod tests {
                 "listen_fm",
                 "listen_air",
                 "listen_marine",
+                "listen_sw",
                 "listen_walkie",
                 "listen_ham",
                 "nightwatch"

@@ -140,6 +140,11 @@ impl App {
         registry.register(ui::WatchActivityPanel);
         registry.register(ui::WatchCallsPanel);
         registry.register(ui::WatchBandPanel);
+        registry.register(ui::SwBandsPanel);
+        registry.register(ui::SwNowPanel);
+        registry.register(ui::SwClockPanel);
+        registry.register(ui::SwStationsPanel);
+        registry.register(ui::SwBandPanel);
         registry.register(ui::Ft8MapPanel::new());
         registry.register(ui::Ft8CyclesPanel);
         registry.register(ui::Ft8LadderPanel);
@@ -1798,6 +1803,21 @@ mod tests {
         );
     }
 
+    /// The shortwave screen the same way, on the B26 schedule at 19:10 UTC
+    /// on 9 December 2026 from Vienna, to the path in `SHORTWAVE_HTML`.
+    #[test]
+    #[ignore]
+    fn render_the_shortwave_screen() {
+        let Ok(path) = std::env::var("SHORTWAVE_HTML") else {
+            return;
+        };
+        render_html(
+            "listen_sw",
+            crate::ui::panels::radio::shortwave::sample::tuned(),
+            &path,
+        );
+    }
+
     /// The FT8 Lab's Signal view the same way, on real decodes with their
     /// traces, to the path in `FT8_LAB_HTML` (and the text beside it, `.txt`).
     #[test]
@@ -1881,6 +1901,7 @@ mod tests {
             listen_screen: engine.lists_panel("listen"),
             listen_band: engine.band(),
             watch_band: engine.band().filter(|_| engine.lists_panel("watch_now")),
+            shortwave_band: engine.band().filter(|_| engine.lists_panel("sw_now")),
             ..crate::ui::UiState::default()
         };
         let theme = crate::Theme::sdr();

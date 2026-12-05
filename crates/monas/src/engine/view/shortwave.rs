@@ -483,10 +483,13 @@ fn scheduled(bc: &Broadcast, sked: &Schedule, place: Option<(f64, f64)>, unix_s:
     }
 }
 
-/// A band's edges, kHz.
-fn khz_edges(b: &Band) -> (u32, u32) {
-    b.edges()
-        .map_or((0, 0), |(lo, hi)| ((lo / 1e3) as u32, (hi / 1e3) as u32))
+/// A shortwave band's edges, kHz: its lowest and highest carriers, every
+/// Region's pieces together.
+pub fn khz_edges(b: &Band) -> (u32, u32) {
+    let pieces = bands::pieces(b);
+    let lo = pieces.iter().map(|p| p.lo_khz).min().unwrap_or(0);
+    let hi = pieces.iter().map(|p| p.hi_khz).max().unwrap_or(0);
+    (lo, hi)
 }
 
 fn unix_ms(t: SystemTime) -> u64 {
@@ -738,5 +741,13 @@ b\t7250\t0600\t0700\tevery\t\t\tROU\tNot Now\tEnglish\tEu\t\t\t\t\n";
             .absent()
             .is_some_and(|w| w.contains("outside the radio's window")));
         assert!(s.stations.iter().all(|r| r.heard.value().is_none()));
+    }
+
+    #[test]
+    fn a_band_runs_from_its_lowest_carrier_to_its_highest() {
+        let s = at(&vienna(), evening());
+        let tile = s.bands.iter().find(|b| b.id == "sw_41").unwrap();
+        assert_eq!((tile.lo_khz, tile.hi_khz), (7200, 7450));
+        assert_eq!(khz_edges(band("sw_60").unwrap()), (4750, 5060));
     }
 }

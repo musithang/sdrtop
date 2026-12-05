@@ -79,6 +79,10 @@ pub(in crate::app::input) const NO_POSITION: &[&str] = &[
     // The band has nothing to point at; the calls' row is picked by click.
     "watch_band",
     "watch_calls",
+    // The shortwave screen's keys come with the stations' cursor.
+    "sw_now",
+    "sw_stations",
+    "sw_band",
     "iq_diagnostics",
     "rf_chain",
     "timing_vitals",

@@ -486,8 +486,24 @@ impl LayoutEngine {
             })
         };
 
+        // A top panel that stands beside the one before it takes no row of
+        // its own; one that gives its place up is not drawn at all.
+        let beside: Vec<Option<u16>> = top_specs
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                (i > 0)
+                    .then(|| self.registry.get(&s.name))
+                    .flatten()
+                    .and_then(|p| p.beside_width(size.width))
+            })
+            .collect();
         // Compute heights once - reused for both total-height sum and per-panel Rect.
-        let top_heights: Vec<u16> = top_specs.iter().map(panel_h).collect();
+        let top_heights: Vec<u16> = top_specs
+            .iter()
+            .zip(&beside)
+            .map(|(s, b)| if b.is_some() { 0 } else { panel_h(s) })
+            .collect();
         let bottom_heights: Vec<u16> = bottom_specs.iter().map(panel_h).collect();
         let top_h: u16 = top_heights.iter().sum();
         let bot_h: u16 = bottom_heights.iter().sum();
@@ -506,12 +522,35 @@ impl LayoutEngine {
         // panel keeps only the rows left of it inside the band and the
         // screen: one drawn past the last row would write outside the
         // frame's buffer. A panel with no row left is not drawn.
-        for (band, specs, heights) in [
-            (outer[0], &top_specs, &top_heights),
-            (outer[2], &bottom_specs, &bottom_heights),
+        let no_beside = vec![None; bottom_specs.len()];
+        for (band, specs, heights, beside) in [
+            (outer[0], &top_specs, &top_heights, &beside),
+            (outer[2], &bottom_specs, &bottom_heights, &no_beside),
         ] {
             let mut y = band.y;
-            for (spec, &h) in specs.iter().zip(heights.iter()) {
+            let mut row: Option<(usize, u16)> = None;
+            for ((spec, &h), b) in specs.iter().zip(heights.iter()).zip(beside.iter()) {
+                if let Some(w) = *b {
+                    // Beside the row before: that panel gives up the
+                    // columns at its right.
+                    let Some((i, row_y)) = row.filter(|_| w > 0) else {
+                        continue;
+                    };
+                    let (_, left) = &mut placed.stacked[i];
+                    let w = w.min(left.width);
+                    left.width -= w;
+                    let area = Rect {
+                        x: left.x + left.width,
+                        y: row_y,
+                        width: w,
+                        height: left.height,
+                    };
+                    if area.height > 0 && area.width > 0 {
+                        placed.stacked.push((*spec, area));
+                    }
+                    continue;
+                }
+                row = None;
                 let area = Rect {
                     x: band.x,
                     y,
@@ -521,6 +560,7 @@ impl LayoutEngine {
                 .intersection(band)
                 .intersection(size);
                 if area.height > 0 && area.width > 0 {
+                    row = Some((placed.stacked.len(), area.y));
                     placed.stacked.push((*spec, area));
                 }
                 y = y.saturating_add(h);
@@ -1168,5 +1208,76 @@ mod tests {
             let e = real_engine(name);
             assert_eq!(e.menu().locate(e.active_preset()), None, "{name}");
         }
+    }
+
+    /// A top panel that says how wide it stands beside the top panel before
+    /// it shares that panel's row, at the right; one that gives its width up
+    /// is not drawn and costs the stack no row.
+    #[test]
+    fn a_top_panel_can_stand_beside_the_one_before() {
+        struct Beside(u16);
+        impl Panel for Beside {
+            fn name(&self) -> &'static str {
+                "beside"
+            }
+            fn min_size(&self) -> (u16, u16) {
+                (1, 1)
+            }
+            fn beside_width(&self, _screen: u16) -> Option<u16> {
+                Some(self.0)
+            }
+            fn render(
+                &self,
+                _: &mut Frame,
+                _: Rect,
+                _: &crate::ui::View<'_>,
+                _: &crate::Theme,
+                _: bool,
+            ) {
+            }
+        }
+        let top = |name: &str, height| PanelSpec {
+            name: name.into(),
+            position: Position::Top,
+            height,
+            width_pct: None,
+        };
+        let placed = |w: u16| {
+            let mut presets = HashMap::new();
+            presets.insert(
+                "p".to_string(),
+                PresetConfig {
+                    panels: vec![
+                        top("one", Some(9)),
+                        top("beside", None),
+                        top("two", Some(4)),
+                    ],
+                    ..Default::default()
+                },
+            );
+            let mut registry = PanelRegistry::new();
+            registry.register(Stub("one", &[]));
+            registry.register(Stub("two", &[]));
+            registry.register(Beside(w));
+            let engine = LayoutEngine::new(
+                LayoutConfig {
+                    active_preset: "p".into(),
+                    presets,
+                },
+                registry,
+            );
+            let m = SdrMetrics::fixture();
+            let size = Rect::new(0, 0, 100, 30);
+            let at = |n: &str| engine.area_of(n, size, &crate::ui::View::of(&m));
+            (at("one"), at("beside"), at("two"))
+        };
+        let (one, beside, two) = placed(40);
+        assert_eq!(one, Some(Rect::new(0, 0, 60, 9)));
+        assert_eq!(beside, Some(Rect::new(60, 0, 40, 9)));
+        assert_eq!(two, Some(Rect::new(0, 9, 100, 4)));
+        let (one, beside, two) = placed(0);
+        assert_eq!(one, Some(Rect::new(0, 0, 100, 9)));
+        assert_eq!(beside, None);
+        assert_eq!(two, Some(Rect::new(0, 9, 100, 4)));
     }
 }
