@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 MusiThang <viktor.laszlo92@protonmail.com>
 
-//! BAND: the watched band's spectrum, channel by channel, and its last
-//! minute under it.
+//! BAND: the watched band's spectrum, channel by channel, and its
+//! waterfall under it.
 //!
 //! The spectrum is the band worker's own, a bin about a kilohertz wide,
 //! not the display's: it reads the same at any radio rate. Under it the
-//! last minute, newest at the top, each row the strongest each bin read in
-//! its slice of time, so an over of a second still shows. The channels are
+//! band as it was measured, a row each level, newest at the top, so it runs
+//! live as the band does. The channels are
 //! numbered along the foot, the listened one in the lead colour and a
 //! skipped one dim, and a pane of glass stands over the listened channel.
 
@@ -28,8 +28,6 @@ const WINDOW_DB: f32 = 50.0;
 /// The body rows under which BAND gives way: ACTIVITY's 19 and BAND's
 /// fewest useful 4, a row of trace over the numbers in its frame.
 pub(super) const BODY_FROM: u16 = 23;
-/// The waterfall's span, seconds.
-const MINUTE_S: f64 = 60.0;
 
 impl Panel for WatchBandPanel {
     fn name(&self) -> &'static str {
@@ -56,7 +54,7 @@ impl Panel for WatchBandPanel {
         let chrome = PanelChrome::deck("_BAND").stale_when(Staleness::NotStreaming);
         match state.watch.band.and_then(|b| b.edges()) {
             Some((lo, hi)) => chrome.suffix(format!(
-                " · {:.3}-{:.3} MHz · the last minute under it",
+                " · {:.3}-{:.3} MHz · live under it",
                 lo / 1e6,
                 hi / 1e6
             )),
@@ -165,32 +163,12 @@ impl Panel for WatchBandPanel {
             let y = area.y + (i * (spec_h - 1)) / (marks.len() as u16 - 1);
             put(buf, area, area.x, y, &format!("{:>4.0}┤", db), label);
         }
-        // The last minute, newest at the top.
+        // The band as it was measured, a row each level, newest at the top.
         if wf_h > 0 && !s.history.is_empty() {
             let depth = ColorDepth::detect();
-            let per_row = MINUTE_S / f64::from(wf_h);
-            let n = s.history.len();
-            for row in 0..wf_h {
-                let newer = f64::from(row) * per_row;
-                let older = newer + per_row;
-                let mut slice: Vec<f32> = Vec::new();
-                for (j, h) in s.history.iter().enumerate() {
-                    let age = (n - 1 - j) as f64 * s.row_s;
-                    if age >= newer && age < older {
-                        if slice.is_empty() {
-                            slice = h.clone();
-                        } else {
-                            for (a, b) in slice.iter_mut().zip(h) {
-                                *a = a.max(*b);
-                            }
-                        }
-                    }
-                }
-                if slice.is_empty() {
-                    continue;
-                }
-                let y = area.y + spec_h + row;
-                for (k, v) in resample(&slice, cw as usize).iter().enumerate() {
+            for (row, slice) in s.history.iter().rev().take(wf_h as usize).enumerate() {
+                let y = area.y + spec_h + row as u16;
+                for (k, v) in resample(slice, cw as usize).iter().enumerate() {
                     let colour = magnitude_to_color_themed(*v, lo, hi, depth, theme);
                     put(
                         buf,
@@ -203,13 +181,32 @@ impl Panel for WatchBandPanel {
                 }
             }
             if wf_h == 1 {
-                // One row is the whole minute; its two ends would share it.
-                put(buf, area, area.x, area.y + spec_h, "1 min", label);
+                put(buf, area, area.x, area.y + spec_h, " now", label);
             } else {
                 put(buf, area, area.x, area.y + spec_h, " 0 s", label);
-                put(buf, area, area.x, area.y + spec_h + wf_h - 1, "-1 m", label);
+                let ago = f64::from(wf_h - 1) * s.row_s;
+                put(
+                    buf,
+                    area,
+                    area.x,
+                    area.y + spec_h + wf_h - 1,
+                    &ago_words(ago),
+                    label,
+                );
             }
         }
+    }
+}
+
+/// How long ago the bottom row was, in the gutter: `-0.4 s`, `-12 s`,
+/// `-1 m`.
+fn ago_words(s: f64) -> String {
+    if s < 9.95 {
+        format!("-{s:.1} s")
+    } else if s < 59.5 {
+        format!("-{s:.0} s")
+    } else {
+        format!("-{:.0} m", s / 60.0)
     }
 }
 
@@ -256,8 +253,48 @@ mod tests {
         }
         let mut history: VecDeque<Vec<f32>> = (0..119).map(|_| vec![-110.0f32; 205]).collect();
         history.push_back(row);
-        m.watch.history = Some(Arc::new(history));
+        m.watch.history = Some(crate::state::watch::BandHistory {
+            row_s: 0.1,
+            rows: Arc::new(history),
+        });
         m
+    }
+
+    /// A row on the screen is a row as it was measured, the newest at the
+    /// top, so the waterfall runs as the band does.
+    #[test]
+    fn the_waterfall_runs_a_row_each_level() {
+        let mut m = with_spectrum();
+        let mut rows: VecDeque<Vec<f32>> = (0..20).map(|_| vec![-110.0f32; 205]).collect();
+        // Now on ch 3, and three levels ago up the band.
+        for v in &mut rows[19][30..36] {
+            *v = -75.0;
+        }
+        for v in &mut rows[16][150..156] {
+            *v = -75.0;
+        }
+        m.watch.history = Some(crate::state::watch::BandHistory {
+            row_s: 0.1,
+            rows: Arc::new(rows),
+        });
+        // Twelve inner rows: six of trace, five of waterfall, the numbers.
+        let lines = draw(WatchBandPanel, 191, 14, &m);
+        let buf = draw_buffer(WatchBandPanel, 191, 14, &m);
+        let t = text(&lines);
+        let (top, wf_h) = (7u16, 5u16);
+        let x0 = 1 + GUTTER;
+        let cw = 189 - GUTTER;
+        let col = |bin: u16| x0 + bin * cw / 205;
+        let quiet = buf[(col(80), top)].fg;
+        let hot = |bin: u16, y: u16| buf[(col(bin), y)].fg != quiet;
+        assert!(hot(32, top) && !hot(152, top), "{t}");
+        assert!(!hot(32, top + 1) && !hot(152, top + 1), "{t}");
+        assert!(hot(152, top + 3) && !hot(32, top + 3), "{t}");
+        assert!(lines[top as usize].starts_with("│ 0 s"), "{t}");
+        assert!(
+            lines[(top + wf_h - 1) as usize].starts_with("│-0.4 s"),
+            "{t}"
+        );
     }
 
     #[test]
@@ -281,18 +318,18 @@ mod tests {
         let sixteen = col("16", 0);
         assert_eq!(buf[(sixteen, 8)].fg, theme.stale);
         assert!(
-            lines[0].contains("BAND╶ · 446.000-446.200 MHz · the last minute under it"),
+            lines[0].contains("BAND╶ · 446.000-446.200 MHz · live under it"),
             "{}",
             lines[0]
         );
     }
 
     #[test]
-    fn the_band_keeps_the_last_minute_under_the_spectrum() {
+    fn the_band_runs_its_waterfall_under_the_spectrum() {
         let lines = draw(WatchBandPanel, 191, 10, &with_spectrum());
         let t = text(&lines);
         assert!(t.contains(" 0 s"), "{t}");
-        assert!(t.contains("-1 m"), "{t}");
+        assert!(t.contains("-0.3 s"), "{t}");
         assert!(lines.iter().any(|l| l.contains('█')), "{t}");
         assert!(lines.iter().any(|l| l.contains('┤')), "{t}");
     }
@@ -321,12 +358,12 @@ mod tests {
     }
 
     #[test]
-    fn a_one_row_minute_says_it_is_the_minute() {
+    fn a_one_row_waterfall_says_it_is_now() {
         // Five inner rows: three of trace, one of waterfall, the numbers.
         let lines = draw(WatchBandPanel, 191, 7, &with_spectrum());
         let t = text(&lines);
-        assert!(lines[4].starts_with("│1 min"), "{t}");
-        assert!(!t.contains("-1 m") && !t.contains(" 0 s"), "{t}");
+        assert!(lines[4].starts_with("│ now"), "{t}");
+        assert!(!t.contains(" 0 s"), "{t}");
     }
 
     #[test]

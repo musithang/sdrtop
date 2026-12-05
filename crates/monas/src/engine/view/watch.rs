@@ -21,7 +21,6 @@ use serde::Serialize;
 use super::{Clock, Group, Reading};
 use crate::engine::testimony::{Staleness, Testimony};
 use crate::signal::watch::{Call, FollowMode, Tracker};
-use crate::state::watch::HISTORY_ROW_S;
 use crate::state::SdrMetrics;
 
 /// How recent a loss of the feed must be to caveat the readings.
@@ -138,11 +137,21 @@ pub struct BandSpectrum {
     /// What one channel's width holds with nothing on it, dB under full
     /// scale.
     pub floor_dbfs: f64,
-    /// The band over the last minute, oldest first, a row each `row_s`: the
-    /// strongest each bin read in it.
-    pub history: Vec<Vec<f32>>,
+    // Shared with the state, not copied: every panel on the screen reads
+    // it every frame.
+    /// The band over the last minute, oldest first, a row each `row_s`, each
+    /// row a level as it was measured.
+    #[serde(serialize_with = "shared_rows")]
+    pub history: std::sync::Arc<std::collections::VecDeque<Vec<f32>>>,
     /// How long one row of the history covers, seconds.
     pub row_s: f64,
+}
+
+fn shared_rows<S: serde::Serializer>(
+    rows: &std::sync::Arc<std::collections::VecDeque<Vec<f32>>>,
+    s: S,
+) -> Result<S::Ok, S::Error> {
+    rows.as_ref().serialize(s)
 }
 
 /// The band watch.
@@ -342,9 +351,10 @@ pub fn watch(m: &SdrMetrics, clock: Clock) -> Group<Watch> {
             floor_dbfs: l.floor_dbfs,
             history: w
                 .history
-                .as_deref()
-                .map_or(Vec::new(), |h| h.iter().cloned().collect()),
-            row_s: HISTORY_ROW_S,
+                .as_ref()
+                .map(|h| std::sync::Arc::clone(&h.rows))
+                .unwrap_or_default(),
+            row_s: w.history.as_ref().map_or(0.0, |h| h.row_s),
         }),
     };
     Group {

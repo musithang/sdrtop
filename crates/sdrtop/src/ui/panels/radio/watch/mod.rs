@@ -243,7 +243,7 @@ pub(crate) mod sample {
     }
 
     /// The tracker `traffic` makes, pushed a level each tenth of a second,
-    /// the levels last pushed, and the last minute of spectrum rows.
+    /// the levels last pushed, and the last minute of spectrum, a row each.
     pub fn tracked(traffic: &[Tx]) -> (Tracker, Levels, VecDeque<Vec<f32>>) {
         let mut t = Tracker::new(16);
         let mut last = None;
@@ -277,7 +277,7 @@ pub(crate) mod sample {
                 channels: ch,
                 floor_dbfs: -100.0,
             };
-            if ago < 60.0 && k % 5 == 0 {
+            if ago < 60.0 {
                 history.push_back(levels.spectrum_dbfs.clone());
             }
             t.push(&levels, at, false, 12.0);
@@ -307,7 +307,10 @@ pub(crate) mod sample {
             deemphasis: Deemphasis::Us50,
         });
         let (tracker, levels, history) = tracked(traffic);
-        m.watch.history = Some(Arc::new(history));
+        m.watch.history = Some(crate::state::watch::BandHistory {
+            row_s: 0.1,
+            rows: Arc::new(history),
+        });
         m.watch.tracker = Some(Arc::new(tracker));
         m.watch.levels = Some((Instant::now(), levels));
         m.watch.now_s = NOW_S;

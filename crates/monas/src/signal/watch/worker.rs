@@ -13,7 +13,7 @@
 //! Per level: everything is worked out with no lock held, then one lock
 //! block writes it and, when the follower says so, moves the listener.
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime};
 
@@ -27,7 +27,7 @@ use crate::hardware::{SampleGeometry, StreamBlock};
 use crate::signal::listen::bands::Band;
 use crate::signal::listen::SquelchKind;
 use crate::signal::stream::plan_block;
-use crate::state::watch::{HISTORY_ROW_S, HISTORY_S, LIT_AT_DB};
+use crate::state::watch::{BandHistory, HISTORY_S, LIT_AT_DB};
 use crate::state::SdrMetrics;
 
 /// The watch feed's consumer. See the module comment.
@@ -76,9 +76,8 @@ struct Session {
     clock_s: f64,
     /// A break since the last level, to be marked on it.
     broken: bool,
-    /// The band's history, and the row being gathered with when it began.
-    history: Arc<VecDeque<Vec<f32>>>,
-    row: Option<(f64, Vec<f32>)>,
+    /// The band's history, a row each level.
+    history: BandHistory,
 }
 
 /// What a level is decided against, read in one lock block.
@@ -109,8 +108,7 @@ impl Session {
             next_pair: None,
             clock_s: 0.0,
             broken: false,
-            history: Arc::default(),
-            row: None,
+            history: BandHistory::default(),
         }
     }
 
@@ -160,8 +158,7 @@ impl Session {
             self.log = Some((watched, Tracker::new(asked.band.channels().len())));
             self.band = None;
             self.clock_s = 0.0;
-            self.history = Arc::default();
-            self.row = None;
+            self.history = BandHistory::default();
         }
         let key = (asked.band.id, b.centre_hz, b.rate_hz.to_bits());
         if self.band.as_ref().map(|(k, _)| *k) != Some(key) {
@@ -190,6 +187,7 @@ impl Session {
         let Some(levels) = watch.push(&self.iq) else {
             return;
         };
+        let row_s = watch.level_every_s();
         let Some((_, tracker)) = &mut self.log else {
             return;
         };
@@ -208,8 +206,8 @@ impl Session {
             .map(|end| REPLY_HOLD_S - (at_s - end))
             .filter(|left| *left > 0.0);
         let published = Arc::new(tracker.clone());
-        self.gather(&levels.spectrum_dbfs, at_s);
-        let history = Arc::clone(&self.history);
+        self.keep(&levels.spectrum_dbfs, row_s);
+        let history = self.history.clone();
 
         let mut m = state.lock().unwrap_or_else(|e| e.into_inner());
         // The watch may have gone, or begun again, while the level was
@@ -235,41 +233,22 @@ impl Session {
 }
 
 impl Session {
-    /// Fold a spectrum into the row being gathered, and close the row once
-    /// it covers [`HISTORY_ROW_S`]. A row of another width (the radio's rate
-    /// changed) starts the history again.
-    fn gather(&mut self, spectrum: &[f32], at_s: f64) {
-        match &mut self.row {
-            Some((_, row)) if row.len() == spectrum.len() => {
-                for (r, &s) in row.iter_mut().zip(spectrum) {
-                    *r = r.max(s);
-                }
-            }
-            _ => {
-                self.row = Some((at_s, spectrum.to_vec()));
-                if self
-                    .history
-                    .front()
-                    .is_some_and(|r| r.len() != spectrum.len())
-                {
-                    self.history = Arc::default();
-                }
-            }
+    /// Keep a level's spectrum as the history's newest row, `row_s` of the
+    /// stream long. Rows of another width or length (the radio's rate
+    /// changed) start the history again.
+    fn keep(&mut self, spectrum: &[f32], row_s: f64) {
+        let h = &mut self.history;
+        if h.row_s != row_s || h.rows.front().is_some_and(|r| r.len() != spectrum.len()) {
+            *h = BandHistory {
+                row_s,
+                rows: Arc::default(),
+            };
         }
-        let Some((began, _)) = &self.row else {
-            return;
-        };
-        if at_s - began < HISTORY_ROW_S - 1e-6 {
-            return;
-        }
-        let Some((_, row)) = self.row.take() else {
-            return;
-        };
         // A copy only while the state still holds the last one.
-        let history = Arc::make_mut(&mut self.history);
-        history.push_back(row);
-        while history.len() as f64 > HISTORY_S / HISTORY_ROW_S {
-            history.pop_front();
+        let rows = Arc::make_mut(&mut h.rows);
+        rows.push_back(spectrum.to_vec());
+        while rows.len() as f64 * row_s > HISTORY_S {
+            rows.pop_front();
         }
     }
 }
@@ -440,14 +419,24 @@ mod tests {
         assert!(!m.watch.lit_at_default);
     }
 
+    /// Every level is a row as it is measured, so the waterfall runs live,
+    /// and the row says how long it covers.
     #[test]
-    fn the_band_keeps_its_last_minute_a_row_each_half_second() {
+    fn the_band_keeps_every_level_as_a_row() {
         let iq = air(CENTRE, 446_031_250.0, 0.0, 0.0, 2.0);
         let m = run(watching(CENTRE), &blocks(&iq, CENTRE));
         let history = m.watch.history.expect("history");
-        assert!((3..=4).contains(&history.len()), "{}", history.len());
+        assert!((history.row_s - 0.1).abs() < 0.005, "{}", history.row_s);
+        let expected = (2.0 / history.row_s) as usize;
+        assert!(
+            history.rows.len().abs_diff(expected) <= 1,
+            "{} rows of {expected}",
+            history.rows.len()
+        );
         let (_, levels) = m.watch.levels.unwrap();
+        assert_eq!(history.rows.back(), Some(&levels.spectrum_dbfs));
         assert!(history
+            .rows
             .iter()
             .all(|r| r.len() == levels.spectrum_dbfs.len()));
     }

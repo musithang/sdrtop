@@ -14,11 +14,17 @@ use crate::state::PagerFeed;
 
 /// The margin a channel lights at when the squelch gives none, dB.
 pub const LIT_AT_DB: f64 = 12.0;
-/// One row of the band's history covers this long, seconds: the strongest
-/// each bin read in it, so a short over still shows.
-pub const HISTORY_ROW_S: f64 = 0.5;
 /// The band's history kept, seconds.
 pub const HISTORY_S: f64 = 60.0;
+
+/// The band's spectrum as it was measured, a row each level, oldest first;
+/// dB under full scale.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BandHistory {
+    /// How much of the stream one row covers, seconds.
+    pub row_s: f64,
+    pub rows: Arc<VecDeque<Vec<f32>>>,
+}
 
 #[derive(Clone, Debug)]
 pub struct WatchState {
@@ -33,9 +39,8 @@ pub struct WatchState {
     pub levels: Option<(Instant, Levels)>,
     /// The overs and conversations, as the worker last published them.
     pub tracker: Option<Arc<Tracker>>,
-    /// The band's spectrum over the last [`HISTORY_S`], a row each
-    /// [`HISTORY_ROW_S`], oldest first; dB under full scale.
-    pub history: Option<Arc<VecDeque<Vec<f32>>>>,
+    /// The band's spectrum over the last [`HISTORY_S`].
+    pub history: Option<BandHistory>,
     /// The margin a channel opens at, dB, and whether it is
     /// [`LIT_AT_DB`] because the squelch gave none.
     pub open_db: f64,
@@ -107,7 +112,10 @@ mod tests {
         w.skipped.insert(15);
         w.follow = FollowMode::Lock;
         w.tracker = Some(Arc::new(Tracker::new(16)));
-        w.history = Some(Arc::new(VecDeque::from([vec![0.0f32; 4]])));
+        w.history = Some(BandHistory {
+            row_s: 0.1,
+            rows: Arc::new(VecDeque::from([vec![0.0f32; 4]])),
+        });
         w.watch(pmr);
         assert_eq!(w.since, since);
         assert!(w.skipped.contains(&15));

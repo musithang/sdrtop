@@ -243,8 +243,9 @@ each began, the channel, the code where it was measured, its overs, how
 long, its peak, and whether it is on now, was missed or is skipped, with
 the busiest channel and the silent ones at the foot; it gives its column up
 under 120 columns. `watch_band`, the band's own spectrum, channel by
-channel, with the last minute as a waterfall under it and the channels
-numbered along the foot; it gives way first on a short screen.
+channel, with a live waterfall under it, a row every tenth of a second,
+and the channels numbered along the foot; it gives way first on a short
+screen.
 `pager_face`, a POCSAG pager as one looks: the page on its
 dot-matrix display, its address and what it took repairing, the buttons
 with their keys, and the link along the bottom. `pager_inbox`, every page

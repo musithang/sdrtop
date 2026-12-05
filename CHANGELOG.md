@@ -14,7 +14,7 @@ field falls back to a default rather than refusing to start.
 
 ### Added
 
-- Radio › Walkie-talkies › PMR446 watches all sixteen channels at once: who is talking now and their code, every channel against the last 15 minutes, the session's conversations, and the band's spectrum with its last minute. The sound follows whoever talks, or stays locked. monasd serves the same at `GET /v1/listen/watch`.
+- Radio › Walkie-talkies › PMR446 watches all sixteen channels at once: who is talking now and their code, every channel against the last 15 minutes, the session's conversations, and the band's spectrum with a live waterfall under it. The sound follows whoever talks, or stays locked. monasd serves the same at `GET /v1/listen/watch`.
 
 ### Changed
 

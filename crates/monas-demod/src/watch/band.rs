@@ -166,6 +166,12 @@ impl BandWatch {
         self.rate_hz
     }
 
+    /// How much of the stream one level covers, seconds: whole frames of
+    /// the band, so about a tenth of a second and not exactly.
+    pub fn level_every_s(&self) -> f64 {
+        (self.frames_per_level * BINS) as f64 / self.rate_hz
+    }
+
     /// A break in the stream: every stage and the spectrum start afresh.
     pub fn reset(&mut self) {
         self.nco.reset();
@@ -325,6 +331,25 @@ mod tests {
             }
         }
         last.expect("a spectrum completed")
+    }
+
+    /// A level comes about every tenth of a second of the stream, and says
+    /// exactly how long: the waterfall draws a row each.
+    #[test]
+    fn a_level_says_how_much_of_the_stream_it_covers() {
+        for rate in [RATE, 2_000_000.0, 10_000_000.0] {
+            let mut w = BandWatch::new(pmr(), 445_600_000.0, rate);
+            let every = w.level_every_s();
+            assert!((every - 0.1).abs() < 0.005, "{every} s at {rate}");
+            let n = (rate * 2.0) as usize;
+            let x = vec![Complex::new(1e-4f32, 0.0); n];
+            let mut levels = 0;
+            for block in x.chunks(65_536) {
+                levels += usize::from(w.push(block).is_some());
+            }
+            let expected = (2.0 / every).floor() as usize;
+            assert!(levels.abs_diff(expected) <= 1, "{levels} of {expected}");
+        }
     }
 
     #[test]

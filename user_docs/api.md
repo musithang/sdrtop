@@ -901,7 +901,7 @@ The band's spectrum and its last minute.
 | `hi_hz` | number | The band's high edge, Hz. |
 | `dbfs` | list of number | From the low edge to the high, dB under full scale. |
 | `floor_dbfs` | number | What one channel's width holds with nothing on it, dB under full scale. |
-| `history` | list of list of number | The band over the last minute, oldest first, a row each `row_s`: the strongest each bin read in it. |
+| `history` | list of list of number | The band over the last minute, oldest first, a row each `row_s`, each row a level as it was measured. |
 | `row_s` | number | How long one row of the history covers, seconds. |
 
 ### Cell
