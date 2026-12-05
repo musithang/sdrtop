@@ -91,7 +91,15 @@ impl Panel for ListenSoundPanel {
 
         match &r.sound_spectrum {
             Reading::Value(s) if !s.columns.is_empty() && plot.width > 0 && plot.height > 0 => {
-                let hi = s.columns.iter().flatten().fold(f32::MIN, |a, &b| a.max(b));
+                // The top is the loudest column, but never less than the
+                // range over the floor: silence (a squelch held shut) is
+                // every band at the floor, and is the scale's bottom.
+                let floor = crate::signal::listen::heard::FLOOR_DB;
+                let hi = s
+                    .columns
+                    .iter()
+                    .flatten()
+                    .fold(floor + RANGE_DB, |a, &b| a.max(b));
                 let lo = hi - RANGE_DB;
                 let depth = ColorDepth::detect();
                 let bands = s.edges_hz.len().saturating_sub(1);
@@ -288,6 +296,33 @@ fn wrap(text: &str, width: usize, rows: usize) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// **Silence is the bottom of the scale, never its top.** A squelch
+    /// held shut sends silence, every band at the floor; with the scale's
+    /// top taken from the loudest column, the silence was the loudest, and
+    /// the whole picture turned the palette's hottest colour.
+    #[test]
+    fn silence_is_drawn_cold() {
+        use crate::signal::listen::heard::FLOOR_DB;
+        let mut m = super::super::sample::listening();
+        let edges = m.listen.heard_spectrum.as_ref().unwrap().edges_hz.clone();
+        let bands = edges.len() - 1;
+        m.listen.heard_spectrum = Some(crate::state::listen::HeardSpectrum {
+            edges_hz: edges,
+            columns: std::sync::Arc::new(vec![vec![FLOOR_DB; bands]; 80]),
+            column_s: 0.05,
+        });
+        let buf = crate::ui::fixture::draw_buffer(ListenSoundPanel, 36, 20, &m);
+        let theme = crate::Theme::sdr();
+        let depth = ColorDepth::detect();
+        let cold = magnitude_to_color_themed(0.0, 0.0, 1.0, depth, &theme);
+        let hot = magnitude_to_color_themed(1.0, 0.0, 1.0, depth, &theme);
+        assert_ne!(cold, hot);
+        // A cell well inside the plot, past the gutter and the frame.
+        let cell = &buf[(20, 3)];
+        assert_eq!(cell.symbol(), "▀");
+        assert_eq!(cell.fg, cold, "silence drawn as {:?}", cell.fg);
+    }
 
     /// A sink that refused says why, not only that it did.
     #[test]
