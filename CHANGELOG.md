@@ -15,6 +15,7 @@ field falls back to a default rather than refusing to start.
 ### Added
 
 - Radio › Walkie-talkies › PMR446 watches all sixteen channels at once: who is talking now and their code, every channel against the last 15 minutes, the session's conversations, and the band's spectrum with a live waterfall under it. The sound follows whoever talks, or stays locked. monasd serves the same at `GET /v1/listen/watch`.
+- Radio › Shortwave listens to the AM broadcasters on the bands your ITU region allocates: what was heard on each band, the station you are on with what EiBi's schedule says is there, where it is sent from and whether the path is dark, UTC and your local time, every station heard or scheduled, and the band's spectrum. The arrows or the mouse change station and band, and the band is kept in `[shortwave]`. monasd serves the same at `GET /v1/listen/shortwave`.
 
 ### Changed
 

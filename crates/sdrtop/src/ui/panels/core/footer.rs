@@ -307,7 +307,8 @@ fn normal_groups(m: &crate::ui::View<'_>, available_width: u16) -> Vec<Group> {
     // On FT8 the arrows choose a station, so the gain does not offer them:
     // one key, one meaning on screen.
     // A stage picked with `,` `.` takes them back, and then they are shown.
-    if m.ui.is_ft8_section() && m.ui.gain_stage.is_none() {
+    // The shortwave screen's arrows walk the bands the same way.
+    if (m.ui.is_ft8_section() || m.ui.shortwave_band.is_some()) && m.ui.gain_stage.is_none() {
         radio.retain(|item| !item.starts_with("[\u{2191}\u{2193}]"));
     }
     let mut groups = vec![radio];
@@ -1160,6 +1161,47 @@ mod tests {
             !groups.iter().flatten().any(|i| i.contains("follow")),
             "{groups:?}"
         );
+    }
+
+    /// **The shortwave footer names the arrows**, and the gain gives them
+    /// up there until a stage is picked with `,` or `.`.
+    #[test]
+    fn the_shortwave_footer_names_its_keys() {
+        let m = SdrMetrics::fixture();
+        let mut ui = crate::ui::UiState {
+            active_preset: "listen_sw".to_string(),
+            section: "listen_sw".to_string(),
+            shortwave_band: crate::signal::listen::bands::band("sw_41"),
+            ..crate::ui::UiState::default()
+        };
+        let groups = normal_groups(&crate::ui::View::new(&m, &ui), 200);
+        assert_eq!(
+            groups[1],
+            vec![
+                "[\u{2190} \u{2192}] station",
+                "[\u{2191} \u{2193}] band",
+                "[\u{21e7}W] width",
+                "[\u{21e7}S] sync"
+            ]
+        );
+        assert!(
+            !groups[0]
+                .iter()
+                .any(|i| i.starts_with("[\u{2191}\u{2193}]")),
+            "{groups:?}"
+        );
+        ui.gain_stage = Some(0);
+        let groups = normal_groups(&crate::ui::View::new(&m, &ui), 200);
+        assert!(
+            groups[0]
+                .iter()
+                .any(|i| i.starts_with("[\u{2191}\u{2193}]")),
+            "{groups:?}"
+        );
+        ui.shortwave_band = None;
+        ui.section = "listen_air".to_string();
+        let groups = normal_groups(&crate::ui::View::new(&m, &ui), 200);
+        assert!(!groups.iter().flatten().any(|i| i.contains("station")));
     }
 
     /// **No focus letters on the footer**: every panel that takes focus names

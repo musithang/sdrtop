@@ -30,10 +30,14 @@ pub use stations::SwStationsPanel;
 use crate::engine::view::shortwave::{Scheduled, Shortwave};
 use crate::engine::view::{Clock, Group};
 
+/// The menu section the shortwave screen is filed under.
+pub(crate) const SECTION: &str = "listen_sw";
 /// The screen width from which CLOCK stands beside NOW.
 pub(crate) const CLOCK_FROM: u16 = 140;
 /// The screen width from which BAND stands beside STATIONS.
 pub(crate) const BAND_FROM: u16 = 120;
+/// The widths NOW offers and `W` walks, Hz, the widest first.
+pub(crate) const WIDTHS_HZ: [f64; 3] = [9_000.0, 6_000.0, 4_000.0];
 
 /// The engine's shortwave readings, now.
 pub(crate) fn readings(state: &crate::ui::View<'_>) -> Group<Shortwave> {

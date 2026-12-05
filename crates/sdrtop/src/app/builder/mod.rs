@@ -194,6 +194,14 @@ impl App {
             if !m.observer.active {
                 ui.recall = crate::ui::recall_from_hz(cfg.engine.radio.recall_hz);
             }
+            // The shortwave band last chosen, when it still is one.
+            ui.shortwave_choice = cfg
+                .tui
+                .shortwave
+                .band
+                .as_deref()
+                .and_then(crate::signal::listen::bands::band)
+                .filter(|b| !crate::signal::listen::bands::pieces(b).is_empty());
         }
 
         let core = device

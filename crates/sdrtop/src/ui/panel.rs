@@ -419,6 +419,14 @@ pub enum Target {
     /// The code heard on the channel listened to: clicking keeps to that
     /// group, as a handheld set to the code does.
     WatchCode,
+    /// A shortwave band's tile, by its id: clicking watches that band.
+    Band(&'static str),
+    /// A station of the shortwave band, kHz: clicking listens there.
+    Station(u32),
+    /// A width chip, Hz: clicking listens that wide.
+    Width(u32),
+    /// The AM or SYNC chip: clicking detects so.
+    Sync(bool),
 }
 
 pub trait Panel: Send + Sync {

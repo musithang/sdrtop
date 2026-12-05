@@ -287,6 +287,34 @@ The mouse: click a row of ACTIVITY or a call in CALLS to listen there,
 locked; right-click a row to skip it; click the FOLLOW or LOCK chip; click
 the code to lock on it, as `g` does.
 
+### Shortwave: the broadcasters
+
+The shortwave screen (Radio, then Shortwave) runs on the arrows alone. I
+first gave the bands Page Up and Page Down, then remembered that the laptop
+I listen on has neither, so the arrows got the job:
+
+| Key | What it does |
+|-----|-------------|
+| `←` `→` | The next station down or up the band, heard or on the schedule, at the same width and mode |
+| `↑` `↓` | The next band up or down, of those your ITU region has, in frequency order |
+| `Shift+W` | The width: 9, 6 or 4 kHz |
+| `Shift+S` | AM, or sync AM, which locks to the carrier and says how far off it is |
+| `+` `-` | Volume |
+| `0` | Mute, or not |
+
+Since the arrows walk the bands here, `↑` `↓` don't set the gain until you
+pick a stage with `,` or `.`; then they set that stage, as everywhere else,
+and the footer says which way they go at the moment. `Shift+W` and `Shift+S`
+are shifted because a plain `w` still pauses the waterfall and a plain `s`
+still asks for a sample rate. A new band starts on its strongest carrier,
+or on a broadcast aimed at where you are when nothing is heard yet, and the
+band you were on is kept in the config for next time
+(`[shortwave]`, see [config](config.md#the-whole-file)).
+
+The mouse does the same without the keyboard: click a band's tile in BANDS
+to go there, a row in STATIONS to listen on it, AM or SYNC in NOW, or one of
+NOW's widths.
+
 ## Gain
 
 | Key | What it does |

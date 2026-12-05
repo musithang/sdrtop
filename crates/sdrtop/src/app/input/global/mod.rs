@@ -47,6 +47,10 @@ pub(super) fn handle(key: KeyEvent, ctx: &mut InputCtx<'_>) -> KeyAction {
     if super::watch::handle(key, ctx) {
         return KeyAction::Continue;
     }
+    // The shortwave screen's, the same way.
+    if super::shortwave::handle(key, ctx) {
+        return KeyAction::Continue;
+    }
     match key.code {
         KeyCode::Esc => view::leave_focus_or_open_menu(ctx),
         KeyCode::Char('q') => return KeyAction::Quit,

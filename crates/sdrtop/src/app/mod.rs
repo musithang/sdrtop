@@ -626,16 +626,19 @@ impl App {
         ui.listen_band = band;
         // A band watch on screen watches its band; leaving it stops the
         // watch, so its feed and its worker cost nothing elsewhere.
-        let watched = self
-            .engine
-            .band()
-            .filter(|_| self.engine.lists_panel("watch_now") || self.engine.lists_panel("sw_now"));
+        let shortwave = self.engine.lists_panel("sw_now");
+        let watched = watched_band(
+            self.engine.band(),
+            self.engine.lists_panel("watch_now"),
+            shortwave,
+            ui.shortwave_choice,
+        );
         if watched.map(|b| b.id) != self.band_watched {
             self.band_watched = watched.map(|b| b.id);
             self.watch_band(watched);
         }
         ui.watch_band = watched.filter(|_| self.engine.lists_panel("watch_now"));
-        ui.shortwave_band = watched.filter(|_| self.engine.lists_panel("sw_now"));
+        ui.shortwave_band = watched.filter(|_| shortwave);
         ui.preset_names = self.engine.preset_names();
         // The footer names the keys that work right now, and the digits are
         // scoped, so it reads the active section rather than keeping a table.
@@ -897,6 +900,14 @@ impl App {
                 base: self.theme.name.clone(),
                 ..self.theme_config.clone()
             },
+            shortwave: crate::config::ShortwaveConfig {
+                band: self
+                    .screen
+                    .ui
+                    .borrow()
+                    .shortwave_choice
+                    .map(|b| b.id.to_string()),
+            },
             presets: self.user_presets.clone(),
         };
         let cfg = SdrtopConfig { engine, tui };
@@ -916,6 +927,21 @@ impl App {
                 "failed to save config: {save_error:#}; device settings update also failed: {hook_error:#}"
             ),
         }
+    }
+}
+
+/// The band a screen watches whole: on the shortwave screen the one chosen,
+/// else the layout's; on a band watch the layout's; elsewhere none.
+fn watched_band(
+    layout: Option<&'static crate::signal::listen::bands::Band>,
+    watch_now: bool,
+    sw_now: bool,
+    choice: Option<&'static crate::signal::listen::bands::Band>,
+) -> Option<&'static crate::signal::listen::bands::Band> {
+    match (sw_now, watch_now) {
+        (true, _) => choice.or(layout),
+        (false, true) => layout,
+        (false, false) => None,
     }
 }
 
@@ -1865,6 +1891,45 @@ mod tests {
             .recall
             .iter()
             .all(|s| s.is_none()));
+    }
+
+    /// **The shortwave band chosen is kept**: `[shortwave] band` comes back
+    /// as the screen's choice, and an id that is not a shortwave band is no
+    /// choice, so the layout's own 41 m stands.
+    #[test]
+    fn the_shortwave_band_is_remembered() {
+        let choice = |band: Option<&str>| {
+            let mut config = SdrtopConfig::default();
+            config.tui.shortwave.band = band.map(str::to_string);
+            let app = App::assemble(
+                config,
+                None,
+                Arc::new(Mutex::new(SdrMetrics::fixture())),
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+            let id = app.screen.ui.borrow().shortwave_choice.map(|b| b.id);
+            id
+        };
+        assert_eq!(choice(Some("sw_31")), Some("sw_31"));
+        assert_eq!(choice(Some("sw_99")), None);
+        assert_eq!(choice(Some("pmr446")), None);
+        assert_eq!(choice(None), None);
+    }
+
+    /// **The shortwave screen watches the band chosen**, else its layout's;
+    /// the PMR446 screen watches its layout's band whatever was chosen.
+    #[test]
+    fn the_band_chosen_is_watched_on_the_shortwave_screen_only() {
+        let band = crate::signal::listen::bands::band;
+        let (sw41, sw31, pmr) = (band("sw_41"), band("sw_31"), band("pmr446"));
+        let id = |b: Option<&'static crate::signal::listen::bands::Band>| b.map(|b| b.id);
+        assert_eq!(id(watched_band(sw41, false, true, sw31)), Some("sw_31"));
+        assert_eq!(id(watched_band(sw41, false, true, None)), Some("sw_41"));
+        assert_eq!(id(watched_band(pmr, true, false, sw31)), Some("pmr446"));
+        assert_eq!(id(watched_band(sw41, false, false, sw31)), None);
     }
 
     #[test]

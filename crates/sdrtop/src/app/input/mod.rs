@@ -30,6 +30,7 @@ mod menu;
 mod net;
 mod pager;
 mod rail;
+mod shortwave;
 mod signal;
 mod sweep;
 mod text;
@@ -149,6 +150,18 @@ pub fn handle_mouse(
     }
     if right {
         return false;
+    }
+    if shortwave::on_shortwave(state) {
+        match (hit, wheel) {
+            (Some((_, Target::Band(id))), None) => shortwave::choose_band(state, id),
+            (Some((_, Target::Station(khz))), None) => shortwave::listen_on(state, core, khz),
+            (Some((_, Target::Width(hz))), None) => {
+                shortwave::retune(state, core, None, Some(f64::from(hz)))
+            }
+            (Some((_, Target::Sync(sync))), None) => shortwave::set_sync(state, core, sync),
+            _ => return false,
+        }
+        return true;
     }
     if listen::on_listen(state) {
         match (hit, wheel) {
@@ -460,10 +473,7 @@ mod mouse_tests {
             layout.set_preset(&name);
             assert_eq!(
                 layout.wants_mouse(),
-                name == "command_rail"
-                    || name == "listen"
-                    // The shortwave screen's mouse comes with its keys.
-                    || (name.starts_with("listen_") && name != "listen_sw"),
+                name == "command_rail" || name == "listen" || name.starts_with("listen_"),
                 "{name}"
             );
         }

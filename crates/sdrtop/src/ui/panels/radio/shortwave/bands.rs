@@ -9,7 +9,7 @@ use ratatui::{layout::Rect, style::Style, Frame};
 
 use super::{ago, readings};
 use crate::engine::view::shortwave::{BandTile, Shortwave};
-use crate::ui::panel::{Panel, PanelChrome, Staleness};
+use crate::ui::panel::{Panel, PanelChrome, Staleness, Target};
 use crate::ui::panels::radio::listen::put;
 
 pub struct SwBandsPanel;
@@ -41,6 +41,43 @@ fn bar(frac: f64, cells: usize) -> String {
         out.push_str(EIGHTHS[0]);
     }
     out
+}
+
+/// Where each band stands in `area`, as columns from x for w: tiles of
+/// equal width, the last taking what is left, or on one line its cell.
+fn columns(area: Rect, r: &Shortwave) -> Vec<(u16, u16)> {
+    let n = r.bands.len();
+    if n == 0 {
+        return Vec::new();
+    }
+    if tiled(area.width, n) {
+        let tw = area.width / n as u16;
+        return (0..n)
+            .map(|i| {
+                let x = area.x + i as u16 * tw;
+                let w = if i + 1 == n { area.right() - x } else { tw };
+                (x, w)
+            })
+            .collect();
+    }
+    let cells: Vec<String> = r.bands.iter().map(one_line_cell).collect();
+    let used: usize = cells.iter().map(|c| c.chars().count()).sum();
+    let gap = ((area.width as usize).saturating_sub(used + 1) / n).clamp(1, 4) as u16;
+    let mut x = area.x + 1;
+    cells
+        .iter()
+        .map(|c| {
+            let w = c.chars().count() as u16;
+            let at = (x, w);
+            x += w + gap;
+            at
+        })
+        .collect()
+}
+
+/// A band on the one line: `41m 29`.
+fn one_line_cell(t: &BandTile) -> String {
+    format!("{}m {}", t.metres, t.scheduled)
 }
 
 /// What a tile says of the band's last watch: `11 heard` for the band
@@ -112,6 +149,35 @@ impl Panel for SwBandsPanel {
         true
     }
 
+    fn takes_mouse(&self) -> bool {
+        true
+    }
+
+    fn hit(
+        &self,
+        area: Rect,
+        _bond: crate::ui::panel::Bond,
+        column: u16,
+        row: u16,
+        state: &crate::ui::View<'_>,
+        _focused: bool,
+    ) -> Option<Target> {
+        let g = readings(state);
+        let r = &g.readings;
+        let rows = if tiled(area.width, r.bands.len()) {
+            3
+        } else {
+            1
+        };
+        if row < area.y || row >= area.y + rows {
+            return None;
+        }
+        let i = columns(area, r)
+            .iter()
+            .position(|&(x, w)| column >= x && column < x + w)?;
+        crate::signal::listen::bands::band(&r.bands[i].id).map(|b| Target::Band(b.id))
+    }
+
     fn preferred_height(&self, width: u16, state: &crate::ui::View<'_>) -> u16 {
         let n = readings(state).readings.bands.len();
         if tiled(width.saturating_sub(2), n) {
@@ -160,19 +226,12 @@ impl Panel for SwBandsPanel {
             .max()
             .unwrap_or(0)
             .max(1);
+        let at = columns(area, r);
         if !tiled(area.width, n) {
             // One line: each band's count, and the visits under it.
-            let cells: Vec<String> = r
-                .bands
-                .iter()
-                .map(|t| format!("{}m {}", t.metres, t.scheduled))
-                .collect();
-            let used: usize = cells.iter().map(|c| c.chars().count()).sum();
-            let gap = ((area.width as usize).saturating_sub(used + 1) / n).clamp(1, 4) as u16;
-            let mut x = area.x + 1;
-            for (t, c) in r.bands.iter().zip(&cells) {
+            for (t, (x, _)) in r.bands.iter().zip(&at) {
                 let style = if t.current { lead } else { value };
-                x = put(buf, area, x, area.y, c, style) + gap;
+                put(buf, area, *x, area.y, &one_line_cell(t), style);
             }
             if area.height > 1 {
                 let line = crate::ui::panels::radio::listen::hero::fit(
@@ -183,10 +242,7 @@ impl Panel for SwBandsPanel {
             }
             return;
         }
-        let tw = area.width / n as u16;
-        for (i, t) in r.bands.iter().enumerate() {
-            let x = area.x + i as u16 * tw;
-            let w = if i + 1 == n { area.right() - x } else { tw };
+        for (i, (t, &(x, w))) in r.bands.iter().zip(&at).enumerate() {
             let inner = w.saturating_sub(1);
             if t.current {
                 for y in area.y..area.bottom().min(area.y + 3) {

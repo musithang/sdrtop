@@ -351,6 +351,35 @@ pub const GLOBAL: &[(&str, &[Binding])] = &[
         ],
     ),
     (
+        "The shortwave screen",
+        &[
+            f(
+                "\u{2190} \u{2192}",
+                None,
+                "on shortwave: the next station down or up, heard or on the schedule",
+                Footer::Section(&[crate::ui::panels::radio::shortwave::SECTION], "station"),
+            ),
+            f(
+                "\u{2191} \u{2193}",
+                None,
+                "on shortwave: the next band up or down; with a gain stage picked (, .) the gain",
+                Footer::Section(&[crate::ui::panels::radio::shortwave::SECTION], "band"),
+            ),
+            f(
+                "\u{21e7}W",
+                None,
+                "on shortwave: the width, 9, 6 or 4 kHz",
+                Footer::Section(&[crate::ui::panels::radio::shortwave::SECTION], "width"),
+            ),
+            f(
+                "\u{21e7}S",
+                None,
+                "on shortwave: AM, or sync AM locked to the carrier",
+                Footer::Section(&[crate::ui::panels::radio::shortwave::SECTION], "sync"),
+            ),
+        ],
+    ),
+    (
         "The FT8 views",
         &[
             f(

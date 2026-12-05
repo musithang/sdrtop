@@ -7,6 +7,7 @@ title   = "Broadcasters"
 blurb   = "AM broadcasters, 2 to 26 MHz, by the bands of your region"
 about   = "The shortwave broadcasting bands of your ITU region, the tropical ones marked. A station's name is the EiBi schedule's, always said as the schedule's: AM carries no name, so what was heard is kept apart from what should be on the air."
 band    = "sw_41"
+mouse   = true
 
 panels = [
     { name = "header_slim", position = "top", height = 4 },

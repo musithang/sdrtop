@@ -28,6 +28,20 @@ fn default_waterfall_max_rows() -> usize {
     512
 }
 
+/// `[shortwave]`: the band the shortwave screen was last on, by its id
+/// (`sw_31`). Written only once one was chosen.
+#[derive(Deserialize, Serialize, Clone, Debug, Default, PartialEq)]
+pub struct ShortwaveConfig {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub band: Option<String>,
+}
+
+impl ShortwaveConfig {
+    fn is_default(&self) -> bool {
+        self.band.is_none()
+    }
+}
+
 #[derive(Deserialize, Serialize, Clone, Debug)]
 pub struct DisplayConfig {
     #[serde(default = "default_active_preset")]
@@ -125,6 +139,8 @@ pub struct TuiConfig {
     pub display: DisplayConfig,
     #[serde(default)]
     pub theme: ThemeConfig,
+    #[serde(default, skip_serializing_if = "ShortwaveConfig::is_default")]
+    pub shortwave: ShortwaveConfig,
     /// User-defined layout presets, merged into the built-in set at startup.
     /// A preset here with the same name as a built-in overrides it. Preserved
     /// verbatim across save so hand-written presets survive a quit.
@@ -226,7 +242,7 @@ impl SdrtopConfig {
 }
 
 /// The blocks the terminal writes: how it shows what is measured.
-pub const TUI_BLOCKS: &[&str] = &["display", "theme", "presets"];
+pub const TUI_BLOCKS: &[&str] = &["display", "theme", "shortwave", "presets"];
 
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "snake_case")]
@@ -1482,6 +1498,7 @@ panels = [{ name = "spectrum", position = "body" }]
                 "presets",
                 "radio",
                 "record",
+                "shortwave",
                 "somebody_else",
                 "sweep",
                 "theme",
@@ -1497,6 +1514,18 @@ panels = [{ name = "spectrum", position = "body" }]
     /// off the structs' source, so a block added to a struct and not to its
     /// list fails here. The engine's struct is held to [`ENGINE_BLOCKS`] by
     /// its own crate's test.
+    /// `[shortwave]` keeps the band chosen, and is written only once one is.
+    #[test]
+    fn the_shortwave_block_round_trips() {
+        let mut cfg = TuiConfig::default();
+        assert!(!toml::to_string(&cfg).unwrap().contains("[shortwave]"));
+        cfg.shortwave.band = Some("sw_31".into());
+        let text = toml::to_string(&cfg).unwrap();
+        assert!(text.contains("[shortwave]"), "{text}");
+        let back: TuiConfig = toml::from_str(&text).unwrap();
+        assert_eq!(back.shortwave.band.as_deref(), Some("sw_31"));
+    }
+
     #[test]
     fn every_block_has_one_owner() {
         let mut tui = blocks_of("TuiConfig");

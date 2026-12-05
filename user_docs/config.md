@@ -73,6 +73,9 @@ window = "15 min"          # this cycle, 15 min, 1 h or session
 this_band = true
 long_path = true           # the long way round to the chosen station
 
+[shortwave]
+band = "sw_31"             # the band the shortwave screen was last on
+
 [record]
 max_seconds = 60.0         # an IQ recording stops at whichever limit comes first
 max_gb      = 4.0          # see recording.md
@@ -120,6 +123,12 @@ unless set to `true`. Only what differs from the
 default is written, so a map you never touched leaves no block. A word sdrtop
 does not know (`window = "fortnight"`) is said in the log at start and left at
 its default; the rest of the block still counts.
+
+**`[shortwave]`** is the band the shortwave screen was last on, by its id
+(`sw_49`, `sw_41`, `sw_31` and so on), written once you have picked one with
+the arrows or a click. A band your region doesn't have still opens, since
+the id is all sdrtop keeps; an id that isn't a shortwave band at all is
+ignored and the screen opens on 41 m.
 
 **`[radio.boost]`** remembers the front end boost (`a`) per radio, under the
 name the header shows, so a HackRF you left with its amp on does not hand
@@ -303,7 +312,7 @@ added by hand, or one a newer version wrote, survives either of them.
 | Blocks | Whose | Written by |
 |---|---|---|
 | `[radio]`, `[sweep]`, `[net]`, `[record]`, `[pager]`, `[station]`, `[ft8]`, `[tinysa]`, `[airspy]`, `[airspyhf]`, `[sdrplay]`, `[plutosky]` | the engine's: the radio and what it measures with | sdrtop on `q`, monasd when it stops |
-| `[display]`, `[theme]`, `[presets.*]` | the terminal's: how it shows things | sdrtop on `q` |
+| `[display]`, `[theme]`, `[shortwave]`, `[presets.*]` | the terminal's: how it shows things | sdrtop on `q` |
 | `[monasd]` | yours | nobody; you edit it |
 
 So a monasd that ran all week in the attic can't reset your layout, and an

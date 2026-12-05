@@ -11,8 +11,8 @@
 use ratatui::{layout::Rect, style::Style, Frame};
 
 use super::{broadcast_line, km, readings, BAND_FROM};
-use crate::engine::view::shortwave::StationRow;
-use crate::ui::panel::{Panel, PanelChrome, Staleness};
+use crate::engine::view::shortwave::{Shortwave, StationRow};
+use crate::ui::panel::{Bond, Panel, PanelChrome, Staleness, Target};
 use crate::ui::panels::radio::listen::hero::fit;
 use crate::ui::panels::radio::listen::put;
 
@@ -47,6 +47,14 @@ fn window(rows: &[StationRow], room: usize) -> std::ops::Range<usize> {
     start..start + room
 }
 
+/// The rows STATIONS shows in `area`, and whether its foot is drawn.
+fn shown(area: Rect, r: &Shortwave) -> (std::ops::Range<usize>, bool) {
+    let placed = r.place.value().is_some();
+    let foot = placed && r.stations.iter().any(|s| s.aimed) && area.height >= 4;
+    let room = area.height.saturating_sub(1 + u16::from(foot)) as usize;
+    (window(&r.stations, room), foot)
+}
+
 impl Panel for SwStationsPanel {
     fn name(&self) -> &'static str {
         "sw_stations"
@@ -70,6 +78,30 @@ impl Panel for SwStationsPanel {
         } else {
             (body * 41 / 100).clamp(64, 78)
         })
+    }
+
+    fn takes_mouse(&self) -> bool {
+        true
+    }
+
+    fn hit(
+        &self,
+        area: Rect,
+        _bond: Bond,
+        column: u16,
+        row: u16,
+        state: &crate::ui::View<'_>,
+        _focused: bool,
+    ) -> Option<Target> {
+        let g = readings(state);
+        let r = &g.readings;
+        r.band.value()?;
+        if column < area.x || column >= area.right() || row <= area.y {
+            return None;
+        }
+        let (rows, _) = shown(area, r);
+        let i = rows.start + (row - area.y - 1) as usize;
+        (i < rows.end).then(|| Target::Station(r.stations[i].khz))
     }
 
     fn chrome(&self, state: &crate::ui::View<'_>) -> PanelChrome {
@@ -133,15 +165,13 @@ impl Panel for SwStationsPanel {
                 label,
             );
         }
-        let aimed_any = r.stations.iter().any(|s| s.aimed);
-        let foot = placed && aimed_any && area.height >= 4;
-        let room = (area.height - 1 - u16::from(foot)) as usize;
+        let (rows, foot) = shown(area, r);
         let text_end = if placed {
             right.saturating_sub(DISTANCE_W + 2)
         } else {
             right.saturating_sub(2)
         };
-        for (k, row) in r.stations[window(&r.stations, room)].iter().enumerate() {
+        for (k, row) in r.stations[rows].iter().enumerate() {
             let ry = y + 1 + k as u16;
             if row.listened {
                 for cx in x..right {

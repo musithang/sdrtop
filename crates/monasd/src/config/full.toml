@@ -101,6 +101,9 @@ corrections = false
 dab_notch = true
 fm_notch = true
 
+[shortwave]
+band = "sw_31"
+
 [somebody_else]
 kept = "verbatim"
 

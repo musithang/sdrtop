@@ -17,7 +17,7 @@ use ratatui::{
 use super::{broadcast_line, compass_word, hhmm, km, readings};
 use crate::engine::view::shortwave::{NowCard, Scheduled};
 use crate::engine::view::Reading;
-use crate::ui::panel::{Panel, PanelChrome, Staleness, Tag};
+use crate::ui::panel::{Panel, PanelChrome, Staleness, Tag, Target};
 use crate::ui::panels::radio::listen::hero::{fit, sink_line, slider};
 use crate::ui::panels::radio::listen::put;
 use crate::ui::widgets::bigdigits;
@@ -34,8 +34,37 @@ const LABEL_W: u16 = 10;
 const SPARK: usize = 30;
 const SPARK_TOP_DB: f64 = 40.0;
 const SPARKS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
-/// The widths the chips offer, Hz.
-const WIDTHS: [f64; 3] = [9_000.0, 6_000.0, 4_000.0];
+use super::WIDTHS_HZ as WIDTHS;
+
+/// Where the controls' chips stand in `area`, when it is wide enough for
+/// them: AM and SYNC on the first row, the widths on the third.
+struct Controls {
+    left: u16,
+    am: Rect,
+    sync: Rect,
+    widths: [(Rect, f64); 3],
+}
+
+impl Controls {
+    fn of(area: Rect) -> Option<Self> {
+        if area.width < CONTROLS_FROM {
+            return None;
+        }
+        let rb = area.right() - CONTROLS_W;
+        let chip = |x: u16, row: u16, w: u16| Rect::new(x, area.y + row, w, 1);
+        Some(Controls {
+            left: rb,
+            am: chip(rb, 0, 2),
+            sync: chip(rb + 5, 0, 4),
+            // After `width` and three spaces, a chip every four columns.
+            widths: [
+                (chip(rb + 8, 2, 1), WIDTHS[0]),
+                (chip(rb + 12, 2, 1), WIDTHS[1]),
+                (chip(rb + 16, 2, 1), WIDTHS[2]),
+            ],
+        })
+    }
+}
 
 /// The last minute as a line of `SPARK` cells, each the mean of its share.
 fn sparkline(minute: &[f64]) -> String {
@@ -128,6 +157,34 @@ impl Panel for SwNowPanel {
         Some('n')
     }
 
+    fn takes_mouse(&self) -> bool {
+        true
+    }
+
+    fn hit(
+        &self,
+        area: Rect,
+        _bond: crate::ui::panel::Bond,
+        column: u16,
+        row: u16,
+        state: &crate::ui::View<'_>,
+        _focused: bool,
+    ) -> Option<Target> {
+        readings(state).readings.now.value()?;
+        let c = Controls::of(area)?;
+        let at = ratatui::layout::Position { x: column, y: row };
+        if c.am.contains(at) {
+            return Some(Target::Sync(false));
+        }
+        if c.sync.contains(at) {
+            return Some(Target::Sync(true));
+        }
+        c.widths
+            .iter()
+            .find(|(r, _)| r.contains(at))
+            .map(|(_, w)| Target::Width(*w as u32))
+    }
+
     fn preferred_height(&self, _width: u16, _state: &crate::ui::View<'_>) -> u16 {
         9
     }
@@ -185,13 +242,10 @@ impl Panel for SwNowPanel {
         put(buf, area, gx + 1, y + 4, "kHz", label);
         let lx = gx + 7;
         let tx = lx + LABEL_W;
-        let controls = area.width >= CONTROLS_FROM;
-        let rb = area.right().saturating_sub(CONTROLS_W);
-        let edge = if controls {
-            rb.saturating_sub(2)
-        } else {
-            area.right()
-        };
+        let controls = Controls::of(area);
+        let edge = controls
+            .as_ref()
+            .map_or(area.right(), |c| c.left.saturating_sub(2));
         let line = |buf: &mut ratatui::buffer::Buffer, row: u16, text: &str, style: Style| {
             let room = edge.saturating_sub(tx) as usize;
             put(buf, area, tx, y + row, &fit(text, room), style);
@@ -259,14 +313,15 @@ impl Panel for SwNowPanel {
                 }
             }
         }
-        if !controls {
+        let Some(c) = controls else {
             return;
-        }
+        };
+        let rb = c.left;
         // The controls: AM or SYNC, the width, the volume, the squelch.
         let chip = |on: bool| if on { lead.bg(theme.passband()) } else { dim };
         let sync = n.mode == "SAM";
-        let cx = put(buf, area, rb, y, "AM", chip(!sync)) + 3;
-        let cx = put(buf, area, cx, y, "SYNC", chip(sync));
+        put(buf, area, c.am.x, c.am.y, "AM", chip(!sync));
+        let cx = put(buf, area, c.sync.x, c.sync.y, "SYNC", chip(sync));
         if sync {
             let (words, style) = match n.sync.value() {
                 Some(l) if l.locked => (format!("locked, {:+.0} Hz", l.offset_hz), ok),
@@ -275,13 +330,13 @@ impl Panel for SwNowPanel {
             };
             put(buf, area, cx + 2, y, &words, style);
         }
-        let wx = put(buf, area, rb, y + 2, "width", label) + 3;
-        let mut wx = wx;
-        for w in WIDTHS {
+        put(buf, area, rb, y + 2, "width", label);
+        let mut wx = rb;
+        for (at, w) in c.widths {
             let on = (n.width_hz - w).abs() < 1.0;
-            wx = put(buf, area, wx, y + 2, &format!("{:.0}", w / 1e3), chip(on)) + 3;
+            wx = put(buf, area, at.x, at.y, &format!("{:.0}", w / 1e3), chip(on));
         }
-        put(buf, area, wx.saturating_sub(2), y + 2, "kHz", label);
+        put(buf, area, wx + 1, y + 2, "kHz", label);
         let vx = put(buf, area, rb, y + 4, "VOL", label) + 2;
         slider(
             buf,

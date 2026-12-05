@@ -51,6 +51,19 @@ a pull request and your name belongs here too.
   2020, and its public-domain reference programs and tables (the ARRL QEX
   files page). The LDPC code's generator and parity-check tables are
   `crates/monas-ft8/src/ldpc_generator.dat` and `ldpc_parity.dat`, unaltered.
+- **[EiBi](http://www.eibispace.de/)**, Eike Bierwirth's shortwave
+  schedules: who is on which frequency, when, in what language, aimed where
+  and from which site, read from a season's `sked-<season>.csv` and the
+  README's code tables into the dated snapshot
+  `crates/monas/src/sked/eibi.tsv` by `packaging/update-eibi.sh`, once a
+  season. They name the stations on the shortwave screen, always as the
+  schedule's word and never as something heard. EiBi's terms, from its
+  README: "All my frequency lists are free of cost, and any person is
+  absolutely free to download, use, copy, or distribute these files or to
+  use them within third-party software."
+- **The ITU Radio Regulations**, Article 5: the three Regions, the Tropical
+  Zone and the broadcasting bands each Region allocates, in
+  `crates/monas/src/geo/itu.rs` and `crates/monas/src/signal/listen/bands.rs`.
 - **NOAA's General Solar Position Calculations** (Global Monitoring
   Division): the declination and equation-of-time series behind the map's
   day, twilight and night, in `crates/monas/src/geo/sun.rs`.
