@@ -21,6 +21,19 @@ pub const CARRIER_HEARD_DB: f64 = 10.0;
 /// The listened carrier's level kept, seconds.
 pub const MINUTE_S: f64 = 60.0;
 
+/// What one raster frequency of a shortwave band is, by the last level.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Carrier {
+    /// A carrier stands on it: over the floor and over its neighbours.
+    Heard,
+    /// Measured, and nothing stands on it.
+    Quiet,
+    /// On the radio's own DC, where the radio's offset is no station.
+    OnDc,
+    /// Outside the radio's window.
+    Outside,
+}
+
 /// A shortwave band as it was when last watched: how many carriers were
 /// heard on it, and when.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,6 +97,9 @@ pub struct WatchState {
     /// The listener is put on the band's best station once its first
     /// levels are in.
     pub land: bool,
+    /// Each raster frequency of a shortwave band, by the last level; empty
+    /// until one is in, and on any other band.
+    pub carriers: Vec<Carrier>,
     /// The feed's account.
     pub feed: PagerFeed,
 }
@@ -106,6 +122,7 @@ impl Default for WatchState {
             visits: BTreeMap::new(),
             listened_minute: VecDeque::new(),
             land: false,
+            carriers: Vec::new(),
             feed: PagerFeed::default(),
         }
     }
@@ -120,6 +137,7 @@ impl WatchState {
         if band.is_some() && band.map(|b| b.id) == self.band.map(|b| b.id) {
             self.levels = None;
             self.history = None;
+            self.carriers.clear();
             self.hold_left_s = None;
             return;
         }

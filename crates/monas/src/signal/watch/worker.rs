@@ -38,7 +38,7 @@ use crate::signal::listen::SquelchKind;
 use crate::signal::stream::plan_block;
 use crate::sked::Broadcast;
 use crate::state::watch::{
-    keep_minute, BandHistory, Visit, CARRIER_HEARD_DB, HISTORY_S, LIT_AT_DB,
+    keep_minute, BandHistory, Carrier, Visit, CARRIER_HEARD_DB, HISTORY_S, LIT_AT_DB,
 };
 use crate::state::SdrMetrics;
 
@@ -254,6 +254,7 @@ impl Session {
         if let Some(sw) = shortwave {
             m.watch.visits.insert(asked.band.id, sw.visit);
             m.watch.listened_minute = sw.minute;
+            m.watch.carriers = sw.each;
             if asked.land && m.watch.land {
                 m.watch.land = false;
                 if let Some(ch) = sw.land {
@@ -274,6 +275,7 @@ impl Session {
 
 /// What a shortwave band's level comes to, worked out with no lock held.
 struct Carriers {
+    each: Vec<Carrier>,
     visit: Visit,
     minute: std::collections::VecDeque<(f64, f64)>,
     /// Where the listener lands, when the watch is to land it.
@@ -295,9 +297,15 @@ impl Session {
         let channels = asked.band.channels();
         let on_dc =
             |i: usize| (channels[i].hz as f64 - centre_hz as f64).abs() <= CARRIER_HZ + bin_hz;
-        let lit: Vec<bool> = (0..channels.len())
-            .map(|i| !on_dc(i) && heard(levels, i, CARRIER_HEARD_DB))
+        let each: Vec<Carrier> = (0..channels.len())
+            .map(|i| match levels.channels.get(i).copied().flatten() {
+                None => Carrier::Outside,
+                Some(_) if on_dc(i) => Carrier::OnDc,
+                Some(_) if heard(levels, i, CARRIER_HEARD_DB) => Carrier::Heard,
+                Some(_) => Carrier::Quiet,
+            })
             .collect();
+        let lit: Vec<bool> = each.iter().map(|c| *c == Carrier::Heard).collect();
         let snr: Vec<Option<f64>> = levels
             .channels
             .iter()
@@ -321,6 +329,7 @@ impl Session {
             landing(&snr, &lit, &on_air, asked.position, channels)
         });
         Carriers {
+            each,
             visit: Visit {
                 heard: lit.iter().filter(|&&h| h).count(),
                 at: SystemTime::now(),
@@ -690,6 +699,14 @@ mod tests {
         let iq = sw_air(centre, &[], 0.05, 0.5);
         let m = run(m, &sw_blocks(&iq, centre));
         assert_eq!(m.watch.visits.get("sw_19").map(|v| v.heard), Some(0));
+        let middle = m
+            .watch
+            .band
+            .unwrap()
+            .channels()
+            .iter()
+            .position(|c| c.hz == centre);
+        assert_eq!(m.watch.carriers[middle.unwrap()], Carrier::OnDc);
         assert_eq!(m.listen.tuning.unwrap().hz, 15_100_000, "nowhere to land");
     }
 

@@ -35,6 +35,8 @@ mod season;
 #[cfg(test)]
 mod eibi;
 
+#[cfg(test)]
+pub(crate) use season::utc;
 pub use season::{season_at, Season};
 
 /// On which days a broadcast goes out.
@@ -155,6 +157,23 @@ impl Schedule {
         on
     }
 
+    /// What a target code names, in the README's words: an area of its
+    /// table III, one with a compass prefix (`SEu` is South Europe), or a
+    /// country by its ITU code; None for a code it does not give.
+    pub fn target(&self, code: &str) -> Option<String> {
+        let area = |c: &str| TARGETS.iter().find(|(t, _)| *t == c).map(|&(_, w)| w);
+        if let Some(words) = area(code) {
+            return Some(words.to_string());
+        }
+        let prefixed = PREFIXES.iter().find_map(|&(p, word)| {
+            let rest = code.strip_prefix(p)?;
+            area(rest)
+                .filter(|_| !rest.is_empty())
+                .map(|w| format!("{word} {w}"))
+        });
+        prefixed.or_else(|| self.country(code).map(str::to_string))
+    }
+
     /// The country's name, by its ITU code.
     pub fn country(&self, code: &str) -> Option<&'static str> {
         self.countries
@@ -178,7 +197,7 @@ pub fn schedule() -> &'static Schedule {
 /// `# fetched YYYY-MM-DD`; `c` rows (code, country name); `b` rows (kHz,
 /// start, end, days, from, until, country, station, language, target, site
 /// name, site country, latitude, longitude), tab separated.
-fn parse(text: &'static str) -> Option<Schedule> {
+pub(crate) fn parse(text: &'static str) -> Option<Schedule> {
     let (mut season, mut fetched) = (None, None);
     let (mut broadcasts, mut countries) = (Vec::new(), Vec::new());
     for line in text.lines() {
@@ -295,6 +314,55 @@ pub fn aims_at(target: &str, lat: f64, lon: f64) -> bool {
             })
         })
 }
+
+/// The README's table III, the areas by their codes, each in the README's
+/// words up to its parenthesis (`Am` is "America(s)" there).
+const TARGETS: &[(&str, &str)] = &[
+    ("Af", "Africa"),
+    ("Am", "America"),
+    ("As", "Asia"),
+    ("Car", "Caribbean, Gulf of Mexico, Florida Waters"),
+    ("Cau", "Caucasus"),
+    ("CIS", "Commonwealth of Independent States"),
+    ("CNA", "Central North America"),
+    ("ENA", "Eastern North America"),
+    ("ENE", "East-northeast"),
+    ("ESE", "East-southeast"),
+    ("Eu", "Europe"),
+    ("FE", "Far East"),
+    ("Glo", "Global"),
+    ("In", "Indian subcontinent"),
+    ("LAm", "Latin America"),
+    ("ME", "Middle East"),
+    ("NAO", "North Atlantic Ocean"),
+    ("NE", "Northeast"),
+    ("NNE", "North-northeast"),
+    ("NNW", "North-northwest"),
+    ("NW", "Northwest"),
+    ("Oc", "Oceania"),
+    ("SAO", "South Atlantic Ocean"),
+    ("SE", "Southeast"),
+    ("SEA", "South East Asia"),
+    ("SEE", "South East Europe"),
+    ("Sib", "Siberia"),
+    ("SSE", "South-southeast"),
+    ("SSW", "South-southwest"),
+    ("SW", "Southwest"),
+    ("Tib", "Tibet"),
+    ("WIO", "Western Indian Ocean"),
+    ("WNA", "Western North America"),
+    ("WNW", "West-northwest"),
+    ("WSW", "West-southwest"),
+];
+
+/// The README's compass prefixes on an area's code.
+const PREFIXES: &[(&str, &str)] = &[
+    ("C", "Central"),
+    ("E", "East"),
+    ("N", "North"),
+    ("S", "South"),
+    ("W", "West"),
+];
 
 /// A box: south, north, west, east, in degrees; west over east crosses 180.
 type Area = (f64, f64, f64, f64);
@@ -491,5 +559,18 @@ b\t11800\t1000\t1100\tevery\t0112\t3112\tCHN\tDecember Only\tEnglish\tEu\t\t\t\t
                     .iter()
                     .any(|p| (p.lo_khz as f32..=p.hi_khz as f32).contains(&b.khz))
             })));
+    }
+
+    #[test]
+    fn a_target_is_named_as_the_readme_names_it() {
+        let s = fixture();
+        assert_eq!(s.target("Eu").as_deref(), Some("Europe"));
+        assert_eq!(s.target("SEu").as_deref(), Some("South Europe"));
+        assert_eq!(s.target("NAm").as_deref(), Some("North America"));
+        assert_eq!(s.target("SEA").as_deref(), Some("South East Asia"));
+        assert_eq!(s.target("Glo").as_deref(), Some("Global"));
+        assert_eq!(s.target("ROU").as_deref(), Some("Romania"));
+        assert_eq!(s.target("XQZ"), None);
+        assert_eq!(s.target("Q"), None);
     }
 }

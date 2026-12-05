@@ -28,6 +28,7 @@ pub mod listen;
 pub mod net;
 pub mod pager;
 pub mod record;
+pub mod shortwave;
 pub mod spectrum;
 pub mod vitals;
 pub mod watch;

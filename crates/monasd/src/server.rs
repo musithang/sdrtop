@@ -134,6 +134,7 @@ pub fn router(access: Access) -> Router {
         .route("/v1/floor", get(floor))
         .route("/v1/listen", get(listen))
         .route("/v1/listen/watch", get(watch))
+        .route("/v1/listen/shortwave", get(shortwave))
         .route("/v1/listen/recording", post(sound_start))
         .route("/v1/listen/recording/stop", post(sound_stop))
         .route("/v1/net/band", get(net_band))
@@ -361,6 +362,20 @@ async fn watch(
 ) -> Json<crate::engine::view::Group<crate::engine::view::watch::Watch>> {
     let state = access.engine.snapshot();
     Json(crate::engine::view::watch::watch(
+        &state,
+        crate::engine::view::Clock::now(),
+    ))
+}
+
+/// The shortwave screen: the broadcasting bands where the listener is, the
+/// stations of the band watched (each carrier heard, and what the schedule
+/// has on it, kept apart), the listened station's card, and the clock with
+/// the schedule's season.
+async fn shortwave(
+    State(access): State<Access>,
+) -> Json<crate::engine::view::Group<crate::engine::view::shortwave::Shortwave>> {
+    let state = access.engine.snapshot();
+    Json(crate::engine::view::shortwave::shortwave(
         &state,
         crate::engine::view::Clock::now(),
     ))
@@ -958,6 +973,38 @@ mod tests {
 
     /// The watch route answers with no band as absent, saying how to start,
     /// and after a watch command with the band's channels.
+    /// The shortwave route answers before any band is watched, with the
+    /// bands and the clock, and with the band's stations once one is.
+    #[tokio::test]
+    async fn the_shortwave_route_answers() {
+        let (engine, _) = engine_on(Bench::new());
+        let app = router(Access::loopback(engine.clone()));
+        let (status, json) = ask(app.clone(), get("/v1/listen/shortwave")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            json["testimony"]["absent"]
+                .as_str()
+                .is_some_and(|w| w.contains("no shortwave band")),
+            "{json}"
+        );
+        assert!(
+            json["bands"].as_array().is_some_and(|b| !b.is_empty()),
+            "{json}"
+        );
+        assert!(json["clock"]["season"].is_string(), "{json}");
+        let reply = engine.apply(
+            serde_json::from_value(serde_json::json!({"command": "watch", "band": "sw_41"}))
+                .unwrap(),
+        );
+        assert!(
+            matches!(reply, crate::engine::command::Reply::Applied { .. }),
+            "{reply:?}"
+        );
+        let (_, json) = ask(app, get("/v1/listen/shortwave")).await;
+        assert_eq!(json["band"]["value"], "41 m", "{json}");
+        assert_eq!(json["now"]["value"]["khz"], 7200.0, "{json}");
+    }
+
     #[tokio::test]
     async fn the_watch_route_answers_with_no_band_as_absent() {
         let (engine, _) = engine_on(Bench::new());

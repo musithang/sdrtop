@@ -62,6 +62,7 @@ dB here, a header that could not be read.
 | `GET /v1/floor` | The floor lab's exposure: its depth, the band in cells, the lines chance does not explain and the grids they fall on, relative to a floor it names. | group of [`Floor`](#floor) |
 | `GET /v1/listen` | What is listened to and what was heard: the listening frequency and the radio's centre apart, the channel's level over its own noise, the squelch and why, and where the sound stands on its way out. | group of [`Listen`](#listen) |
 | `GET /v1/listen/watch` | A band watched whole: every channel's level over the band's floor, the conversations heard with their codes where the listener measured them, the band's spectrum and its last minute, and how the listener follows. | group of [`Watch`](#watch) |
+| `GET /v1/listen/shortwave` | The shortwave screen: the broadcasting bands where the listener is, the stations of the band watched (each carrier heard, and what the schedule has on it, kept apart), the listened station's card, and the clock with the schedule's season. | group of [`Shortwave`](#shortwave) |
 | `POST /v1/listen/recording` | Record what is listened to into the recordings folder: a WAV of the sound before the volume, and a journal of every tuning and loss in it, answered as a command is. | Response |
 | `POST /v1/listen/recording/stop` | Stop the sound recording, writing what was taken: answered as a command is. | Response |
 | `GET /v1/net/band` | The 2.4 GHz band's occupancy, one megahertz to a cell: the occupancy export's account, unobserved cells unobserved rather than zero. | group of [`Band`](#band) or absent |
@@ -297,6 +298,19 @@ The band watch.
 | `channels` | list of [`ChannelReading`](#channelreading) | Every channel of the band, lowest first. |
 | `calls` | list of [`CallReading`](#callreading) | The conversations, the latest activity first. |
 | `spectrum` | [`BandSpectrum`](#bandspectrum) or absent | The band's spectrum and its last minute. |
+
+### Shortwave
+
+The shortwave screen's readings.
+
+| Field | Type | |
+|---|---|---|
+| `band` | string or absent | The shortwave band watched. |
+| `place` | [`Place`](#place) or absent | Where the listener is. |
+| `bands` | list of [`BandTile`](#bandtile) | The bands allocated to broadcasting where the listener is, and the tropical ones marked; every band without a position. |
+| `stations` | list of [`StationRow`](#stationrow) | The band's raster frequencies heard, scheduled or listened to, by frequency. |
+| `now` | [`NowCard`](#nowcard) or absent | The station listened to. |
+| `clock` | [`ClockReading`](#clockreading) | The time, and the schedule's season. |
 
 ### Band
 
@@ -914,6 +928,76 @@ The band's spectrum and its last minute.
 | `history` | list of list of number | The band over the last minute, oldest first, a row each `row_s`, each row a level as it was measured. |
 | `row_s` | number | How long one row of the history covers, seconds. |
 
+### Place
+
+Where the listener is, by the position set under Options.
+
+| Field | Type | |
+|---|---|---|
+| `lat` | number | Degrees north. |
+| `lon` | number | Degrees east. |
+| `region` | integer | The ITU Region, 1 to 3, by the Radio Regulations' lines A, B and C. |
+| `tropical` | boolean | Whether the place is in the Tropical Zone of its Region. |
+
+### BandTile
+
+One broadcasting band.
+
+| Field | Type | |
+|---|---|---|
+| `id` | string | What the watch command names it by. |
+| `metres` | integer | Its name in metres. |
+| `lo_khz` | integer | The whole band's low edge, every Region's pieces together, kHz. |
+| `hi_khz` | integer | Its high edge, kHz. |
+| `regions` | list of integer | The Regions it is allocated to broadcasting in, 1 to 3. |
+| `tropical_band` | boolean | Whether a piece of it is allocated only inside the Tropical Zone. |
+| `allocation` | [`Allotted`](#allotted) or absent | What it is where the listener is. |
+| `scheduled` | integer | How many broadcasts the schedule has on it now. |
+| `visit` | [`VisitReading`](#visitreading) or absent | When it was last watched, and what was heard. |
+| `current` | boolean | Whether it is the band watched. |
+
+### StationRow
+
+One raster frequency that is heard, scheduled or listened to.
+
+| Field | Type | |
+|---|---|---|
+| `khz` | integer | The raster frequency, kHz. |
+| `heard` | number or absent | The carrier over the band's floor, dB, when one is heard. |
+| `scheduled` | list of [`Scheduled`](#scheduled) | What the schedule has on it now, aimed at the listener first, then the nearest. |
+| `aimed` | boolean | Whether any of it is aimed at the listener. |
+| `listened` | boolean | Whether it is the frequency listened to. |
+
+### NowCard
+
+The station listened to.
+
+| Field | Type | |
+|---|---|---|
+| `khz` | number | The frequency listened to, kHz. |
+| `heard` | number or absent | The carrier over the band's floor, dB, when one is heard. |
+| `minute` | list of number | Its level over the last minute, oldest first, dB over the floor. |
+| `scheduled` | list of [`Scheduled`](#scheduled) | What the schedule has on it now. |
+| `mode` | string | `AM` or `SAM`. |
+| `width_hz` | number | The listening width, Hz. |
+| `sync` | [`CarrierLock`](#carrierlock) or absent | Where sync AM's loop stands on the carrier. |
+
+### ClockReading
+
+The time, in UTC and where the listener is, and the schedule's season.
+
+| Field | Type | |
+|---|---|---|
+| `utc_unix_s` | integer | Now, seconds since the Unix epoch. |
+| `local_offset_s` | integer or absent | The local time's offset from UTC, seconds, as the computer the engine runs on keeps it. |
+| `sun_alt_deg` | number or absent | The sun's altitude at the listener, degrees. |
+| `to_hour_s` | integer | Seconds to the top of the hour, when the stations say who they are. |
+| `season` | string | The schedule's season, `B26` for winter 2026/27. |
+| `season_words` | string | That season in words. |
+| `fetched` | string | The day the schedule was fetched, `YYYY-MM-DD`. |
+| `now_season` | string | The season now. |
+| `in_season` | boolean | Whether the schedule is the season now's. |
+
 ### Cell
 
 One megahertz of the band.
@@ -1363,6 +1447,42 @@ One over of a conversation, as the timeline draws it.
 | `peak_db` | number | Its strongest level over the band's floor, dB. |
 | `heard` | boolean | Whether the listener was on its channel. |
 
+### Allotted
+
+What a band is to broadcasting where the listener is.
+
+| Field | Type | |
+|---|---|---|
+| `lo_khz` | integer | The low edge of the part allocated to broadcasting here, kHz. |
+| `hi_khz` | integer | Its high edge, kHz. |
+| `tropics_only` | boolean | Whether it is allocated here only inside the Tropical Zone, which the place is outside. |
+
+### VisitReading
+
+A band as it was when last watched.
+
+| Field | Type | |
+|---|---|---|
+| `heard` | integer | How many carriers were heard on it. |
+| `ago_s` | number | How long ago, seconds. |
+
+### Scheduled
+
+One broadcast, as the schedule gives it: what should be on the air, not what was heard.
+
+| Field | Type | |
+|---|---|---|
+| `station` | string | The station, as the schedule names it. |
+| `country` | string | The country the station is of. |
+| `language` | string | The language, or languages, of the broadcast. |
+| `target` | string | The target area's code, as the schedule writes it. |
+| `target_words` | string or absent | What that code names. |
+| `aimed` | boolean | Whether the target area holds the listener. |
+| `start_utc_min` | integer | When it begins, minutes after 00:00 UTC. |
+| `end_utc_min` | integer | When it ends, minutes after 00:00 UTC; 1440 is midnight. |
+| `left_s` | number | How long until it ends, seconds. |
+| `site` | [`SiteReading`](#sitereading) or absent | Where it is sent from. |
+
 ### Sigma
 
 A value and its standard uncertainty.
@@ -1443,6 +1563,28 @@ What a frame's signalling said, worded as the Frames list words it.
 |---|---|---|
 | `mean` | number |  |
 | `sigma` | number or null |  |
+
+### SiteReading
+
+The site the schedule says a broadcast is sent from.
+
+| Field | Type | |
+|---|---|---|
+| `name` | string | The site's name, as the schedule's table of sites gives it. |
+| `country` | string | The country it is in. |
+| `path` | [`PathReading`](#pathreading) or absent | From the listener to it. |
+
+### PathReading
+
+The light along the path from the listener to a site.
+
+| Field | Type | |
+|---|---|---|
+| `km` | number | Great-circle distance, km. |
+| `bearing_deg` | number | The bearing from the listener, degrees from north. |
+| `compass` | string | That bearing as one of eight compass points. |
+| `midpoint_sun_deg` | number | The sun's altitude at the path's midpoint, degrees. |
+| `dark` | boolean | Whether the midpoint is in darkness: the sun more than 6 degrees under the horizon. |
 
 ---
 

@@ -117,6 +117,8 @@ Everything is under http://ADDR/v1, JSON in and out:
                        the squelch and why, the sound's latency and clock
   GET  /v1/listen/watch  a band watched whole: each channel's level, the
                          conversations, and whom the listener follows
+  GET  /v1/listen/shortwave  the broadcasting bands where you are, each
+                             carrier heard and what the schedule has on it
   POST /v1/listen/recording       record the sound to a WAV, with a journal
                                   of every tuning and loss in it
   POST /v1/listen/recording/stop  stop it, keeping what was taken
