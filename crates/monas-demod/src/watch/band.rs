@@ -9,6 +9,18 @@
 //! is its power over that floor in the channel's width, measured as the
 //! listening meter measures one channel, so the two agree.
 //!
+//! **A band of any width.** The rate it is slowed to is the least that
+//! holds it, and never under [`BAND_RATE_HZ`]: a 700 kHz shortwave band is
+//! not slowed at all on a radio running at 912 kS/s. The spectrum is as
+//! fine as the band asks, a power of two of bins no wider than its
+//! `bin_hz`.
+//!
+//! **A channel, or a carrier.** A channel of voice is measured over its
+//! width. A broadcast station's carrier is measured in the strongest bin
+//! within [`CARRIER_HZ`] of its raster frequency, and [`heard`] counts it
+//! only where it stands over its raster neighbours, so its own sidebands,
+//! which land on the frequencies beside it, are not taken for stations.
+//!
 //! **The floor is the band's quiet bins**, a low quantile of them: a busy
 //! band, most of its channels talking, still has its noise between them,
 //! where a mean would rise with the traffic.
@@ -26,8 +38,11 @@ pub const BAND_RATE_HZ: f64 = 250_000.0;
 /// The share of the radio's span a channel must sit inside, as the
 /// listening channel's.
 const USABLE_SPAN: f64 = 0.8;
-/// The size of one spectrum of the band.
-const BINS: usize = 256;
+/// The fewest bins in one spectrum of the band.
+const MIN_BINS: usize = 256;
+/// How far from its raster frequency a carrier is looked for, Hz: a
+/// broadcaster's error and a receiver's together.
+pub const CARRIER_HZ: f64 = 500.0;
 /// How often a level comes out, seconds.
 const LEVEL_EVERY_S: f64 = 0.1;
 /// The quantile of the band's bins taken as its floor.
@@ -50,6 +65,30 @@ pub struct BandSpec {
     pub hi_hz: f64,
     pub channels_hz: Vec<f64>,
     pub channel_width_hz: f64,
+    /// The widest a bin of the band's spectrum may be, Hz.
+    pub bin_hz: f64,
+    pub measure: Measure,
+}
+
+/// How a channel's level is read from the band's spectrum.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Measure {
+    /// Everything inside the channel's width: voice on a channel.
+    Channel,
+    /// The strongest bin within [`CARRIER_HZ`] of the frequency: a
+    /// broadcast station's carrier.
+    Carrier,
+}
+
+/// Whether a carrier stands on channel `i`: `open_db` or more over the
+/// floor, and not under either of its neighbours on the raster.
+pub fn heard(levels: &Levels, i: usize, open_db: f64) -> bool {
+    let snr = |j: usize| levels.channels.get(j).copied().flatten().map(|c| c.snr_db);
+    let Some(here) = snr(i) else {
+        return false;
+    };
+    let below = i.checked_sub(1).and_then(snr);
+    here >= open_db && below.is_none_or(|b| here >= b) && snr(i + 1).is_none_or(|a| here >= a)
 }
 
 /// What is on one channel.
@@ -100,6 +139,7 @@ pub struct BandWatch {
     middle: Vec<Complex<f32>>,
     narrow: Vec<Complex<f32>>,
     fft: Arc<dyn Fft<f32>>,
+    bins: usize,
     window: Vec<f32>,
     scale: f64,
     frame: Vec<Complex<f32>>,
@@ -120,7 +160,8 @@ impl BandWatch {
             .map(|&hz| ((hz - centre_hz).abs() + half <= usable).then_some(hz - mid))
             .collect();
         let kept = (spec.hi_hz - spec.lo_hz) / 2.0 + half;
-        let whole = ((rate_hz / BAND_RATE_HZ).floor() as usize).max(1);
+        let target = BAND_RATE_HZ.max(2.0 * kept / USABLE_SPAN);
+        let whole = ((rate_hz / target).floor() as usize).max(1);
         let last_factor = if whole >= 2 * LAST_FACTOR {
             LAST_FACTOR
         } else {
@@ -137,8 +178,11 @@ impl BandWatch {
         };
         let first = (first_factor > 1).then(|| stage(rate_hz, middle_hz, first_factor));
         let last = stage(middle_hz, out_hz, last_factor);
-        let window: Vec<f32> = (0..BINS)
-            .map(|i| (0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / BINS as f64).cos()) as f32)
+        let bins = ((out_hz / spec.bin_hz).ceil() as usize)
+            .next_power_of_two()
+            .max(MIN_BINS);
+        let window: Vec<f32> = (0..bins)
+            .map(|i| (0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / bins as f64).cos()) as f32)
             .collect();
         let energy: f64 = window.iter().map(|&w| (w * w) as f64).sum();
         Self {
@@ -150,13 +194,14 @@ impl BandWatch {
             mixed: Vec::new(),
             middle: Vec::new(),
             narrow: Vec::new(),
-            fft: FftPlanner::new().plan_fft_forward(BINS),
-            scale: 1.0 / (BINS as f64 * energy),
+            fft: FftPlanner::new().plan_fft_forward(bins),
+            bins,
+            scale: 1.0 / (bins as f64 * energy),
             window,
-            frame: Vec::with_capacity(BINS),
-            sum: vec![0.0; BINS],
+            frame: Vec::with_capacity(bins),
+            sum: vec![0.0; bins],
             frames: 0,
-            frames_per_level: ((LEVEL_EVERY_S * out_hz / BINS as f64).round() as usize).max(4),
+            frames_per_level: ((LEVEL_EVERY_S * out_hz / bins as f64).round() as usize).max(4),
             spec,
         }
     }
@@ -166,10 +211,15 @@ impl BandWatch {
         self.rate_hz
     }
 
+    /// The width of one bin of the band's spectrum, Hz.
+    pub fn bin_hz(&self) -> f64 {
+        self.rate_hz / self.bins as f64
+    }
+
     /// How much of the stream one level covers, seconds: whole frames of
     /// the band, so about a tenth of a second and not exactly.
     pub fn level_every_s(&self) -> f64 {
-        (self.frames_per_level * BINS) as f64 / self.rate_hz
+        (self.frames_per_level * self.bins) as f64 / self.rate_hz
     }
 
     /// A break in the stream: every stage and the spectrum start afresh.
@@ -199,7 +249,7 @@ impl BandWatch {
         let narrow = std::mem::take(&mut self.narrow);
         for &z in &narrow {
             self.frame.push(z);
-            if self.frame.len() == BINS {
+            if self.frame.len() == self.bins {
                 if let Some(l) = self.transform() {
                     out = Some(l);
                 }
@@ -230,18 +280,19 @@ impl BandWatch {
 
     fn read(&self) -> Levels {
         let k = self.frames as f64;
-        let bin = self.rate_hz / BINS as f64;
+        let n = self.bins;
+        let bin = self.rate_hz / n as f64;
         let freq = |i: usize| {
-            let k = if i < BINS / 2 {
+            let k = if i < n / 2 {
                 i as f64
             } else {
-                i as f64 - BINS as f64
+                i as f64 - n as f64
             };
             k * bin
         };
         let half_band = (self.spec.hi_hz - self.spec.lo_hz) / 2.0;
         let power = |i: usize| self.sum[i] / k;
-        let mut band: Vec<(f64, f64)> = (0..BINS)
+        let mut band: Vec<(f64, f64)> = (0..n)
             .map(|i| (freq(i), power(i)))
             .filter(|(f, _)| f.abs() <= half_band)
             .collect();
@@ -264,6 +315,21 @@ impl BandWatch {
             .iter()
             .map(|off| {
                 let off = (*off)?;
+                if self.spec.measure == Measure::Carrier {
+                    let peak = band
+                        .iter()
+                        .filter(|(f, _)| (f - off).abs() <= CARRIER_HZ.max(bin / 2.0))
+                        .map(|(_, p)| *p)
+                        .fold(None, |m: Option<f64>, p| Some(m.map_or(p, |m| m.max(p))))?;
+                    if peak <= 0.0 || per_bin <= 0.0 {
+                        return None;
+                    }
+                    let over = (peak - per_bin).max(per_bin * 1e-3);
+                    return Some(ChannelPower {
+                        dbfs: 10.0 * peak.log10(),
+                        snr_db: 10.0 * (over / per_bin).log10(),
+                    });
+                }
                 let (inside, bins) = band
                     .iter()
                     .filter(|(f, _)| (f - off).abs() <= half)
@@ -303,7 +369,54 @@ mod tests {
                 .map(|i| 446_006_250.0 + 12_500.0 * i as f64)
                 .collect(),
             channel_width_hz: 12_500.0,
+            bin_hz: 1_000.0,
+            measure: Measure::Channel,
         }
+    }
+
+    /// A shortwave band's carriers, every 5 kHz from `lo_khz` to `hi_khz`.
+    fn shortwave(lo_khz: u32, hi_khz: u32) -> BandSpec {
+        BandSpec {
+            lo_hz: lo_khz as f64 * 1e3,
+            hi_hz: hi_khz as f64 * 1e3,
+            channels_hz: (lo_khz..=hi_khz)
+                .step_by(5)
+                .map(|k| k as f64 * 1e3)
+                .collect(),
+            channel_width_hz: 9_000.0,
+            bin_hz: 250.0,
+            measure: Measure::Carrier,
+        }
+    }
+
+    /// Noise at `rate` whose power in 12.5 kHz is 1e-7, and an AM station at
+    /// each `(hz, carrier dB over that, tone Hz, depth)`, around `centre`.
+    fn stations(
+        rate: f64,
+        centre: f64,
+        carriers: &[(f64, f64, f64, f64)],
+        secs: f64,
+    ) -> Vec<Complex<f32>> {
+        let n = (rate * secs) as usize;
+        let channel_power = 1e-7;
+        let mut x = Rng::new(11).noise(n, channel_power * rate / 12_500.0);
+        for &(hz, db, tone, depth) in carriers {
+            let a = (channel_power * 10f64.powf(db / 10.0)).sqrt();
+            let w = std::f64::consts::TAU * (hz - centre) / rate;
+            let wt = std::f64::consts::TAU * tone / rate;
+            for (k, z) in x.iter_mut().enumerate() {
+                let (p, env) = (w * k as f64, a * (1.0 + depth * (wt * k as f64).cos()));
+                *z += Complex::new((env * p.cos()) as f32, (env * p.sin()) as f32);
+            }
+        }
+        x
+    }
+
+    fn index(spec: &BandSpec, khz: u32) -> usize {
+        spec.channels_hz
+            .iter()
+            .position(|&hz| hz == khz as f64 * 1e3)
+            .expect("on the raster")
     }
 
     /// Noise whose power in one 12.5 kHz channel is `channel_power`, and a
@@ -396,5 +509,77 @@ mod tests {
         assert_eq!(watch_centre_hz(446.0e6, 446.2e6, 2.4e6), 445.6e6);
         let c = watch_centre_hz(446.0e6, 446.2e6, 20e6);
         assert!(446.0e6 - c >= 100e3 && 446.2e6 - c <= 0.4 * 20e6, "{c}");
+    }
+
+    #[test]
+    fn a_wide_band_fits_its_decimation() {
+        let spec = shortwave(15_100, 15_800);
+        let centre = watch_centre_hz(spec.lo_hz, spec.hi_hz, 912_000.0);
+        let mut w = BandWatch::new(spec.clone(), centre, 912_000.0);
+        let l = last_levels(&mut w, &stations(912_000.0, centre, &[], 0.3));
+        assert!(l.channels.iter().all(Option::is_some), "19 m fits 912 kS/s");
+        let mut w = BandWatch::new(spec.clone(), centre, 768_000.0);
+        let l = last_levels(&mut w, &stations(768_000.0, centre, &[], 0.3));
+        assert!(l.channels[0].is_none() && l.channels[l.channels.len() - 1].is_none());
+        assert!(
+            l.channels[index(&spec, 15_450)].is_some(),
+            "the middle is still in"
+        );
+    }
+
+    #[test]
+    fn the_bins_are_as_fine_as_asked() {
+        let spec = shortwave(7_200, 7_450);
+        let w = BandWatch::new(spec, 7_100_000.0, 912_000.0);
+        assert!(w.bin_hz() <= 250.0, "{} Hz", w.bin_hz());
+        let every = w.level_every_s();
+        assert!((every - 0.1).abs() < 0.01, "{every} s");
+        let pmr = BandWatch::new(pmr(), 445_600_000.0, RATE);
+        assert!(pmr.bin_hz() <= 1_000.0);
+    }
+
+    #[test]
+    fn a_carriers_sidebands_do_not_light_its_neighbours() {
+        // A 5 kHz tone at 30 % puts the sidebands right on 7200 and 7210.
+        let spec = shortwave(7_200, 7_450);
+        let centre = 7_100_000.0;
+        let mut w = BandWatch::new(spec.clone(), centre, 912_000.0);
+        let x = stations(912_000.0, centre, &[(7_205_000.0, 40.0, 5_000.0, 0.3)], 0.5);
+        let l = last_levels(&mut w, &x);
+        let snr = |k| l.channels[index(&spec, k)].unwrap().snr_db;
+        assert!(
+            snr(7_200) > 10.0,
+            "the sideband is there: {:.1} dB",
+            snr(7_200)
+        );
+        assert!(heard(&l, index(&spec, 7_205), 10.0));
+        assert!(!heard(&l, index(&spec, 7_200), 10.0));
+        assert!(!heard(&l, index(&spec, 7_210), 10.0));
+        assert!(!heard(&l, index(&spec, 7_300), 10.0), "nothing there");
+    }
+
+    #[test]
+    fn two_stations_ten_khz_apart_are_both_heard() {
+        let spec = shortwave(7_200, 7_450);
+        let centre = 7_100_000.0;
+        let mut w = BandWatch::new(spec.clone(), centre, 912_000.0);
+        let x = stations(
+            912_000.0,
+            centre,
+            &[
+                (7_205_000.0, 30.0, 1_000.0, 0.3),
+                (7_215_000.0, 25.0, 2_000.0, 0.3),
+            ],
+            0.5,
+        );
+        let l = last_levels(&mut w, &x);
+        assert!(heard(&l, index(&spec, 7_205), 10.0));
+        assert!(heard(&l, index(&spec, 7_215), 10.0));
+        assert!(!heard(&l, index(&spec, 7_210), 10.0));
+        let (a, b) = (
+            l.channels[index(&spec, 7_205)].unwrap().snr_db,
+            l.channels[index(&spec, 7_215)].unwrap().snr_db,
+        );
+        assert!((a - b - 5.0).abs() < 1.5, "{a:.1} and {b:.1}: 5 dB apart");
     }
 }

@@ -21,7 +21,7 @@ use crossbeam_channel::Receiver;
 use num_complex::Complex;
 
 use super::{
-    next_channel, watch_centre_hz, BandSpec, BandWatch, FollowMode, Tracker, REPLY_HOLD_S,
+    next_channel, watch_centre_hz, BandSpec, BandWatch, FollowMode, Measure, Tracker, REPLY_HOLD_S,
 };
 use crate::hardware::{SampleGeometry, StreamBlock};
 use crate::signal::listen::bands::Band;
@@ -261,6 +261,8 @@ fn spec_of(band: &'static Band) -> Option<BandSpec> {
         hi_hz,
         channels_hz: band.channels().iter().map(|c| c.hz as f64).collect(),
         channel_width_hz: band.bandwidth_hz,
+        bin_hz: 1_000.0,
+        measure: Measure::Channel,
     })
 }
 
