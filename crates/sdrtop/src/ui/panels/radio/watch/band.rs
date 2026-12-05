@@ -172,11 +172,11 @@ pub(crate) fn plot(
             }
         }
     }
-    // The window: from a little under the quiet bins.
-    let mut sorted: Vec<f32> = s.dbfs.iter().copied().filter(|v| v.is_finite()).collect();
-    sorted.sort_by(f32::total_cmp);
-    let quiet = sorted.get(sorted.len() / 5).copied().unwrap_or(-100.0);
-    let lo = ((quiet - 8.0) / 10.0).floor() * 10.0;
+    // The window: from a little under the quiet bins, as they stood over
+    // the last few seconds, to the whole dB. The newest level alone swings
+    // on a busy band, and cut to tens it moved the scale 10 dB at a time.
+    let quiet = steady_quiet(s).unwrap_or(-100.0);
+    let lo = (quiet - 8.0).round();
     let hi = lo + WINDOW_DB;
     // Two braille dots to a cell, so twice the columns.
     let columns = resample(&s.dbfs, cw as usize * 2);
@@ -228,6 +228,37 @@ pub(crate) fn plot(
             );
         }
     }
+}
+
+/// The rows the scale's floor is read over: the last ten seconds at a row
+/// a tenth.
+const STEADY_ROWS: usize = 100;
+
+/// A row's quiet: the level a fifth of its bins are under.
+fn quiet_of(row: &[f32]) -> Option<f32> {
+    let mut v: Vec<f32> = row.iter().copied().filter(|v| v.is_finite()).collect();
+    if v.is_empty() {
+        return None;
+    }
+    let k = v.len() / 5;
+    Some(*v.select_nth_unstable_by(k, f32::total_cmp).1)
+}
+
+/// The band's quiet over its last rows, the median of each row's; the
+/// newest level's alone while there is no history.
+fn steady_quiet(s: &crate::engine::view::watch::BandSpectrum) -> Option<f32> {
+    let mut each: Vec<f32> = s
+        .history
+        .iter()
+        .rev()
+        .take(STEADY_ROWS)
+        .filter_map(|r| quiet_of(r))
+        .collect();
+    if each.is_empty() {
+        return quiet_of(&s.dbfs);
+    }
+    let k = each.len() / 2;
+    Some(*each.select_nth_unstable_by(k, f32::total_cmp).1)
 }
 
 /// How long ago the bottom row was, in the gutter: `-0.4 s`, `-12 s`,
@@ -417,12 +448,55 @@ mod tests {
         let m = with_spectrum();
         // Four rows: one of trace over the numbers.
         let four = draw(WatchBandPanel, 191, 4, &m);
-        assert!(four[1].contains('⣿'), "{}", text(&four));
+        assert!(
+            four[1].contains('⣿') || four[1].contains('⣶'),
+            "{}",
+            text(&four)
+        );
         assert!(four[2].contains("16"), "{}", text(&four));
         // Five: two of trace, the top and the bottom of the window.
         let five = draw(WatchBandPanel, 191, 5, &m);
-        assert!(five[1].contains("-70┤"), "{}", text(&five));
-        assert!(five[2].contains("-120┤"), "{}", text(&five));
+        // The quiet at -110, the window from 8 dB under it.
+        assert!(five[1].contains("-68┤"), "{}", text(&five));
+        assert!(five[2].contains("-118┤"), "{}", text(&five));
+    }
+
+    /// **The scale holds while the band's floor flutters.** On a busy band
+    /// the quiet bins swing a dB or two from one level to the next; with the
+    /// window taken from the newest level alone and cut to 10 dB, a swing
+    /// across a boundary moved the whole scale 10 dB and recoloured every
+    /// middling station from top to bottom, level after level.
+    #[test]
+    fn the_scale_holds_while_the_floor_flutters() {
+        let row = |quiet: f32| {
+            let mut r = vec![quiet; 205];
+            for v in &mut r[30..36] {
+                *v = -60.0;
+            }
+            r
+        };
+        let bottom = |newest: f32| {
+            let mut m = watching();
+            let mut history: VecDeque<Vec<f32>> = (0..99)
+                .map(|i| row(if i % 2 == 0 { -91.5 } else { -92.5 }))
+                .collect();
+            history.push_back(row(newest));
+            if let Some((_, l)) = m.watch.levels.as_mut() {
+                l.spectrum_dbfs = row(newest);
+            }
+            m.watch.history = Some(crate::state::watch::BandHistory {
+                row_s: 0.1,
+                rows: Arc::new(history),
+            });
+            let five = draw(WatchBandPanel, 191, 5, &m);
+            let label = five[2].trim_start_matches('│').trim_start();
+            label[..label.find('┤').expect("a scale")]
+                .trim()
+                .parse::<f32>()
+                .expect("a number")
+        };
+        let (a, b) = (bottom(-91.5), bottom(-92.5));
+        assert!((a - b).abs() <= 1.0, "the scale moved from {a} to {b}");
     }
 
     #[test]
