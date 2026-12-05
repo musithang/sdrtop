@@ -13,10 +13,15 @@
 //! The width and the starting channel are a receiver's choices, not the
 //! band's law, and are said as such: the start is a calling or emergency
 //! channel where the source names one, the band's first channel otherwise.
+//!
+//! The shortwave broadcasting bands are allocated region by region, and three
+//! of them only inside the Tropical Zone, so each carries its [`pieces`] and
+//! [`allocation`] says what a band is where the listener stands.
 
 use std::sync::OnceLock;
 
 use super::settings::Demodulation;
+use crate::geo::itu::{self, Region};
 
 /// A frequency on a band's grid, and its name there when it has one.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,6 +51,28 @@ pub struct Band {
     /// Where the grid comes from, as a reader would look it up.
     pub source: &'static str,
     grid: fn() -> Vec<Channel>,
+}
+
+/// Where every shortwave band comes from.
+const SHORTWAVE_SOURCE: &str = "ITU Radio Regulations, Article 5, the HF bands allocated to broadcasting (as ITU's Broadcasting bands page lists them, region by region); carriers on multiples of 5 kHz, ITU-R BS.597-1";
+
+/// A shortwave broadcasting band: AM, 9 kHz wide (a broadcaster's channel
+/// is 10 kHz, and a receiver's 9 kHz keeps the neighbour's carrier out),
+/// carriers every 5 kHz, opening on its lowest.
+macro_rules! shortwave_band {
+    ($id:literal, $title:literal, $start_hz:expr) => {
+        Band {
+            id: $id,
+            title: $title,
+            mode: Demodulation::Am,
+            bandwidth_hz: 9_000.0,
+            step_hz: 5_000,
+            start_hz: $start_hz,
+            names_on_dial: false,
+            source: SHORTWAVE_SOURCE,
+            grid: || shortwave_grid($id),
+        }
+    };
 }
 
 /// Every band, in the menu's order.
@@ -138,11 +165,94 @@ pub const BANDS: &[Band] = &[
         source: "IARU Region 1 VHF Handbook 10.03 (February 2026): the 432 MHz band plan, and the channel designation system for VHF/UHF FM channels",
         grid: ham_70cm,
     },
+    shortwave_band!("sw_120", "120 m", 2_300_000),
+    shortwave_band!("sw_90", "90 m", 3_200_000),
+    shortwave_band!("sw_75", "75 m", 3_900_000),
+    shortwave_band!("sw_60", "60 m", 4_750_000),
+    shortwave_band!("sw_49", "49 m", 5_900_000),
+    shortwave_band!("sw_41", "41 m", 7_200_000),
+    shortwave_band!("sw_31", "31 m", 9_400_000),
+    shortwave_band!("sw_25", "25 m", 11_600_000),
+    shortwave_band!("sw_22", "22 m", 13_570_000),
+    shortwave_band!("sw_19", "19 m", 15_100_000),
+    shortwave_band!("sw_16", "16 m", 17_480_000),
+    shortwave_band!("sw_15", "15 m", 18_900_000),
+    shortwave_band!("sw_13", "13 m", 21_450_000),
+    shortwave_band!("sw_11", "11 m", 25_670_000),
 ];
 
 /// The band named `id`.
 pub fn band(id: &str) -> Option<&'static Band> {
     BANDS.iter().find(|b| b.id == id)
+}
+
+/// A stretch of a shortwave band, with where it is allocated.
+#[derive(Debug)]
+pub struct Piece {
+    pub lo_khz: u32,
+    pub hi_khz: u32,
+    /// The Regions it is allocated to broadcasting in.
+    pub regions: &'static [Region],
+    /// Allocated only inside the Tropical Zone.
+    pub tropics_only: bool,
+}
+
+/// What a shortwave band is, for a listener at a given place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Allocation {
+    /// Allocated to broadcasting here, from `lo_khz` to `hi_khz`.
+    Here { lo_khz: u32, hi_khz: u32 },
+    /// Allocated in this Region, but only inside the Tropical Zone, and the
+    /// place is outside it.
+    TropicsOnly,
+    /// Not allocated in this Region; these are the Regions it is.
+    Elsewhere(Vec<Region>),
+}
+
+/// The pieces of a shortwave band; none for any other band.
+pub fn pieces(band: &Band) -> &'static [Piece] {
+    SHORTWAVE
+        .iter()
+        .find(|(id, _)| *id == band.id)
+        .map_or(&[], |(_, p)| p)
+}
+
+/// What `band` is at `at` (latitude, longitude); None without a place, or
+/// for a band that is not shortwave.
+pub fn allocation(band: &Band, at: Option<(f64, f64)>) -> Option<Allocation> {
+    let all = pieces(band);
+    if all.is_empty() {
+        return None;
+    }
+    let (lat, lon) = at?;
+    let (region, tropical) = (itu::region(lat, lon), itu::tropical(lat, lon));
+    let ours: Vec<&Piece> = all.iter().filter(|p| p.regions.contains(&region)).collect();
+    let open: Vec<&&Piece> = ours
+        .iter()
+        .filter(|p| tropical || !p.tropics_only)
+        .collect();
+    if let (Some(lo), Some(hi)) = (
+        open.iter().map(|p| p.lo_khz).min(),
+        open.iter().map(|p| p.hi_khz).max(),
+    ) {
+        return Some(Allocation::Here {
+            lo_khz: lo,
+            hi_khz: hi,
+        });
+    }
+    if !ours.is_empty() {
+        return Some(Allocation::TropicsOnly);
+    }
+    let elsewhere = [Region::One, Region::Two, Region::Three]
+        .into_iter()
+        .filter(|r| all.iter().any(|p| p.regions.contains(r)))
+        .collect();
+    Some(Allocation::Elsewhere(elsewhere))
+}
+
+/// The shortwave broadcasting bands, lowest first.
+pub fn shortwave() -> impl Iterator<Item = &'static Band> {
+    BANDS.iter().filter(|b| !pieces(b).is_empty())
 }
 
 /// The grids, built once each on first use.
@@ -435,6 +545,78 @@ fn ham_70cm() -> Vec<Channel> {
     out
 }
 
+const ALL: &[Region] = &[Region::One, Region::Two, Region::Three];
+const ONE_THREE: &[Region] = &[Region::One, Region::Three];
+const THREE: &[Region] = &[Region::Three];
+
+const fn piece(lo_khz: u32, hi_khz: u32, regions: &'static [Region]) -> Piece {
+    Piece {
+        lo_khz,
+        hi_khz,
+        regions,
+        tropics_only: false,
+    }
+}
+
+const fn tropics(lo_khz: u32, hi_khz: u32) -> Piece {
+    Piece {
+        lo_khz,
+        hi_khz,
+        regions: ALL,
+        tropics_only: true,
+    }
+}
+
+/// The HF broadcasting allocations, band by band. 2300-2495, 3200-3400 and
+/// 4750-5060 kHz are the tropical bands, broadcasting only inside the
+/// Tropical Zone; 60 m stops either side of 5000 kHz, the standard
+/// frequency. 75 m and the edges of 41 m are not Region 2's.
+const SHORTWAVE: &[(&str, &[Piece])] = &[
+    ("sw_120", &[tropics(2300, 2495)]),
+    ("sw_90", &[tropics(3200, 3400)]),
+    (
+        "sw_75",
+        &[piece(3900, 3950, THREE), piece(3950, 4000, ONE_THREE)],
+    ),
+    ("sw_60", &[tropics(4750, 4995), tropics(5005, 5060)]),
+    ("sw_49", &[piece(5900, 6200, ALL)]),
+    (
+        "sw_41",
+        &[
+            piece(7200, 7300, ONE_THREE),
+            piece(7300, 7400, ALL),
+            piece(7400, 7450, ONE_THREE),
+        ],
+    ),
+    ("sw_31", &[piece(9400, 9900, ALL)]),
+    ("sw_25", &[piece(11600, 12100, ALL)]),
+    ("sw_22", &[piece(13570, 13870, ALL)]),
+    ("sw_19", &[piece(15100, 15800, ALL)]),
+    ("sw_16", &[piece(17480, 17900, ALL)]),
+    ("sw_15", &[piece(18900, 19020, ALL)]),
+    ("sw_13", &[piece(21450, 21850, ALL)]),
+    ("sw_11", &[piece(25670, 26100, ALL)]),
+];
+
+/// Every 5 kHz in a shortwave band's pieces, edges included, unnamed:
+/// broadcasters name themselves on the air.
+fn shortwave_grid(id: &str) -> Vec<Channel> {
+    let mut khz: Vec<u32> = SHORTWAVE
+        .iter()
+        .filter(|(i, _)| *i == id)
+        .flat_map(|(_, p)| p.iter())
+        .flat_map(|p| (p.lo_khz.div_ceil(5) * 5..=p.hi_khz).step_by(5))
+        .collect();
+    khz.sort_unstable();
+    khz.dedup();
+    khz.into_iter()
+        .map(|k| Channel {
+            hz: u64::from(k) * 1000,
+            name: None,
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -532,5 +714,115 @@ mod tests {
         assert!(cb.nearest(28_000_000.0).is_none());
         let air = band("aviation").unwrap();
         assert_eq!(air.next(118_000_000, true).map(|c| c.hz), Some(118_008_333));
+    }
+
+    const VIENNA: (f64, f64) = (48.21, 16.37);
+    const NEW_YORK: (f64, f64) = (40.71, -74.01);
+    const TOKYO: (f64, f64) = (35.68, 139.69);
+    const LAGOS: (f64, f64) = (6.52, 3.38);
+    const MEXICO_CITY: (f64, f64) = (19.43, -99.13);
+
+    fn sw(id: &str) -> &'static Band {
+        band(id).unwrap_or_else(|| panic!("{id} is a band"))
+    }
+
+    fn here(lo_khz: u32, hi_khz: u32) -> Option<Allocation> {
+        Some(Allocation::Here { lo_khz, hi_khz })
+    }
+
+    #[test]
+    fn the_fourteen_bands_are_itus() {
+        let got: Vec<(&str, &str, u64, u64)> = shortwave()
+            .map(|b| {
+                let c = b.channels();
+                (b.id, b.title, c[0].hz / 1000, c[c.len() - 1].hz / 1000)
+            })
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("sw_120", "120 m", 2300, 2495),
+                ("sw_90", "90 m", 3200, 3400),
+                ("sw_75", "75 m", 3900, 4000),
+                ("sw_60", "60 m", 4750, 5060),
+                ("sw_49", "49 m", 5900, 6200),
+                ("sw_41", "41 m", 7200, 7450),
+                ("sw_31", "31 m", 9400, 9900),
+                ("sw_25", "25 m", 11600, 12100),
+                ("sw_22", "22 m", 13570, 13870),
+                ("sw_19", "19 m", 15100, 15800),
+                ("sw_16", "16 m", 17480, 17900),
+                ("sw_15", "15 m", 18900, 19020),
+                ("sw_13", "13 m", 21450, 21850),
+                ("sw_11", "11 m", 25670, 26100),
+            ]
+        );
+        assert!(shortwave().all(|b| b.mode == Demodulation::Am && b.step_hz == 5_000));
+    }
+
+    #[test]
+    fn forty_one_metres_by_region() {
+        let b = sw("sw_41");
+        assert_eq!(allocation(b, Some(VIENNA)), here(7200, 7450));
+        assert_eq!(allocation(b, Some(NEW_YORK)), here(7300, 7400));
+        assert_eq!(allocation(b, Some(TOKYO)), here(7200, 7450));
+    }
+
+    #[test]
+    fn seventy_five_metres_is_not_region_two() {
+        let b = sw("sw_75");
+        assert_eq!(allocation(b, Some(VIENNA)), here(3950, 4000));
+        assert_eq!(allocation(b, Some(TOKYO)), here(3900, 4000));
+        assert_eq!(
+            allocation(b, Some(NEW_YORK)),
+            Some(Allocation::Elsewhere(vec![Region::One, Region::Three]))
+        );
+    }
+
+    #[test]
+    fn the_tropical_bands_outside_the_tropics() {
+        for id in ["sw_120", "sw_90", "sw_60"] {
+            assert_eq!(
+                allocation(sw(id), Some(VIENNA)),
+                Some(Allocation::TropicsOnly),
+                "{id}"
+            );
+            assert_eq!(
+                allocation(sw(id), Some(NEW_YORK)),
+                Some(Allocation::TropicsOnly),
+                "{id}"
+            );
+        }
+        assert_eq!(allocation(sw("sw_60"), Some(LAGOS)), here(4750, 5060));
+        assert_eq!(allocation(sw("sw_90"), Some(MEXICO_CITY)), here(3200, 3400));
+        assert_eq!(allocation(sw("sw_49"), Some(LAGOS)), here(5900, 6200));
+    }
+
+    #[test]
+    fn without_a_place_nothing_is_assumed() {
+        assert_eq!(allocation(sw("sw_41"), None), None);
+        assert_eq!(allocation(sw("aviation"), Some(VIENNA)), None);
+        assert!(pieces(sw("aviation")).is_empty());
+    }
+
+    #[test]
+    fn the_grid_is_the_raster() {
+        for b in shortwave() {
+            for c in b.channels() {
+                let khz = (c.hz / 1000) as u32;
+                assert_eq!(c.hz % 5_000, 0, "{} {}", b.id, c.hz);
+                assert!(
+                    pieces(b)
+                        .iter()
+                        .any(|p| (p.lo_khz..=p.hi_khz).contains(&khz)),
+                    "{} {khz} outside its pieces",
+                    b.id
+                );
+                assert_eq!(c.name, None);
+            }
+        }
+        // 5000 kHz is the standard frequency, between 60 m's two pieces.
+        assert!(sw("sw_60").at(5_000_000).is_none());
+        assert!(sw("sw_60").at(4_995_000).is_some() && sw("sw_60").at(5_005_000).is_some());
     }
 }
