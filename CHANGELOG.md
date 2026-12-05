@@ -12,6 +12,10 @@ field falls back to a default rather than refusing to start.
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-05
+
+Two new screens under Radio, PMR446 and Shortwave, and sound by default. Config files carry over unchanged; one optional block is added, `[shortwave]`.
+
 ### Added
 
 - Radio › Walkie-talkies › PMR446 watches all sixteen channels at once: who is talking now and their code, every channel against the last 15 minutes, the session's conversations, and the band's spectrum with a live waterfall under it. The sound follows whoever talks, or stays locked. monasd serves the same at `GET /v1/listen/watch`.
@@ -27,6 +31,7 @@ field falls back to a default rather than refusing to start.
 - The spectrum's noise floor leaves out the outer tenth of the span on each side, where the radio's anti-alias filter rolls off. On the HF+ at 1475 kS/s it read up to 50 dB low, and the level diagram showed 111 dB over the floor where 80 dB were there.
 - The waterfall keeps its history where it was on the air when the radio moves or the sample rate changes. On the Listen screens a step that retuned the radio slid the whole history sideways and left a smear across the retune, and a new rate drew the old rows over the wrong span.
 - Moving the mouse over a screen that takes the mouse no longer stalls every graph. Each cell the pointer crossed counted as input, and the screen was only redrawn after a whole quiet frame.
+- With the squelch on, the Listen screen's sound panel no longer turns red. Silence was drawn as the loudest sound the panel had seen; it is drawn cold now.
 - Clicking AM, NFM, WFM or another mode chip on a Listen screen no longer freezes the app. The click held the state locked while it asked for the new mode, and waited on itself for good. The Lab's auto-gain key froze the same way where a stage's gain in dB was not measured at the tuned frequency.
 
 ## [0.8.2] - 2026-11-28
@@ -1634,7 +1639,8 @@ sdrtop stopped being a one-radio program.
   image rejection ratio, wavelength and antenna metrics.
 - Config file with atomic save on quit, and the CLI flags that override it.
 
-[Unreleased]: https://github.com/musithang/sdrtop/compare/v0.8.2...HEAD
+[Unreleased]: https://github.com/musithang/sdrtop/compare/v0.8.3...HEAD
+[0.8.3]: https://github.com/musithang/sdrtop/compare/v0.8.2...v0.8.3
 [0.8.2]: https://github.com/musithang/sdrtop/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/musithang/sdrtop/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/musithang/sdrtop/compare/v0.7.4...v0.8.0
