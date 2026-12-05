@@ -4,7 +4,7 @@
 //! A band watched whole: which band, how the listener follows it, and what
 //! the watch worker last measured and logged.
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 use std::time::{Instant, SystemTime};
 
@@ -16,6 +16,31 @@ use crate::state::PagerFeed;
 pub const LIT_AT_DB: f64 = 12.0;
 /// The band's history kept, seconds.
 pub const HISTORY_S: f64 = 60.0;
+/// A broadcast carrier counts as heard this far over the band's floor, dB.
+pub const CARRIER_HEARD_DB: f64 = 10.0;
+/// The listened carrier's level kept, seconds.
+pub const MINUTE_S: f64 = 60.0;
+
+/// A shortwave band as it was when last watched: how many carriers were
+/// heard on it, and when.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Visit {
+    pub heard: usize,
+    pub at: SystemTime,
+}
+
+/// Keep the listened carrier's level `snr_db` at `at_s` seconds of the
+/// stream, and the last [`MINUTE_S`] before it; a time before the last kept
+/// is a stream begun again, and what came before goes.
+pub fn keep_minute(minute: &mut VecDeque<(f64, f64)>, at_s: f64, snr_db: f64) {
+    if minute.back().is_some_and(|&(t, _)| at_s < t) {
+        minute.clear();
+    }
+    minute.push_back((at_s, snr_db));
+    while minute.front().is_some_and(|&(t, _)| at_s - t > MINUTE_S) {
+        minute.pop_front();
+    }
+}
 
 /// The band's spectrum as it was measured, a row each level, oldest first;
 /// dB under full scale.
@@ -51,6 +76,14 @@ pub struct WatchState {
     /// the wall clock then, so a time on it can be told as a time of day.
     pub now_s: f64,
     pub now_wall: Option<SystemTime>,
+    /// The shortwave bands visited, by id, kept while the program runs.
+    pub visits: BTreeMap<&'static str, Visit>,
+    /// The listened carrier's level over the last [`MINUTE_S`]: seconds of
+    /// the stream, dB over the band's floor.
+    pub listened_minute: VecDeque<(f64, f64)>,
+    /// The listener is put on the band's best station once its first
+    /// levels are in.
+    pub land: bool,
     /// The feed's account.
     pub feed: PagerFeed,
 }
@@ -70,6 +103,9 @@ impl Default for WatchState {
             hold_left_s: None,
             now_s: 0.0,
             now_wall: None,
+            visits: BTreeMap::new(),
+            listened_minute: VecDeque::new(),
+            land: false,
             feed: PagerFeed::default(),
         }
     }
@@ -90,6 +126,7 @@ impl WatchState {
         *self = Self {
             band,
             since: band.map(|_| SystemTime::now()),
+            visits: std::mem::take(&mut self.visits),
             ..Self::default()
         };
     }
@@ -125,5 +162,33 @@ mod tests {
         // Another band, or none, starts over.
         w.watch(band("lpd433"));
         assert!(w.tracker.is_none() && w.skipped.is_empty());
+    }
+
+    #[test]
+    fn a_visit_is_kept_when_the_band_changes() {
+        let mut w = WatchState::default();
+        w.watch(band("sw_41"));
+        let at = SystemTime::now();
+        w.visits.insert("sw_41", Visit { heard: 15, at });
+        w.listened_minute.push_back((1.0, 20.0));
+        w.land = true;
+        w.watch(band("sw_49"));
+        assert_eq!(w.visits.get("sw_41"), Some(&Visit { heard: 15, at }));
+        assert!(w.listened_minute.is_empty() && !w.land);
+        w.watch(None);
+        assert_eq!(w.visits.len(), 1, "a visit outlives the watch");
+    }
+
+    #[test]
+    fn the_listened_minute_holds_sixty_seconds() {
+        let mut minute = VecDeque::new();
+        for k in 0..700 {
+            keep_minute(&mut minute, k as f64 * 0.1, 20.0);
+        }
+        let (first, last) = (minute.front().unwrap().0, minute.back().unwrap().0);
+        assert!((last - first - MINUTE_S).abs() < 0.11, "{first} to {last}");
+        // The stream started again: what came before is another minute.
+        keep_minute(&mut minute, 0.5, 18.0);
+        assert_eq!(minute.len(), 1);
     }
 }

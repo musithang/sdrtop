@@ -836,13 +836,30 @@ impl Engine {
                 let mut m = self.lock();
                 m.radio.frequency = tuned;
                 m.watch.watch(Some(decided.band));
-                m.listen.tuning = Some(decided.tuning);
+                if crate::signal::listen::bands::pieces(decided.band).is_empty() {
+                    m.listen.tuning = Some(decided.tuning);
+                } else {
+                    // A broadcast band is listened to station by station,
+                    // never followed; a listener already on it stays, any
+                    // other lands on its best station once it is measured.
+                    m.watch.follow = crate::signal::watch::FollowMode::Lock;
+                    let (lo, hi) = decided.band.edges().unwrap_or((0.0, 0.0));
+                    let on_band = m
+                        .listen
+                        .tuning
+                        .is_some_and(|t| (lo..=hi).contains(&(t.hz as f64)));
+                    if !on_band {
+                        m.listen.tuning = Some(decided.tuning);
+                    }
+                    m.watch.land = !on_band;
+                }
+                let listened = m.listen.tuning.unwrap_or(decided.tuning);
                 Reply::Applied {
                     detail: format!(
                         "watching {}, the radio at {:.6} MHz; listening to {}",
                         decided.band.title,
                         tuned as f64 / 1e6,
-                        listen_words(&decided.tuning)
+                        listen_words(&listened)
                     ),
                 }
             }
@@ -1530,6 +1547,74 @@ mod tests {
             panic!("applied")
         };
         assert!(reason.contains("16"), "{reason}");
+    }
+
+    fn on_hf() -> (super::super::Engine, Arc<Bench>) {
+        let (engine, bench) = engine_on(Bench::new());
+        {
+            let mut m = engine.lock();
+            m.radio.frequency = 10_000_000;
+            m.radio.config_sample_rate = 912_000.0;
+        }
+        (engine, bench)
+    }
+
+    #[test]
+    fn watching_shortwave_locks_centres_and_waits_to_land() {
+        let (engine, bench) = on_hf();
+        engine.lock().watch.follow = crate::signal::watch::FollowMode::Follow;
+        let Reply::Applied { detail } = engine.apply(watch(Some("sw_41"))) else {
+            panic!("refused")
+        };
+        assert!(detail.contains("watching 41 m"), "{detail}");
+        let band = crate::signal::listen::bands::band("sw_41").unwrap();
+        let centre = crate::signal::watch::worker::centre_for_band(band, 912_000.0)
+            .unwrap()
+            .round() as u64;
+        assert_eq!(bench.tuned.lock().unwrap().last(), Some(&centre));
+        let m = engine.snapshot();
+        assert_eq!(m.watch.follow, crate::signal::watch::FollowMode::Lock);
+        assert!(m.watch.land);
+        let t = m.listen.tuning.expect("listening");
+        assert_eq!(t.mode, crate::signal::listen::ListenMode::Am);
+        assert_eq!((t.hz, t.bandwidth_hz), (7_200_000, 9_000.0));
+    }
+
+    #[test]
+    fn a_listener_already_on_the_band_stays_where_it_is() {
+        let (engine, _) = on_hf();
+        engine.lock().listen.tuning = Some(crate::state::listen::ListenTuning {
+            mode: crate::signal::listen::ListenMode::Sam,
+            hz: 7_305_000,
+            bandwidth_hz: 6_000.0,
+            deemphasis: crate::signal::listen::Deemphasis::Us50,
+        });
+        assert!(matches!(
+            engine.apply(watch(Some("sw_41"))),
+            Reply::Applied { .. }
+        ));
+        let m = engine.snapshot();
+        let t = m.listen.tuning.unwrap();
+        assert_eq!(
+            (t.hz, t.mode),
+            (7_305_000, crate::signal::listen::ListenMode::Sam)
+        );
+        assert!(!m.watch.land);
+    }
+
+    #[test]
+    fn a_radio_that_cannot_reach_the_band_refuses_and_says_why() {
+        let (engine, bench) = on_hf();
+        std::sync::Arc::make_mut(&mut engine.lock().caps).freq_min_hz = 24_000_000;
+        let Reply::Refused { reason } = engine.apply(watch(Some("sw_41"))) else {
+            panic!("applied")
+        };
+        assert!(
+            reason.contains("41 m") && reason.contains("does not tune"),
+            "{reason}"
+        );
+        assert!(bench.tuned.lock().unwrap().is_empty());
+        assert!(engine.snapshot().watch.band.is_none());
     }
 
     fn on_31m() -> super::super::Engine {

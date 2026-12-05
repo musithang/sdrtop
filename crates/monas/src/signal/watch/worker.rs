@@ -12,6 +12,14 @@
 //!
 //! Per level: everything is worked out with no lock held, then one lock
 //! block writes it and, when the follower says so, moves the listener.
+//!
+//! **A shortwave band is carriers.** Its stations are measured carrier by
+//! carrier, a carrier counts as heard over its neighbours and
+//! [`CARRIER_HEARD_DB`] over the floor, the one on the radio's own DC never
+//! (a band wider than the radio keeps clear of DC is watched with DC on its
+//! middle, and the radio's offset there is no station). Each level updates
+//! the band's visit and the listened carrier's last minute, and once, when
+//! the watch began, puts the listener on the band's best station.
 
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
@@ -21,13 +29,17 @@ use crossbeam_channel::Receiver;
 use num_complex::Complex;
 
 use super::{
-    next_channel, watch_centre_hz, BandSpec, BandWatch, FollowMode, Measure, Tracker, REPLY_HOLD_S,
+    heard, next_channel, watch_centre_hz, BandSpec, BandWatch, FollowMode, Measure, Tracker,
+    CARRIER_HZ, REPLY_HOLD_S,
 };
 use crate::hardware::{SampleGeometry, StreamBlock};
-use crate::signal::listen::bands::Band;
+use crate::signal::listen::bands::{pieces, Band};
 use crate::signal::listen::SquelchKind;
 use crate::signal::stream::plan_block;
-use crate::state::watch::{BandHistory, HISTORY_S, LIT_AT_DB};
+use crate::sked::Broadcast;
+use crate::state::watch::{
+    keep_minute, BandHistory, Visit, CARRIER_HEARD_DB, HISTORY_S, LIT_AT_DB,
+};
 use crate::state::SdrMetrics;
 
 /// The watch feed's consumer. See the module comment.
@@ -78,6 +90,9 @@ struct Session {
     broken: bool,
     /// The band's history, a row each level.
     history: BandHistory,
+    /// The listened carrier's last minute, and the frequency it is of.
+    minute: std::collections::VecDeque<(f64, f64)>,
+    minute_of: Option<u64>,
 }
 
 /// What a level is decided against, read in one lock block.
@@ -94,6 +109,8 @@ struct Asked {
     lit_at_default: bool,
     listened_hz: Option<u64>,
     tone_hz: Option<f32>,
+    land: bool,
+    position: Option<(f64, f64)>,
 }
 
 impl Session {
@@ -109,6 +126,8 @@ impl Session {
             clock_s: 0.0,
             broken: false,
             history: BandHistory::default(),
+            minute: std::collections::VecDeque::new(),
+            minute_of: None,
         }
     }
 
@@ -136,6 +155,8 @@ impl Session {
                 lit_at_default,
                 listened_hz: m.listen.tuning.map(|t| t.hz),
                 tone_hz: m.listen.heard.as_ref().and_then(|h| h.tone_hz),
+                land: m.watch.land,
+                position: m.home.position(),
             }
         };
         let plan = plan_block(b.seq, b.gap_before, self.last_seq, self.drop_ref);
@@ -188,6 +209,7 @@ impl Session {
             return;
         };
         let row_s = watch.level_every_s();
+        let bin_hz = watch.bin_hz();
         let Some((_, tracker)) = &mut self.log else {
             return;
         };
@@ -205,7 +227,13 @@ impl Session {
             .and_then(|l| tracker.last_end_s(l))
             .map(|end| REPLY_HOLD_S - (at_s - end))
             .filter(|left| *left > 0.0);
-        let published = Arc::new(tracker.clone());
+        let shortwave = (!pieces(asked.band).is_empty())
+            .then(|| self.carriers(&asked, &levels, b.centre_hz, bin_hz, listened, at_s));
+        let published = Arc::new(
+            self.log
+                .as_ref()
+                .map_or_else(|| Tracker::new(channels.len()), |(_, t)| t.clone()),
+        );
         self.keep(&levels.spectrum_dbfs, row_s);
         let history = self.history.clone();
 
@@ -223,6 +251,18 @@ impl Session {
         m.watch.hold_left_s = hold_left_s;
         m.watch.now_s = at_s;
         m.watch.now_wall = Some(SystemTime::now());
+        if let Some(sw) = shortwave {
+            m.watch.visits.insert(asked.band.id, sw.visit);
+            m.watch.listened_minute = sw.minute;
+            if asked.land && m.watch.land {
+                m.watch.land = false;
+                if let Some(ch) = sw.land {
+                    if m.listen.tuning.map(|t| t.hz) == asked.listened_hz {
+                        let _ = crate::engine::command::retune_within_span(&mut m, channels[ch].hz);
+                    }
+                }
+            }
+        }
         if let Some(ch) = next {
             // Only while the listener is where this was decided for.
             if m.listen.tuning.map(|t| t.hz) == asked.listened_hz {
@@ -232,7 +272,64 @@ impl Session {
     }
 }
 
+/// What a shortwave band's level comes to, worked out with no lock held.
+struct Carriers {
+    visit: Visit,
+    minute: std::collections::VecDeque<(f64, f64)>,
+    /// Where the listener lands, when the watch is to land it.
+    land: Option<usize>,
+}
+
 impl Session {
+    /// The carriers heard on a shortwave band's level, its visit, the
+    /// listened carrier's minute and where to land.
+    fn carriers(
+        &mut self,
+        asked: &Asked,
+        levels: &super::Levels,
+        centre_hz: u64,
+        bin_hz: f64,
+        listened: Option<usize>,
+        at_s: f64,
+    ) -> Carriers {
+        let channels = asked.band.channels();
+        let on_dc =
+            |i: usize| (channels[i].hz as f64 - centre_hz as f64).abs() <= CARRIER_HZ + bin_hz;
+        let lit: Vec<bool> = (0..channels.len())
+            .map(|i| !on_dc(i) && heard(levels, i, CARRIER_HEARD_DB))
+            .collect();
+        let snr: Vec<Option<f64>> = levels
+            .channels
+            .iter()
+            .map(|c| c.map(|c| c.snr_db))
+            .collect();
+        let listened_hz = listened.map(|l| channels[l].hz);
+        if listened_hz != self.minute_of {
+            self.minute.clear();
+            self.minute_of = listened_hz;
+        }
+        if let Some(s) = listened.and_then(|l| snr[l]) {
+            keep_minute(&mut self.minute, at_s, s);
+        }
+        let land = asked.land.then(|| {
+            let (lo, hi) = asked.band.edges().unwrap_or((0.0, 0.0));
+            let on_air = crate::sked::schedule().on_air(
+                (lo / 1e3) as f32,
+                (hi / 1e3) as f32,
+                SystemTime::now(),
+            );
+            landing(&snr, &lit, &on_air, asked.position, channels)
+        });
+        Carriers {
+            visit: Visit {
+                heard: lit.iter().filter(|&&h| h).count(),
+                at: SystemTime::now(),
+            },
+            minute: self.minute.clone(),
+            land: land.flatten(),
+        }
+    }
+
     /// Keep a level's spectrum as the history's newest row, `row_s` of the
     /// stream long. Rows of another width or length (the radio's rate
     /// changed) start the history again.
@@ -253,16 +350,62 @@ impl Session {
     }
 }
 
-/// The band as the band watch takes it.
+/// Where a shortwave watch puts the listener: on the strongest carrier
+/// heard; with none heard, on the first broadcast on the air aimed at where
+/// the listener is, on a channel the radio holds; with neither, nowhere.
+pub(crate) fn landing(
+    snr: &[Option<f64>],
+    heard: &[bool],
+    on_air: &[&Broadcast],
+    position: Option<(f64, f64)>,
+    channels: &[crate::signal::listen::bands::Channel],
+) -> Option<usize> {
+    let strongest = (0..heard.len()).filter(|&i| heard[i]).max_by(|&a, &b| {
+        let s = |i: usize| snr.get(i).copied().flatten().unwrap_or(f64::MIN);
+        s(a).total_cmp(&s(b))
+    });
+    if strongest.is_some() {
+        return strongest;
+    }
+    let (lat, lon) = position?;
+    on_air
+        .iter()
+        .filter(|b| crate::sked::aims_at(b.target, lat, lon))
+        .find_map(|b| {
+            let hz = (f64::from(b.khz) * 1e3).round() as u64;
+            channels
+                .iter()
+                .position(|c| c.hz == hz)
+                .filter(|&i| snr.get(i).copied().flatten().is_some())
+        })
+}
+
+/// A carrier's raster bin, Hz: fine enough to tell a carrier from the
+/// sidebands 5 kHz off it.
+const CARRIER_BIN_HZ: f64 = 250.0;
+/// A channel of voice's bin, Hz.
+const CHANNEL_BIN_HZ: f64 = 1_000.0;
+
+/// The band as the band watch takes it: a shortwave band by its carriers,
+/// any other by its channels.
 fn spec_of(band: &'static Band) -> Option<BandSpec> {
     let (lo_hz, hi_hz) = band.edges()?;
+    let shortwave = !pieces(band).is_empty();
     Some(BandSpec {
         lo_hz,
         hi_hz,
         channels_hz: band.channels().iter().map(|c| c.hz as f64).collect(),
         channel_width_hz: band.bandwidth_hz,
-        bin_hz: 1_000.0,
-        measure: Measure::Channel,
+        bin_hz: if shortwave {
+            CARRIER_BIN_HZ
+        } else {
+            CHANNEL_BIN_HZ
+        },
+        measure: if shortwave {
+            Measure::Carrier
+        } else {
+            Measure::Channel
+        },
     })
 }
 
@@ -474,5 +617,123 @@ mod tests {
         session.block(&bs[0], &state);
         let m = state.into_inner().unwrap();
         assert!(m.watch.tracker.is_none_or(|t| t.calls().is_empty()));
+    }
+
+    const SW_RATE: f64 = 912_000.0;
+
+    /// Noise at the shortwave rate, a carrier at each `(hz, amplitude)`, and
+    /// `dc` added to every sample as a radio's own offset.
+    fn sw_air(centre: u64, carriers: &[(f64, f32)], dc: f32, secs: f64) -> Vec<Complex<f32>> {
+        let n = (secs * SW_RATE) as usize;
+        let mut rng = crate::signal::dsp::testkit::Rng::new(9);
+        let mut x = rng.noise(n, 1e-6);
+        for (i, z) in x.iter_mut().enumerate() {
+            let t = i as f64 / SW_RATE;
+            *z += Complex::new(dc, 0.0);
+            for &(hz, a) in carriers {
+                *z += Complex::from_polar(a, (TAU * (hz - centre as f64) * t) as f32);
+            }
+        }
+        x
+    }
+
+    fn sw_blocks(iq: &[Complex<f32>], centre: u64) -> Vec<StreamBlock> {
+        blocks(iq, centre)
+            .into_iter()
+            .map(|b| StreamBlock {
+                rate_hz: SW_RATE,
+                ..b
+            })
+            .collect()
+    }
+
+    fn sw_watching(id: &str) -> (SdrMetrics, u64) {
+        let band = crate::signal::listen::bands::band(id).unwrap();
+        let centre = centre_for_band(band, SW_RATE).unwrap().round() as u64;
+        let mut m = SdrMetrics::fixture();
+        m.radio.frequency = centre;
+        m.radio.config_sample_rate = SW_RATE;
+        m.watch.watch(Some(band));
+        m.watch.follow = FollowMode::Lock;
+        m.watch.land = true;
+        m.listen.tuning = Some(ListenTuning {
+            mode: ListenMode::Am,
+            hz: band.start_hz,
+            bandwidth_hz: 9_000.0,
+            deemphasis: Deemphasis::Us50,
+        });
+        (m, centre)
+    }
+
+    #[test]
+    fn the_listener_lands_on_the_strongest_and_the_visit_is_counted() {
+        let (m, centre) = sw_watching("sw_41");
+        let iq = sw_air(
+            centre,
+            &[(7_215_000.0, 0.02), (7_305_000.0, 0.01)],
+            0.0,
+            0.5,
+        );
+        let m = run(m, &sw_blocks(&iq, centre));
+        assert_eq!(m.listen.tuning.unwrap().hz, 7_215_000);
+        assert!(!m.watch.land, "landed once");
+        assert_eq!(m.watch.visits.get("sw_41").map(|v| v.heard), Some(2));
+        assert!(!m.watch.listened_minute.is_empty());
+    }
+
+    #[test]
+    fn a_carrier_on_the_radios_dc_is_not_counted() {
+        // 19 m is wider than the radio keeps clear of DC: it sits on the
+        // band's middle, and its own offset there is no station.
+        let (m, centre) = sw_watching("sw_19");
+        assert_eq!(centre, 15_450_000);
+        let iq = sw_air(centre, &[], 0.05, 0.5);
+        let m = run(m, &sw_blocks(&iq, centre));
+        assert_eq!(m.watch.visits.get("sw_19").map(|v| v.heard), Some(0));
+        assert_eq!(m.listen.tuning.unwrap().hz, 15_100_000, "nowhere to land");
+    }
+
+    fn broadcast(khz: f32, target: &'static str) -> crate::sked::Broadcast {
+        crate::sked::Broadcast {
+            khz,
+            start_min: 0,
+            end_min: 1440,
+            days: crate::sked::Days::Every,
+            from: None,
+            until: None,
+            country: "ROU",
+            station: "A Station",
+            language: "English",
+            target,
+            site: None,
+        }
+    }
+
+    #[test]
+    fn with_nothing_heard_it_lands_on_a_broadcast_aimed_here() {
+        let band = crate::signal::listen::bands::band("sw_41").unwrap();
+        let channels = band.channels();
+        let none: Vec<bool> = vec![false; channels.len()];
+        let quiet: Vec<Option<f64>> = vec![Some(0.0); channels.len()];
+        let (far, near) = (broadcast(7_220.0, "FE"), broadcast(7_325.0, "Eu"));
+        let on = [&far, &near];
+        let vienna = Some((48.21, 16.37));
+        let at = |khz: u64| channels.iter().position(|c| c.hz == khz * 1000);
+        assert_eq!(landing(&quiet, &none, &on, vienna, channels), at(7_325));
+        assert_eq!(
+            landing(&quiet, &none, &on, None, channels),
+            None,
+            "no place, nothing aimed"
+        );
+        let mut heard = none.clone();
+        heard[at(7_400).unwrap()] = true;
+        let snr: Vec<Option<f64>> = (0..channels.len())
+            .map(|i| heard[i].then_some(25.0))
+            .collect();
+        assert_eq!(
+            landing(&snr, &heard, &on, vienna, channels),
+            at(7_400),
+            "heard first"
+        );
     }
 }
