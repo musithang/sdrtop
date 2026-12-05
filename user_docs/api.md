@@ -269,6 +269,7 @@ The listening readings, for their route.
 | `pilot_hz` | number or absent | The broadcast pilot's deviation, Hz, while it is followed. |
 | `gain_db` | number or absent | What the AM demodulator added to bring the carrier to full scale, dB. |
 | `tone_hz` | number or absent | The CTCSS tone on the channel, Hz. |
+| `sync` | [`CarrierLock`](#carrierlock) or absent | Sync AM's loop on the carrier. |
 | `peak_dbfs` | number or absent | The loudest sample of the last block's sound after the squelch, dB under full scale. |
 | `volume` | number | The sound's level, from silence at 0 to full scale at 1. |
 | `muted` | boolean | Whether the sound is muted, whatever the volume. |
@@ -401,7 +402,7 @@ What is to be heard, as the listen command takes it.
 |---|---|---|
 | `mode` | [`Demodulation`](#demodulation) | How the channel is turned into sound. |
 | `hz` | integer | The listening frequency, Hz. |
-| `bandwidth_hz` | number or null | The channel's width edge to edge, Hz; the mode's own when left out (AM 8 kHz, NFM 12.5 kHz, WFM 200 kHz, LSB and USB 2.7 kHz, CW 500 Hz). A sideband's passband starts 300 Hz from the carrier and is this wide. |
+| `bandwidth_hz` | number or null | The channel's width edge to edge, Hz; the mode's own when left out (AM and SAM 8 kHz, NFM 12.5 kHz, WFM 200 kHz, LSB and USB 2.7 kHz, CW 500 Hz). A sideband's passband starts 300 Hz from the carrier and is this wide. |
 | `deemphasis_us` | integer or null | Broadcast FM's de-emphasis, 50 or 75 µs; 50 when left out, as Europe and most of the world transmit. Only WFM uses it. |
 
 ### SquelchSetting
@@ -800,6 +801,15 @@ Whether the squelch lets the sound through, and why.
 | `open` | boolean | Whether the sound goes through. |
 | `why` | string | Why it is open or shut: the level it stands at against the one it opens at, the tone heard or missing. |
 
+### CarrierLock
+
+Where sync AM's loop stands on the carrier.
+
+| Field | Type | |
+|---|---|---|
+| `locked` | boolean | Whether the loop holds the carrier in phase; when it does not, the sound is the envelope's. |
+| `offset_hz` | number | How far the carrier is off the listening frequency, Hz. |
+
 ### OutputView
 
 Where the sound stands on its way out.
@@ -1105,7 +1115,7 @@ An absolute frequency span, Hz.
 
 How a channel is turned into sound.
 
-One of: `"am"`, `"nfm"`, `"wfm"`, `"lsb"`, `"usb"`, `"cw"`.
+One of: `"am"`, `"nfm"`, `"wfm"`, `"lsb"`, `"usb"`, `"cw"`, `"sam"`.
 
 ### server::Feed
 

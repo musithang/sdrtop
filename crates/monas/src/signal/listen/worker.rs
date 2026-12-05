@@ -374,6 +374,7 @@ impl Session {
                     pilot_hz: s.pilot_hz,
                     gain_db: s.gain_db,
                     tone_hz: s.tone_hz,
+                    sync: s.sync,
                     peak_dbfs: (peak > 0.0).then(|| 20.0 * f64::from(peak).log10()),
                 });
                 chain

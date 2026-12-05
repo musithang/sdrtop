@@ -32,6 +32,9 @@ pub enum Demodulation {
     Usb,
     /// Morse, heard as a 700 Hz tone keyed as the carrier is.
     Cw,
+    /// Sync AM: AM detected against its own carrier, which a fade does not
+    /// distort; short-wave broadcasting.
+    Sam,
 }
 
 impl From<Demodulation> for ListenMode {
@@ -43,6 +46,7 @@ impl From<Demodulation> for ListenMode {
             Demodulation::Lsb => ListenMode::Lsb,
             Demodulation::Usb => ListenMode::Usb,
             Demodulation::Cw => ListenMode::Cw,
+            Demodulation::Sam => ListenMode::Sam,
         }
     }
 }
@@ -56,6 +60,7 @@ impl From<ListenMode> for Demodulation {
             ListenMode::Lsb => Demodulation::Lsb,
             ListenMode::Usb => Demodulation::Usb,
             ListenMode::Cw => Demodulation::Cw,
+            ListenMode::Sam => Demodulation::Sam,
         }
     }
 }
@@ -68,7 +73,7 @@ pub struct ListenSetting {
     /// The listening frequency, Hz.
     pub hz: u64,
     /// The channel's width edge to edge, Hz; the mode's own when left out
-    /// (AM 8 kHz, NFM 12.5 kHz, WFM 200 kHz, LSB and USB 2.7 kHz, CW
+    /// (AM and SAM 8 kHz, NFM 12.5 kHz, WFM 200 kHz, LSB and USB 2.7 kHz, CW
     /// 500 Hz). A sideband's passband starts 300 Hz from the carrier and is
     /// this wide.
     pub bandwidth_hz: Option<f64>,
@@ -205,6 +210,7 @@ pub fn name(d: Demodulation) -> &'static str {
         Demodulation::Lsb => "LSB",
         Demodulation::Usb => "USB",
         Demodulation::Cw => "CW",
+        Demodulation::Sam => "SAM",
     }
 }
 
@@ -290,5 +296,16 @@ mod tests {
         let l: ListenSetting = serde_json::from_str(r#"{"mode":"wfm","hz":100000000}"#).unwrap();
         assert_eq!(l.mode, Demodulation::Wfm);
         assert_eq!(l.bandwidth_hz, None);
+    }
+
+    #[test]
+    fn sam_is_a_word_the_api_takes() {
+        let l: ListenSetting = serde_json::from_str(r#"{"mode":"sam","hz":7205000}"#).unwrap();
+        assert_eq!(l.mode, Demodulation::Sam);
+        assert_eq!(ListenMode::from(Demodulation::Sam), ListenMode::Sam);
+        assert_eq!(Demodulation::from(ListenMode::Sam), Demodulation::Sam);
+        assert_eq!(name(Demodulation::Sam), "SAM");
+        let t = l.resolve(912_000.0).unwrap();
+        assert_eq!(t.bandwidth_hz, ListenMode::Sam.default_bandwidth_hz());
     }
 }

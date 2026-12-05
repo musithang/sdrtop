@@ -213,6 +213,7 @@ mod tests {
             pilot_hz: None,
             gain_db: None,
             tone_hz: Some(88.5),
+            sync: None,
             peak_dbfs: None,
         });
         let state = Arc::new(Mutex::new(m));

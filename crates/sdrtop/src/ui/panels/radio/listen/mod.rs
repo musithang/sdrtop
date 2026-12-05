@@ -78,7 +78,7 @@ pub fn steps(mode: Demodulation) -> &'static [u64] {
     match mode {
         Demodulation::Wfm => &[100_000, 50_000, 200_000],
         Demodulation::Nfm => &[12_500, 6_250, 25_000, 5_000],
-        Demodulation::Am => &[25_000, 10_000, 9_000, 5_000, 1_000],
+        Demodulation::Am | Demodulation::Sam => &[25_000, 10_000, 9_000, 5_000, 1_000],
         Demodulation::Lsb | Demodulation::Usb => &[100, 10, 1_000],
         Demodulation::Cw => &[10, 100, 1, 1_000],
     }
@@ -89,7 +89,7 @@ pub fn bandwidths(mode: Demodulation) -> &'static [f64] {
     match mode {
         Demodulation::Wfm => &[200_000.0, 150_000.0, 250_000.0, 100_000.0],
         Demodulation::Nfm => &[12_500.0, 6_250.0, 25_000.0],
-        Demodulation::Am => &[8_000.0, 5_000.0, 10_000.0, 3_000.0],
+        Demodulation::Am | Demodulation::Sam => &[8_000.0, 5_000.0, 10_000.0, 3_000.0],
         Demodulation::Lsb | Demodulation::Usb => &[2_700.0, 2_400.0, 3_000.0, 1_800.0, 3_600.0],
         Demodulation::Cw => &[500.0, 250.0, 1_000.0, 200.0],
     }
@@ -292,6 +292,7 @@ pub(crate) mod sample {
             pilot_hz: Some(6_661.6),
             gain_db: None,
             tone_hz: None,
+            sync: None,
             peak_dbfs: Some(-5.0),
         });
         m.listen.rds = Some(ListenRds {

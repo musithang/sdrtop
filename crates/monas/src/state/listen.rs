@@ -41,6 +41,8 @@ pub struct Heard {
     pub gain_db: Option<f32>,
     /// The CTCSS tone on the channel, Hz.
     pub tone_hz: Option<f32>,
+    /// Sync AM's loop on the carrier.
+    pub sync: Option<crate::signal::listen::SyncLock>,
     /// The loudest sample of the block's sound after the squelch, dB under
     /// full scale; None for a block of silence.
     pub peak_dbfs: Option<f64>,

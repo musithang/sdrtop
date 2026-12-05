@@ -94,6 +94,10 @@ pub enum ListenMode {
     Usb,
     /// Morse: a carrier keyed on and off, heard as a tone of [`CW_PITCH_HZ`].
     Cw,
+    /// Sync AM: AM detected against its own carrier, followed by a
+    /// phase-locked loop, so a carrier that fades under its sidebands does
+    /// not distort the sound as the envelope does.
+    Sam,
 }
 
 /// The pitch a Morse carrier is heard at: the beat between the carrier and
@@ -132,7 +136,7 @@ impl ListenMode {
     /// quarter of it wide.
     pub fn channel_rate_hz(self) -> f64 {
         match self {
-            Self::Am => 24_000.0,
+            Self::Am | Self::Sam => 24_000.0,
             Self::Nfm => 48_000.0,
             Self::Wfm => 384_000.0,
             Self::Lsb | Self::Usb => 12_000.0,
@@ -146,7 +150,7 @@ impl ListenMode {
     /// Morse signal with room for its drift.
     pub fn default_bandwidth_hz(self) -> f64 {
         match self {
-            Self::Am => 8_000.0,
+            Self::Am | Self::Sam => 8_000.0,
             Self::Nfm => 12_500.0,
             Self::Wfm => 200_000.0,
             Self::Lsb | Self::Usb => 2_700.0,
@@ -157,7 +161,7 @@ impl ListenMode {
     /// The narrowest and widest bandwidth the mode takes, in Hz.
     pub fn bandwidth_range_hz(self) -> (f64, f64) {
         match self {
-            Self::Am => (3_000.0, 10_000.0),
+            Self::Am | Self::Sam => (3_000.0, 10_000.0),
             Self::Nfm => (5_000.0, 25_000.0),
             Self::Wfm => (100_000.0, 250_000.0),
             Self::Lsb | Self::Usb => (1_800.0, 3_600.0),
@@ -519,13 +523,14 @@ mod tests {
         assert_eq!(centre_for(100.1e6, 100e6, 250e3, 250e3), None);
     }
 
-    const MODES: [ListenMode; 6] = [
+    const MODES: [ListenMode; 7] = [
         ListenMode::Am,
         ListenMode::Nfm,
         ListenMode::Wfm,
         ListenMode::Lsb,
         ListenMode::Usb,
         ListenMode::Cw,
+        ListenMode::Sam,
     ];
 
     fn tone(rate: f64, hz: f64, seconds: f64) -> Vec<Complex<f32>> {

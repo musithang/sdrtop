@@ -538,6 +538,7 @@ mod tests {
             pilot_hz: None,
             gain_db: None,
             tone_hz: Some(100.0),
+            sync: None,
             peak_dbfs: None,
         });
         let w = watch(&m, clock()).readings;

@@ -463,7 +463,11 @@ impl Panel for ListenPanel {
                     );
                 }
             }
-            Demodulation::Am | Demodulation::Lsb | Demodulation::Usb | Demodulation::Cw => {
+            Demodulation::Am
+            | Demodulation::Sam
+            | Demodulation::Lsb
+            | Demodulation::Usb
+            | Demodulation::Cw => {
                 if let Some(gain) = r.gain_db.value() {
                     put_fit(
                         buf,

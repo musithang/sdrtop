@@ -44,6 +44,19 @@ pub struct Sound {
     /// decoder reads. WFM only; empty otherwise.
     pub mpx: Vec<f32>,
     pub mpx_rate_hz: f64,
+    /// Sync AM's carrier lock; None in every other mode.
+    pub sync: Option<SyncLock>,
+}
+
+/// Where sync AM's loop stands on the carrier.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SyncLock {
+    /// Whether the loop holds the carrier in phase; when it does not, the
+    /// sound is the envelope's.
+    pub locked: bool,
+    /// How far the carrier is off the channel's centre, Hz, as the loop
+    /// follows it.
+    pub offset_hz: f64,
 }
 
 /// Broadcast FM's peak deviation, the swing full scale stands for (ITU-R
@@ -97,6 +110,18 @@ const AM_CARRIER_HZ: f64 = 5.0;
 /// the programme around the pilot, wide enough to lock in a tenth of a second.
 const PILOT_LOOP_HZ: f64 = 10.0;
 const PILOT_LOOP_DAMPING: f64 = 0.707;
+/// Sync AM's loop: wide enough to pull in a carrier some 40 Hz off (a
+/// broadcaster's drift and a receiver's error together) in a fraction of a
+/// second, narrow enough that the programme around the carrier does not
+/// move it.
+const SAM_LOOP_HZ: f64 = 30.0;
+const SAM_LOOP_DAMPING: f64 = 0.707;
+/// How fast the lock is read: over about a tenth of a second.
+const SAM_LOCK_HZ: f64 = 10.0;
+/// The lock's limits: the carrier's phase within atan(0.25), about 14
+/// degrees, and its share of the channel's magnitude.
+const SAM_LOCK_TAN: f64 = 0.25;
+const SAM_CARRIER_SHARE: f64 = 0.2;
 /// How fast the pilot's level is followed.
 const PILOT_LEVEL_HZ: f64 = 5.0;
 
@@ -156,6 +181,128 @@ fn turn_hz(z: Complex<f32>, previous: Complex<f32>, rate: f64) -> f64 {
 struct Am {
     carrier: Option<f64>,
     follow: f64,
+}
+
+impl Am {
+    /// The most the carrier is amplified, as a ratio.
+    fn ceiling() -> f64 {
+        10f64.powf(AM_MAX_GAIN_DB / 20.0)
+    }
+
+    /// The gain that brings a carrier of `carrier` up to full scale.
+    fn gain(carrier: f64) -> f64 {
+        if carrier > 0.0 {
+            (1.0 / carrier).min(Self::ceiling())
+        } else {
+            Self::ceiling()
+        }
+    }
+
+    /// One sample of the channel, detected on its envelope.
+    fn sample(&mut self, z: Complex<f32>) -> f64 {
+        let envelope = z.norm() as f64;
+        let carrier = self.carrier.get_or_insert(envelope);
+        *carrier += self.follow * (envelope - *carrier);
+        (envelope - *carrier) * Self::gain(*carrier)
+    }
+
+    fn gain_db(&self) -> Option<f32> {
+        self.carrier.map(|c| (20.0 * Self::gain(c).log10()) as f32)
+    }
+}
+
+/// Sync AM: a phase-locked loop on the carrier, the channel turned so the
+/// carrier lies on the real axis, and the real part heard. Both sidebands of
+/// AM lie on the carrier's axis, so the real part is the programme whatever
+/// the carrier's own level does; the envelope, by contrast, folds the
+/// programme over itself once a fade takes the carrier under its sidebands.
+struct Sam {
+    /// The envelope detector, run beside the loop: what is heard while the
+    /// loop does not hold the carrier.
+    envelope: Am,
+    phase: f64,
+    /// The loop's frequency, radians a sample: how far the carrier is off.
+    step: f64,
+    kp: f64,
+    ki: f64,
+    /// The channel's mean magnitude: the phase detector is divided by it, so
+    /// the loop's gain does not change as the signal fades.
+    level: Option<f64>,
+    /// The carrier on the real axis, followed as the envelope's carrier is.
+    carrier: Option<f64>,
+    follow: f64,
+    /// The turned channel's mean, in phase and in quadrature: what the lock
+    /// is read from.
+    i: f64,
+    q: f64,
+    mean: f64,
+}
+
+impl Sam {
+    fn new(rate: f64) -> Self {
+        let wn = std::f64::consts::TAU * SAM_LOOP_HZ / rate;
+        Self {
+            envelope: Am {
+                carrier: None,
+                follow: one_pole(rate, AM_CARRIER_HZ),
+            },
+            phase: 0.0,
+            step: 0.0,
+            kp: 2.0 * SAM_LOOP_DAMPING * wn,
+            ki: wn * wn,
+            level: None,
+            carrier: None,
+            follow: one_pole(rate, AM_CARRIER_HZ),
+            i: 0.0,
+            q: 0.0,
+            mean: one_pole(rate, SAM_LOCK_HZ),
+        }
+    }
+
+    /// Whether the loop holds the carrier: the turned channel's mean lies
+    /// on the real axis, within about 14 degrees, and is a carrier and not
+    /// the noise's drift (a fifth of the channel's mean magnitude or more).
+    fn locked(&self) -> bool {
+        let level = self.level.unwrap_or(0.0);
+        self.i > 0.0 && self.q.abs() < SAM_LOCK_TAN * self.i && self.i > SAM_CARRIER_SHARE * level
+    }
+
+    fn sample(&mut self, z: Complex<f32>) -> f64 {
+        let heard = self.envelope.sample(z);
+        let (sin, cos) = self.phase.sin_cos();
+        let (re, im) = (z.re as f64, z.im as f64);
+        let (yr, yi) = (re * cos + im * sin, im * cos - re * sin);
+        let level = self.level.get_or_insert(z.norm() as f64);
+        *level += self.mean * (z.norm() as f64 - *level);
+        let error = if *level > 0.0 { yi / *level } else { 0.0 };
+        self.step += self.ki * error;
+        self.phase = (self.phase + self.step + self.kp * error).rem_euclid(std::f64::consts::TAU);
+        self.i += self.mean * (yr - self.i);
+        self.q += self.mean * (yi - self.q);
+        let carrier = self.carrier.get_or_insert(yr);
+        *carrier += self.follow * (yr - *carrier);
+        let carrier = *carrier;
+        if self.locked() {
+            (yr - carrier) * Am::gain(carrier)
+        } else {
+            heard
+        }
+    }
+
+    fn lock(&self, rate: f64) -> SyncLock {
+        SyncLock {
+            locked: self.locked(),
+            offset_hz: self.step * rate / std::f64::consts::TAU,
+        }
+    }
+
+    fn gain_db(&self) -> Option<f32> {
+        if self.locked() {
+            self.carrier.map(|c| (20.0 * Am::gain(c).log10()) as f32)
+        } else {
+            self.envelope.gain_db()
+        }
+    }
 }
 
 struct Nfm {
@@ -316,6 +463,7 @@ struct Product {
 
 enum Kind {
     Am(Am),
+    Sam(Box<Sam>),
     Product(Box<Product>),
     Nfm(Box<Nfm>),
     Wfm(Box<Wfm>),
@@ -346,6 +494,7 @@ impl Demodulator {
         }
         let rate = channel_rate_hz;
         let (kind, audio_hz) = match mode {
+            ListenMode::Sam => (Kind::Sam(Box::new(Sam::new(rate))), rate),
             ListenMode::Am => (
                 Kind::Am(Am {
                     carrier: None,
@@ -436,26 +585,17 @@ impl Demodulator {
         sound.tone_hz = None;
         sound.mpx.clear();
         sound.mpx_rate_hz = self.rate_hz;
+        sound.sync = None;
         let rate = self.rate_hz;
         match &mut self.kind {
             Kind::Am(am) => {
-                let ceiling = 10f64.powf(AM_MAX_GAIN_DB / 20.0);
-                let gain = |carrier: f64| {
-                    if carrier > 0.0 {
-                        (1.0 / carrier).min(ceiling)
-                    } else {
-                        ceiling
-                    }
-                };
-                for z in iq {
-                    let envelope = z.norm() as f64;
-                    let carrier = am.carrier.get_or_insert(envelope);
-                    *carrier += am.follow * (envelope - *carrier);
-                    sound
-                        .left
-                        .push(((envelope - *carrier) * gain(*carrier)) as f32);
-                }
-                sound.gain_db = am.carrier.map(|c| (20.0 * gain(c).log10()) as f32);
+                sound.left.extend(iq.iter().map(|&z| am.sample(z) as f32));
+                sound.gain_db = am.gain_db();
+            }
+            Kind::Sam(sam) => {
+                sound.left.extend(iq.iter().map(|&z| sam.sample(z) as f32));
+                sound.gain_db = sam.gain_db();
+                sound.sync = Some(sam.lock(rate));
             }
             Kind::Product(ssb) => {
                 let ceiling = 10f64.powf(AM_MAX_GAIN_DB / 20.0);
@@ -543,6 +683,7 @@ impl Demodulator {
         let rate = self.rate_hz;
         match &mut self.kind {
             Kind::Am(am) => am.carrier = None,
+            Kind::Sam(sam) => **sam = Sam::new(rate),
             Kind::Product(ssb) => {
                 ssb.shift.reset();
                 ssb.peak = None;
@@ -926,5 +1067,116 @@ mod tests {
     fn a_channel_too_slow_for_its_mode_is_refused() {
         assert!(Demodulator::new(ListenMode::Wfm, 100_000.0, 200_000.0, Deemphasis::Us50).is_err());
         assert!(Demodulator::new(ListenMode::Nfm, 8_000.0, 12_500.0, Deemphasis::Us50).is_err());
+    }
+
+    /// An AM signal at 24 kS/s: a carrier `offset_hz` off the channel's
+    /// centre at `carrier(t)` times full level, and a 1 kHz tone on both
+    /// sidebands at `depth` of the full carrier.
+    fn am_signal(
+        seconds: f64,
+        offset_hz: f64,
+        depth: f64,
+        carrier: impl Fn(f64) -> f64,
+    ) -> Vec<Complex<f32>> {
+        let rate = 24_000.0;
+        (0..(rate * seconds) as usize)
+            .map(|n| {
+                let t = n as f64 / rate;
+                let a = 0.3 * (carrier(t) + depth * (TAU * 1_000.0 * t).cos());
+                let p = TAU * offset_hz * t + 0.7;
+                Complex::new((a * p.cos()) as f32, (a * p.sin()) as f32)
+            })
+            .collect()
+    }
+
+    /// The second and third harmonics of the 1 kHz tone against it.
+    fn distortion(x: &[f32], rate: f64) -> f64 {
+        let h = |k: f64| level(x, rate, 1_000.0 * k);
+        (h(2.0).powi(2) + h(3.0).powi(2)).sqrt() / h(1.0)
+    }
+
+    #[test]
+    fn sam_gives_back_its_tone() {
+        let iq = am_signal(1.0, 0.0, 0.3, |_| 1.0);
+        let am = sound_of(ListenMode::Am, 24_000.0, 9_000.0, &iq);
+        let sam = sound_of(ListenMode::Sam, 24_000.0, 9_000.0, &iq);
+        let (a, s) = (
+            level(&am.left, am.rate_hz, 1_000.0),
+            level(&sam.left, sam.rate_hz, 1_000.0),
+        );
+        assert!(db(s / a).abs() < 1.0, "AM {a}, SAM {s}");
+        assert_eq!(am.sync, None, "only sync AM reports a lock");
+    }
+
+    #[test]
+    fn sam_locks_to_an_offset_carrier_and_says_how_far() {
+        let iq = am_signal(1.0, 40.0, 0.3, |_| 1.0);
+        let mut demod =
+            Demodulator::new(ListenMode::Sam, 24_000.0, 9_000.0, Deemphasis::Us50).unwrap();
+        let mut sound = Sound::default();
+        let half = iq.len() / 2;
+        demod.process(&iq[..half], &mut sound);
+        let lock = sound.sync.expect("sync AM reports its lock");
+        assert!(lock.locked, "not locked within half a second");
+        demod.process(&iq[half..], &mut sound);
+        let lock = sound.sync.unwrap();
+        assert!(lock.locked);
+        assert!((lock.offset_hz - 40.0).abs() < 2.0, "{}", lock.offset_hz);
+    }
+
+    #[test]
+    fn sam_holds_through_selective_fading() {
+        // The carrier fades 20 dB for 300 ms of every second while the
+        // sidebands stay: an envelope detector overmodulates and distorts,
+        // a detector locked to the carrier does not.
+        let iq = am_signal(4.0, 15.0, 0.3, |t| if t.fract() < 0.3 { 0.1 } else { 1.0 });
+        let am = sound_of(ListenMode::Am, 24_000.0, 9_000.0, &iq);
+        let sam = sound_of(ListenMode::Sam, 24_000.0, 9_000.0, &iq);
+        let (a, s) = (
+            distortion(&am.left, am.rate_hz),
+            distortion(&sam.left, sam.rate_hz),
+        );
+        assert!(
+            db(a / s) >= 10.0,
+            "envelope {:.1} dB, sync {:.1} dB",
+            db(a),
+            db(s)
+        );
+        assert!(sam.sync.unwrap().locked, "the lock held through the fades");
+    }
+
+    #[test]
+    fn sam_unlocked_falls_back_to_the_envelope() {
+        // No carrier: noise only.
+        let mut seed = 12_345u64;
+        let mut noise = || {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            ((seed >> 33) as f64 / (1u64 << 31) as f64 - 0.5) as f32 * 0.01
+        };
+        let iq: Vec<Complex<f32>> = (0..24_000)
+            .map(|_| Complex::new(noise(), noise()))
+            .collect();
+        let am = sound_of(ListenMode::Am, 24_000.0, 9_000.0, &iq);
+        let sam = sound_of(ListenMode::Sam, 24_000.0, 9_000.0, &iq);
+        assert!(!sam.sync.unwrap().locked);
+        let tail = |s: &Sound| s.left[s.left.len() / 2..].to_vec();
+        assert_eq!(
+            tail(&sam),
+            tail(&am),
+            "unlocked, the sound is the envelope's"
+        );
+    }
+
+    #[test]
+    fn sam_resets_on_a_new_channel() {
+        let mut demod =
+            Demodulator::new(ListenMode::Sam, 24_000.0, 9_000.0, Deemphasis::Us50).unwrap();
+        let mut sound = Sound::default();
+        demod.process(&am_signal(1.0, 40.0, 0.3, |_| 1.0), &mut sound);
+        assert!(sound.sync.unwrap().locked);
+        demod.reset();
+        demod.process(&am_signal(0.01, -300.0, 0.3, |_| 1.0), &mut sound);
+        let lock = sound.sync.unwrap();
+        assert!(!lock.locked && lock.offset_hz.abs() < 50.0, "{lock:?}");
     }
 }

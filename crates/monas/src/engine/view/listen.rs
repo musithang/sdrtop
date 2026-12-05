@@ -154,6 +154,16 @@ pub struct SinkView {
     pub playing_on: Reading<String>,
 }
 
+/// Where sync AM's loop stands on the carrier.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct CarrierLock {
+    /// Whether the loop holds the carrier in phase; when it does not, the
+    /// sound is the envelope's.
+    pub locked: bool,
+    /// How far the carrier is off the listening frequency, Hz.
+    pub offset_hz: f64,
+}
+
 /// The listening readings, for their route.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Listen {
@@ -173,6 +183,8 @@ pub struct Listen {
     pub gain_db: Reading<f32>,
     /// The CTCSS tone on the channel, Hz.
     pub tone_hz: Reading<f32>,
+    /// Sync AM's loop on the carrier.
+    pub sync: Reading<CarrierLock>,
     /// The loudest sample of the last block's sound after the squelch, dB
     /// under full scale.
     pub peak_dbfs: Reading<f64>,
@@ -288,6 +300,13 @@ pub fn listen(m: &SdrMetrics, clock: Clock) -> Group<Listen> {
         tone_hz: Reading::of(
             heard.and_then(|h| h.tone_hz),
             only(Demodulation::Nfm, "tone"),
+        ),
+        sync: Reading::of(
+            heard.and_then(|h| h.sync).map(|s| CarrierLock {
+                locked: s.locked,
+                offset_hz: s.offset_hz,
+            }),
+            only(Demodulation::Sam, "carrier lock"),
         ),
         peak_dbfs: Reading::of(heard.and_then(|h| h.peak_dbfs), || match heard {
             Some(_) => "the sound was silent".to_string(),
@@ -414,6 +433,7 @@ fn rds_view(
 mod tests {
     use super::*;
     use crate::signal::listen::clock::ClockReading;
+    use crate::signal::listen::SyncLock;
     use crate::signal::listen::{Level, ListenMode, SquelchKind};
     use crate::state::listen::{Heard, ListenTuning};
     use std::time::Instant;
@@ -450,6 +470,7 @@ mod tests {
             pilot_hz: None,
             gain_db: None,
             tone_hz: tone,
+            sync: None,
             peak_dbfs: Some(-6.0),
         });
     }
@@ -622,5 +643,29 @@ mod tests {
         assert!(listen(&m, clock()).testimony.feed_loss);
         m.listen.feed.last_loss = Instant::now().checked_sub(Duration::from_secs(5));
         assert!(!listen(&m, clock()).testimony.feed_loss);
+    }
+
+    #[test]
+    fn sync_am_reports_its_lock_and_other_modes_say_whose_it_is() {
+        let lock = SyncLock {
+            locked: true,
+            offset_hz: 12.5,
+        };
+        let mut m = listening(ListenMode::Sam);
+        heard(&mut m, None);
+        m.listen.heard.as_mut().unwrap().sync = Some(lock);
+        assert_eq!(
+            listen(&m, clock()).readings.sync.value(),
+            Some(&CarrierLock {
+                locked: true,
+                offset_hz: 12.5
+            })
+        );
+        let mut m = listening(ListenMode::Am);
+        heard(&mut m, None);
+        assert_eq!(
+            listen(&m, clock()).readings.sync.absent(),
+            Some("only SAM has a carrier lock; this is AM")
+        );
     }
 }
