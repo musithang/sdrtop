@@ -359,6 +359,44 @@ mod tests {
         assert!(d.bench.tuned.lock().unwrap().is_empty(), "the radio moved");
     }
 
+    /// A click on a mode chip listens in that mode, and comes back: the
+    /// state was still locked while the click retuned, and the app froze.
+    #[test]
+    fn a_click_on_a_mode_chip_listens_in_that_mode() {
+        let d = desk();
+        let at = {
+            let m = metrics(&d.screen);
+            let view = m.view();
+            (0..SIZE.height)
+                .flat_map(|y| (0..SIZE.width).map(move |x| (x, y)))
+                .find(|&(x, y)| {
+                    matches!(
+                        d.layout.hit(SIZE, x, y, &view),
+                        Some((_, crate::ui::panel::Target::Mode(Demodulation::Am)))
+                    )
+                })
+                .expect("an AM chip on the screen")
+        };
+        let event = MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: at.0,
+            row: at.1,
+            modifiers: KeyModifiers::NONE,
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let changed =
+                super::super::handle_mouse(event, SIZE, &d.screen, Some(&d.core), &d.layout);
+            let _ = tx.send((changed, listened(&d)));
+        });
+        let (changed, (hz, mode, _)) = rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("the click never came back");
+        assert!(changed);
+        assert_eq!(mode, Demodulation::Am);
+        assert_eq!(hz, 92_800_000);
+    }
+
     #[test]
     fn the_arrows_step_the_listening_frequency() {
         let mut d = desk();

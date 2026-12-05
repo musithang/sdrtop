@@ -162,7 +162,10 @@ pub fn handle_mouse(
             }
             (Some((_, Target::Digit(place))), None) => metrics(state).ui.listen_digit = Some(place),
             (Some((_, Target::Mode(mode))), None) => {
-                if let Some(hz) = metrics(state).listen.tuning.map(|t| t.hz) {
+                // Read apart from the retune: a guard in the `if let` itself
+                // lives through its block, and listen_at locks the state too.
+                let hz = metrics(state).listen.tuning.map(|t| t.hz);
+                if let Some(hz) = hz {
                     listen::listen_at(state, core, hz, Some(mode), None);
                 }
             }
