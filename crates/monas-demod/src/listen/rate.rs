@@ -84,11 +84,6 @@ impl RateConverter {
         })
     }
 
-    /// The rates it converts between.
-    pub fn rates_hz(&self) -> (f64, f64) {
-        (self.in_hz, self.out_hz)
-    }
-
     /// Produce this many parts per million more output for the same input:
     /// how the output follows a sound card whose clock runs fast or slow.
     /// Held to a thousand either way.
