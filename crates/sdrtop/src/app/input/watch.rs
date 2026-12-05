@@ -378,8 +378,11 @@ mod tests {
         assert!(click(&d, "watch_activity", 10, 7, MouseButton::Left));
         assert_eq!(channel(&d), 446_081_250);
         assert_eq!(follow(&d), FollowMode::Lock);
-        // CALLS' first conversation, ch 3, under its heading.
+        // CALLS' first conversation, the latest to begin: ch 12.
         assert!(click(&d, "watch_calls", 5, 2, MouseButton::Left));
+        assert_eq!(channel(&d), 446_143_750);
+        // And the one under it, the live one on ch 3.
+        assert!(click(&d, "watch_calls", 5, 3, MouseButton::Left));
         assert_eq!(channel(&d), 446_031_250);
         // A right click on a row skips it.
         assert!(click(&d, "watch_activity", 10, 7, MouseButton::Right));

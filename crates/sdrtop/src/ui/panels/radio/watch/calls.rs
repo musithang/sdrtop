@@ -4,7 +4,7 @@
 //! CALLS: the conversations heard on the watched band.
 //!
 //! A row per conversation (overs on one channel under half a minute
-//! apart), the latest activity first: when it began, the channel, the code
+//! apart), the latest to begin first: when it began, the channel, the code
 //! where the listener measured one, how many overs and how long, its peak
 //! as one bar, and whether it is on now, was missed, or is skipped. The foot
 //! names the busiest channel and the silent ones.
@@ -18,6 +18,14 @@ use crate::ui::panel::{Bond, Panel, PanelChrome, Staleness, Target};
 use crate::ui::panels::radio::listen::put;
 
 pub struct WatchCallsPanel;
+
+/// The calls as the rows list them: by when they began, the latest first,
+/// as the heading says.
+fn ordered(calls: &[CallReading]) -> Vec<&CallReading> {
+    let mut v: Vec<&CallReading> = calls.iter().collect();
+    v.sort_by_key(|c| std::cmp::Reverse(c.began_unix_ms));
+    v
+}
 
 /// The side column's width.
 pub const WIDTH: u16 = 52;
@@ -87,8 +95,7 @@ impl Panel for WatchCallsPanel {
         if i >= rows(area) {
             return None;
         }
-        g.readings
-            .calls
+        ordered(&g.readings.calls)
             .get(i)
             .map(|c| Target::WatchChannel(c.channel as usize - 1))
     }
@@ -137,7 +144,7 @@ impl Panel for WatchCallsPanel {
             label,
         );
         let depth = ColorDepth::detect();
-        for (i, c) in r.calls.iter().take(rows(area)).enumerate() {
+        for (i, c) in ordered(&r.calls).into_iter().take(rows(area)).enumerate() {
             let y = area.y + 1 + i as u16;
             let style = if c.live && c.heard {
                 lead
@@ -274,23 +281,37 @@ mod tests {
 
     #[test]
     fn a_row_is_a_conversation_newest_first() {
-        let lines = draw(WatchCallsPanel, 52, 19, &watching());
+        let m = watching();
+        let lines = draw(WatchCallsPanel, 52, 19, &m);
         assert!(
             lines[1].contains("began") && lines[1].contains("overs"),
             "{}",
             text(&lines)
         );
-        let first = &lines[2];
+        // In the order the heading reads: the latest to begin on top.
+        let began: Vec<String> = lines[2..13]
+            .iter()
+            .map(|l| l.chars().skip(2).take(8).collect())
+            .collect();
+        let mut sorted = began.clone();
+        sorted.sort_by(|a, b| b.cmp(a));
+        assert_eq!(began, sorted, "{}", text(&lines));
         assert!(
-            first.contains(" 3 ") && first.contains("code 8") && first.contains("◂ now"),
+            lines[2].contains("12") && lines[2].contains("—"),
             "{}",
             text(&lines)
         );
-        let second = &lines[3];
         assert!(
-            second.contains("12") && second.contains("—"),
+            lines[3].contains(" 3 ") && lines[3].contains("code 8") && lines[3].contains("◂ now"),
             "{}",
             text(&lines)
+        );
+        // A click takes the row it is on.
+        let view = crate::ui::View::of(&m);
+        let inner = Rect::new(1, 1, 50, 17);
+        assert_eq!(
+            WatchCallsPanel.hit(inner, Bond::None, 5, 2, &view, false),
+            Some(Target::WatchChannel(11))
         );
         assert!(lines[0].contains("CALLS╶ · 10 since"), "{}", lines[0]);
     }

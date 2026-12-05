@@ -27,7 +27,7 @@ const GUTTER: u16 = 6;
 const WINDOW_DB: f32 = 50.0;
 /// The body rows under which BAND gives way: ACTIVITY's 19 and BAND's
 /// fewest useful 4, a row of trace over the numbers in its frame.
-const BODY_FROM: u16 = 23;
+pub(super) const BODY_FROM: u16 = 23;
 /// The waterfall's span, seconds.
 const MINUTE_S: f64 = 60.0;
 
@@ -202,8 +202,13 @@ impl Panel for WatchBandPanel {
                     );
                 }
             }
-            put(buf, area, area.x, area.y + spec_h, " 0 s", label);
-            put(buf, area, area.x, area.y + spec_h + wf_h - 1, "-1 m", label);
+            if wf_h == 1 {
+                // One row is the whole minute; its two ends would share it.
+                put(buf, area, area.x, area.y + spec_h, "1 min", label);
+            } else {
+                put(buf, area, area.x, area.y + spec_h, " 0 s", label);
+                put(buf, area, area.x, area.y + spec_h + wf_h - 1, "-1 m", label);
+            }
         }
     }
 }
@@ -313,6 +318,15 @@ mod tests {
             .rposition(|&c| ('\u{2801}'..='\u{28ff}').contains(&c))
             .unwrap();
         assert!(last + 4 >= floor.len() - 1, "floor ends at {last}");
+    }
+
+    #[test]
+    fn a_one_row_minute_says_it_is_the_minute() {
+        // Five inner rows: three of trace, one of waterfall, the numbers.
+        let lines = draw(WatchBandPanel, 191, 7, &with_spectrum());
+        let t = text(&lines);
+        assert!(lines[4].starts_with("│1 min"), "{t}");
+        assert!(!t.contains("-1 m") && !t.contains(" 0 s"), "{t}");
     }
 
     #[test]

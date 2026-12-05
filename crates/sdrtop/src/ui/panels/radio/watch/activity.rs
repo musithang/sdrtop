@@ -56,6 +56,9 @@ struct Board {
     /// The time axis's row: only under a full board, since a channel
     /// left off would be hidden and the axis only explains the others.
     axis_y: Option<u16>,
+    /// The channel rows drawn: all of them, or one fewer than fit, the
+    /// last row then naming the rest.
+    shown: usize,
 }
 
 impl Board {
@@ -66,14 +69,21 @@ impl Board {
         let tl_x = area.x + 4 + code_w;
         let tl_w = area.width.saturating_sub(4 + code_w + tail).max(1);
         let top = u16::from(area.height >= 18);
-        let full = usize::from(area.height) > usize::from(top) + channels;
+        let room = usize::from(area.height.saturating_sub(top));
+        let full = room > channels;
         let axis_y = full.then(|| area.bottom().saturating_sub(1));
+        let shown = if room >= channels {
+            channels
+        } else {
+            room.saturating_sub(1)
+        };
         Self {
             code_w,
             tl_x,
             tl_w,
             top,
             axis_y,
+            shown,
         }
     }
 
@@ -81,7 +91,7 @@ impl Board {
     fn channel_at(&self, area: Rect, y: u16, channels: usize) -> Option<usize> {
         let i = y.checked_sub(area.y + self.top)? as usize;
         let end = self.axis_y.unwrap_or(area.bottom());
-        (i < channels && y < end).then_some(i)
+        (i < channels.min(self.shown) && y < end).then_some(i)
     }
 }
 
@@ -111,8 +121,14 @@ impl Panel for WatchActivityPanel {
         ]
     }
 
-    fn column_height(&self, _column: u16) -> Option<u16> {
-        Some(HEIGHT)
+    /// Its 19 rows, or the whole column where BAND gives way: a row left
+    /// over would stand empty under it.
+    fn column_height(&self, column: u16) -> Option<u16> {
+        Some(if column < super::band::BODY_FROM {
+            column
+        } else {
+            HEIGHT
+        })
     }
 
     fn chrome(&self, state: &crate::ui::View<'_>) -> PanelChrome {
@@ -180,14 +196,18 @@ impl Panel for WatchActivityPanel {
             if b.code_w > 0 {
                 put(buf, area, area.x + 4, area.y, "code", label);
             }
-            put(
-                buf,
-                area,
-                b.tl_x,
-                area.y,
+            // The whole legend where the timeline holds it, the key alone
+            // where it does not: never into the column beside it.
+            let room = usize::from(b.tl_w) + 1;
+            let legend = [
                 "every channel, every transmission: █ heard  ▒ seen, not heard",
-                dim,
-            );
+                "█ heard  ▒ seen, not heard",
+            ]
+            .into_iter()
+            .find(|l| l.chars().count() <= room);
+            if let Some(legend) = legend {
+                put(buf, area, b.tl_x, area.y, legend, dim);
+            }
         }
         let live = r
             .listened
@@ -197,7 +217,7 @@ impl Panel for WatchActivityPanel {
         let depth = ColorDepth::detect();
         for (i, c) in r.channels.iter().enumerate() {
             let y = area.y + b.top + i as u16;
-            if y >= ay {
+            if y >= ay || i >= b.shown {
                 break;
             }
             let picked = state.ui.watch_row == Some(i);
@@ -234,8 +254,11 @@ impl Panel for WatchActivityPanel {
             for call in r.calls.iter().filter(|call| call.channel == c.number) {
                 for o in &call.spans {
                     let col = |ago: f64| b.tl_w as i64 - 1 - (ago / per).floor() as i64;
-                    let from = col(o.began_ago_s).max(0);
-                    let to = col(o.ended_ago_s.unwrap_or(0.0)).min(b.tl_w as i64 - 1);
+                    // Whole pairs of the dot grid, a dot and the gap after
+                    // it, so a bar never ends half way into a pair: off by
+                    // one column at most, half a dot's time.
+                    let from = (col(o.began_ago_s).max(0)) & !1;
+                    let to = (col(o.ended_ago_s.unwrap_or(0.0)) | 1).min(b.tl_w as i64 - 1);
                     let style = if c.skipped {
                         dim
                     } else {
@@ -274,6 +297,19 @@ impl Panel for WatchActivityPanel {
             if b.code_w > 0 && c.calls > 0 {
                 put(buf, area, tail_x + 9, y, &format!("{:>3}", c.calls), label);
             }
+        }
+        // The rest, named: a channel left off without a word reads as quiet.
+        let n = r.channels.len();
+        if b.shown < n && area.height > b.top {
+            let words = format!(" ▾ ch {}-{n} need a taller window", b.shown + 1);
+            put(
+                buf,
+                area,
+                area.x,
+                area.y + b.top + b.shown as u16,
+                &words,
+                dim,
+            );
         }
         if r.outside_window {
             outside(buf, area, &b, r, state, theme);
@@ -429,6 +465,72 @@ mod tests {
         let area = Rect::new(1, 1, 150, 16);
         let hit = WatchActivityPanel.hit(area, Bond::None, 0, 16, &view, false);
         assert!(matches!(hit, Some(Target::WatchChannel(15))), "{hit:?}");
+    }
+
+    #[test]
+    fn the_bars_keep_to_the_dot_grid() {
+        let lines = draw(WatchActivityPanel, 191, 19, &watching());
+        // The timeline begins 13 columns into the inner area, past the frame.
+        let tl_x = 1 + 13;
+        for n in 1..=16 {
+            let cells: Vec<char> = row(&lines, n).chars().skip(tl_x).take(154).collect();
+            let mut k = 0;
+            while k < cells.len() {
+                if matches!(cells[k], '█' | '▒') {
+                    let start = k;
+                    while k < cells.len() && matches!(cells[k], '█' | '▒') {
+                        k += 1;
+                    }
+                    assert!(
+                        start % 2 == 0 && (k - start) % 2 == 0,
+                        "ch {n}: bar at {start}..{k}\n{}",
+                        row(&lines, n)
+                    );
+                } else {
+                    k += 1;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_legend_stops_short_of_the_last_column() {
+        let lines = draw(WatchActivityPanel, 78, 20, &watching());
+        assert!(lines[1].contains("█ heard"), "{}", lines[1]);
+        assert!(lines[1].contains(" last "), "{}", lines[1]);
+        let wide = draw(WatchActivityPanel, 191, 20, &watching());
+        assert!(
+            wide[1].contains("every channel, every transmission"),
+            "{}",
+            wide[1]
+        );
+    }
+
+    #[test]
+    fn with_no_room_for_the_band_it_takes_the_whole_column() {
+        assert_eq!(WatchActivityPanel.column_height(20), Some(20));
+        assert_eq!(WatchActivityPanel.column_height(40), Some(HEIGHT));
+    }
+
+    #[test]
+    fn channels_that_do_not_fit_are_named_not_dropped() {
+        let m = watching();
+        let lines = draw(WatchActivityPanel, 80, 11, &m);
+        for n in 1..=8 {
+            let number: String = row(&lines, n).chars().skip(2).take(2).collect();
+            assert_eq!(number.trim(), n.to_string(), "{}", text(&lines));
+        }
+        assert!(row(&lines, 9).contains("ch 9-16"), "{}", text(&lines));
+        let view = crate::ui::View::of(&m);
+        let area = Rect::new(1, 1, 78, 9);
+        assert_eq!(
+            WatchActivityPanel.hit(area, Bond::None, 0, 9, &view, false),
+            None
+        );
+        assert!(matches!(
+            WatchActivityPanel.hit(area, Bond::None, 0, 8, &view, false),
+            Some(Target::WatchChannel(7))
+        ));
     }
 
     #[test]

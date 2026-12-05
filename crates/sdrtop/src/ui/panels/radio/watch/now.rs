@@ -69,7 +69,8 @@ struct Face {
 impl Face {
     fn of(area: Rect, number: Option<u8>) -> Self {
         let rows = if area.height >= 5 { 5 } else { 3 };
-        let narrow = area.width + 2 < NARROW_UNDER;
+        // On one line the block is the chips alone: the narrow width.
+        let narrow = area.width + 2 < NARROW_UNDER || area.height < 3;
         let rb = area.right().saturating_sub(if narrow { 24 } else { 52 });
         let tx = match number {
             Some(n) => {
@@ -1008,6 +1009,14 @@ mod tests {
         }
         let one = draw(WatchNowPanel, 100, 3, &watching());
         assert!(one[1].contains("⇧F L"), "{}", one[1]);
+    }
+
+    #[test]
+    fn on_one_line_the_chips_sit_at_the_right_edge() {
+        let lines = draw(WatchNowPanel, 130, 3, &watching());
+        let row = &lines[1];
+        let at = row[..row.find(" FOLLOW ").unwrap()].chars().count();
+        assert!(at >= 130 - 26, "chips at {at}\n{row}");
     }
 
     #[test]
