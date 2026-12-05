@@ -211,7 +211,7 @@ impl SdrMetrics {
         self.waterfall
             .buffer
             .rows
-            .push_front((Instant::now(), bins));
+            .push_front((Instant::now(), bins, None));
         self
     }
 

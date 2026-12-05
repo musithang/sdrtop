@@ -48,7 +48,12 @@ pub fn instrument_window(state: &crate::ui::View<'_>) -> (usize, Option<f64>) {
     let own = (state.waterfall.hz_zoom as usize).max(1);
     match state.listen.tuning {
         Some(t) if state.ui.listen_screen => {
-            let rate = state.radio.config_sample_rate;
+            // The span drawn, which trails a new rate by a frame or two.
+            let rate = state
+                .waterfall
+                .last_fft
+                .as_ref()
+                .map_or(state.radio.config_sample_rate, |f| f.sample_rate);
             let zoom = (rate / (10.0 * t.bandwidth_hz)).floor().max(1.0) as usize;
             (zoom.max(own), Some(t.hz as f64))
         }
@@ -132,6 +137,24 @@ pub(crate) fn put(buf: &mut Buffer, area: Rect, x: u16, y: u16, text: &str, styl
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Just after a new rate is set, the frames drawn are still the old
+    /// rate's: the zoom is the drawn span's, or the window would show more
+    /// or less than ten channels until the next frame, about the wrong place.
+    #[test]
+    fn the_zoom_is_the_drawn_spans_not_the_rate_just_asked_for() {
+        let mut m = sample::listening();
+        let ui = crate::ui::UiState {
+            listen_screen: true,
+            ..Default::default()
+        };
+        let drawn = crate::ui::View::new(&m, &ui);
+        let before = instrument_window(&drawn).0;
+        // A quarter of the rate asked for; the frame is still the old one.
+        m.radio.config_sample_rate /= 4.0;
+        let view = crate::ui::View::new(&m, &ui);
+        assert_eq!(instrument_window(&view).0, before);
+    }
 
     #[test]
     fn a_frequency_has_three_decimals_and_more_when_it_needs_them() {
@@ -244,7 +267,10 @@ pub(crate) mod sample {
         });
         for _ in 0..80 {
             let row = frame(&mut noise);
-            m.waterfall.buffer.rows.push_back((Instant::now(), row));
+            m.waterfall
+                .buffer
+                .rows
+                .push_back((Instant::now(), row, None));
         }
         m.listen.tuning = Some(ListenTuning {
             mode: ListenMode::Wfm,

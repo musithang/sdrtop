@@ -8,8 +8,6 @@
 //! the two panels share an x-axis and the bonded ruler lines up with both.
 
 use std::collections::VecDeque;
-use std::sync::Arc;
-use std::time::Instant;
 
 use ratatui::{
     layout::Rect,
@@ -83,7 +81,7 @@ pub(super) fn indicator(
     f: &mut Frame,
     area: Rect,
     state: &SdrMetrics,
-    rows: &VecDeque<(Instant, Arc<Vec<f32>>)>,
+    rows: &VecDeque<crate::state::WaterfallRow>,
     columns: Option<&Columns>,
     skip_data: usize,
     cursor_col: Option<usize>,
@@ -126,13 +124,13 @@ pub(super) fn indicator(
 fn cursor_readout(
     freq_hz: u64,
     col: usize,
-    rows: &VecDeque<(Instant, Arc<Vec<f32>>)>,
+    rows: &VecDeque<crate::state::WaterfallRow>,
     columns: &Columns,
     skip_data: usize,
     unit: &str,
 ) -> String {
     let mhz = freq_hz as f64 / 1e6;
-    let Some((ts, row)) = rows.get(skip_data) else {
+    let Some((ts, row, _)) = rows.get(skip_data) else {
         return format!("  cur: {mhz:.3} MHz  \u{2190} \u{2192}  M");
     };
     let (lo, hi) = columns.range(col);
@@ -150,10 +148,12 @@ fn cursor_readout(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
+    use std::time::Instant;
 
     #[test]
     fn cursor_readout_keeps_the_iq_unit_and_level() {
-        let rows = VecDeque::from([(Instant::now(), Arc::new(vec![-60.0]))]);
+        let rows = VecDeque::from([(Instant::now(), Arc::new(vec![-60.0]), None)]);
         let window = crate::state::BinAxis::FftBins
             .window(100_000_000, 1.0, 1, 1)
             .unwrap();

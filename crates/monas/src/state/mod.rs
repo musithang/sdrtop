@@ -84,7 +84,8 @@ pub use timing::{
 };
 pub use watch::WatchState;
 pub use waterfall::{
-    BinAxis, BinWindow, FftFrame, WaterfallPalette, WaterfallState, WATERFALL_MIN_ROWS,
+    BinAxis, BinWindow, FftFrame, RowAxis, WaterfallPalette, WaterfallRow, WaterfallState,
+    WATERFALL_MIN_ROWS,
 };
 
 pub const THROUGHPUT_HISTORY_LEN: usize = 64;

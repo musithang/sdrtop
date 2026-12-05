@@ -10,8 +10,6 @@
 //! engraved tab instead.
 
 use std::collections::VecDeque;
-use std::sync::Arc;
-use std::time::Instant;
 
 use ratatui::{
     layout::Rect,
@@ -72,7 +70,7 @@ pub(super) fn band_plan(f: &mut Frame, area: Rect, left_hz: f64, bw: f64, theme:
 pub(super) fn time_axis(
     f: &mut Frame,
     area: Rect,
-    rows: &VecDeque<(Instant, Arc<Vec<f32>>)>,
+    rows: &VecDeque<crate::state::WaterfallRow>,
     skip_data: usize,
     theme: &crate::Theme,
 ) {
@@ -83,7 +81,7 @@ pub(super) fn time_axis(
     for k in 1..=4 {
         let r = (h - 1) * k / 4; // screen row, skipping the top "now" row
         let data_idx = skip_data + r * 2; // the top sub-row of that character cell
-        let Some((ts, _)) = rows.get(data_idx) else {
+        let Some((ts, _, _)) = rows.get(data_idx) else {
             continue;
         };
         let label = format!("\u{2574}{}s", ts.elapsed().as_secs());

@@ -303,7 +303,8 @@ fn contents(
     let cols = plot.width as usize;
     let skip_data = skip_data(wf, plot);
 
-    let columns_for_row = |row_bins| columns_for_row(wf, row_bins, cols, instrument);
+    let columns_for_row =
+        |row: &crate::state::WaterfallRow| columns_for_row(wf, row, cols, instrument);
     let columns = top_columns(wf, plot, instrument);
     let window = columns
         .as_ref()
@@ -467,28 +468,56 @@ fn top_columns(
     wf.buffer
         .rows
         .get(skip_data(wf, plot))
-        .and_then(|(_, row)| columns_for_row(wf, row.len(), plot.width as usize, window))
+        .and_then(|row| columns_for_row(wf, row, plot.width as usize, window))
 }
 
-/// The columns of a row of `row_bins` bins over `cols` columns, under the
-/// instrument's window (a zoom, and the frequency it centres on, if any).
+/// The columns of `row` over `cols` columns, under the instrument's window
+/// (a zoom, and the frequency it centres on, if any).
+///
+/// The window is the spectrum's, from the newest frame; a row measured on
+/// another axis (the radio has moved since, or its rate changed) reads the
+/// bins under each column's own hertz, so what it caught stays where it
+/// was on the air.
 fn columns_for_row(
     wf: &crate::state::WaterfallState,
-    row_bins: usize,
+    row: &crate::state::WaterfallRow,
     cols: usize,
     (zoom, focus): (usize, Option<f64>),
 ) -> Option<Columns> {
-    let (axis, window) = match wf.last_fft.as_ref() {
-        Some(frame) => (
-            frame.bin_axis,
-            frame.window_for_bins_at(row_bins, zoom, focus)?,
-        ),
-        None => {
-            let axis = crate::state::BinAxis::FftBins;
-            (axis, axis.window(0, 1.0, row_bins, zoom)?)
-        }
+    let row_bins = row.1.len();
+    let Some(frame) = wf.last_fft.as_ref() else {
+        let axis = crate::state::BinAxis::FftBins;
+        return Some(Columns::new(
+            axis.window(0, 1.0, row_bins, zoom)?,
+            cols,
+            axis,
+        ));
     };
-    Some(Columns::new(window, cols, axis))
+    let own = || {
+        Some(Columns::new(
+            frame.window_for_bins_at(row_bins, zoom, focus)?,
+            cols,
+            frame.bin_axis,
+        ))
+    };
+    let Some(axis) = row.2 else {
+        return own();
+    };
+    let frame_bins = frame.bins_dbfs.len();
+    let same = row_bins == frame_bins
+        && axis.start_hz == frame.axis_start_hz
+        && axis.span_hz == frame.sample_rate;
+    if same || frame.bin_axis != crate::state::BinAxis::FftBins || row_bins == 0 {
+        return own();
+    }
+    let window = frame.window_for_bins_at(frame_bins, zoom, focus)?;
+    Some(Columns::remapped(
+        window,
+        cols,
+        axis.start_hz,
+        axis.span_hz / row_bins as f64,
+        row_bins,
+    ))
 }
 
 #[cfg(test)]
@@ -506,9 +535,10 @@ mod tests {
         frame.bins_dbfs = Arc::new(vec![-90.0; 1024]);
         assert!(!state.waterfall.buffer.push(&frame.bins_dbfs));
 
+        let old = (std::time::Instant::now(), old_row, None);
         let columns = columns_for_row(
             &state.waterfall,
-            old_row.len(),
+            &old,
             64,
             (state.waterfall.hz_zoom as usize, None),
         )
@@ -519,11 +549,89 @@ mod tests {
         assert_eq!(columns.range(63), (159, 160));
         assert!(columns_for_row(
             &state.waterfall,
-            0,
+            &(std::time::Instant::now(), Arc::new(Vec::new()), None),
             64,
             (state.waterfall.hz_zoom as usize, None)
         )
         .is_none());
+    }
+
+    /// The column a row draws bin `hot` in, on the drawn window.
+    fn column_of(
+        wf: &crate::state::WaterfallState,
+        row: &crate::state::WaterfallRow,
+        hot: usize,
+    ) -> usize {
+        let columns = columns_for_row(wf, row, 128, (1, None)).unwrap();
+        (0..128)
+            .find(|&c| {
+                let (lo, hi) = columns.range(c);
+                (lo..hi).contains(&hot)
+            })
+            .expect("the bin is on screen")
+    }
+
+    /// A carrier that stayed put while the radio moved stays in its column
+    /// down the history: the older row is drawn on its own axis.
+    #[test]
+    fn a_row_from_before_a_retune_is_drawn_where_it_was_measured() {
+        let state = crate::state::SdrMetrics::fixture().with_carrier(0.0, 70.0);
+        let wf = state.waterfall;
+        let frame = wf.last_fft.clone().unwrap();
+        let n = frame.bins_dbfs.len();
+        let bin_hz = frame.sample_rate / n as f64;
+        let now = crate::state::RowAxis {
+            start_hz: frame.axis_start_hz,
+            span_hz: frame.sample_rate,
+        };
+        // Before the retune the radio sat 32 bins higher, so the carrier at
+        // bin 100 now was at bin 68 then.
+        let before = crate::state::RowAxis {
+            start_hz: frame.axis_start_hz + 32.0 * bin_hz,
+            ..now
+        };
+        let row = |axis| {
+            (
+                std::time::Instant::now(),
+                Arc::new(vec![-120.0f32; n]),
+                Some(axis),
+            )
+        };
+        assert_eq!(
+            column_of(&wf, &row(now), 100),
+            column_of(&wf, &row(before), 68)
+        );
+    }
+
+    /// The same after a new sample rate: an older row at twice the span puts
+    /// the carrier where it was in hertz, not where its bin index falls.
+    #[test]
+    fn a_row_from_before_a_rate_change_is_drawn_where_it_was_measured() {
+        let state = crate::state::SdrMetrics::fixture().with_carrier(0.0, 70.0);
+        let wf = state.waterfall;
+        let frame = wf.last_fft.clone().unwrap();
+        let n = frame.bins_dbfs.len();
+        let now = crate::state::RowAxis {
+            start_hz: frame.axis_start_hz,
+            span_hz: frame.sample_rate,
+        };
+        let centre = frame.axis_start_hz + frame.sample_rate / 2.0;
+        let wide = crate::state::RowAxis {
+            start_hz: centre - frame.sample_rate,
+            span_hz: frame.sample_rate * 2.0,
+        };
+        let row = |axis| {
+            (
+                std::time::Instant::now(),
+                Arc::new(vec![-120.0f32; n]),
+                Some(axis),
+            )
+        };
+        // A quarter of the way up the narrow span is three eighths of the wide.
+        assert_eq!(
+            column_of(&wf, &row(now), n / 4),
+            column_of(&wf, &row(wide), 3 * n / 8)
+        );
     }
 
     #[test]
@@ -539,10 +647,10 @@ mod tests {
         wf.buffer.rows.clear();
         wf.buffer
             .rows
-            .push_back((std::time::Instant::now(), Arc::new(top)));
+            .push_back((std::time::Instant::now(), Arc::new(top), None));
         wf.buffer
             .rows
-            .push_back((std::time::Instant::now(), Arc::new(bottom)));
+            .push_back((std::time::Instant::now(), Arc::new(bottom), None));
         let mut terminal = Terminal::new(TestBackend::new(64, 1)).unwrap();
         let theme = crate::theme::Theme::sdr();
         terminal
@@ -551,7 +659,7 @@ mod tests {
                     f,
                     Rect::new(0, 0, 64, 1),
                     &wf.buffer.rows,
-                    |n| columns_for_row(&wf, n, 64, (wf.hz_zoom as usize, None)),
+                    |r| columns_for_row(&wf, r, 64, (wf.hz_zoom as usize, None)),
                     None,
                     0,
                     wf.db_min,
@@ -576,9 +684,10 @@ mod tests {
         frame.sample_rate = 3.0;
         frame.bins_dbfs = Arc::new(vec![-90.0; 4]);
 
+        let row = (std::time::Instant::now(), Arc::new(vec![-90.0; 4]), None);
         let columns = columns_for_row(
             &state.waterfall,
-            4,
+            &row,
             4,
             (state.waterfall.hz_zoom as usize, None),
         )

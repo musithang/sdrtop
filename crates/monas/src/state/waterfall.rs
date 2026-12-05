@@ -199,14 +199,30 @@ impl FftFrame {
     }
 }
 
+/// Where a row's bins lie: the frequency its first bin starts at and the
+/// span they cover. Kept with the row because the radio moves under the
+/// history (a Listen step that leaves the window, a new sample rate), and
+/// a row drawn on a later row's axis puts its signals where they were not.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RowAxis {
+    pub start_hz: f64,
+    pub span_hz: f64,
+}
+
+/// One row of history: when it was pushed, its averaged bins, and the axis
+/// they were measured on (None for a row pushed without one).
+pub type WaterfallRow = (Instant, Arc<Vec<f32>>, Option<RowAxis>);
+
 pub struct WaterfallBuffer {
-    /// Each row: (push timestamp, averaged bins). Newest row first.
-    pub rows: VecDeque<(Instant, Arc<Vec<f32>>)>,
+    /// Each row: (push timestamp, averaged bins, axis). Newest row first.
+    pub rows: VecDeque<WaterfallRow>,
     pub max_rows: usize,
     pub paused: bool,
     pub row_stride: usize,
     acc_bins: Vec<f32>,
     acc_count: usize,
+    /// The axis of the frames being accumulated.
+    acc_axis: Option<RowAxis>,
 }
 
 impl Clone for WaterfallBuffer {
@@ -220,6 +236,7 @@ impl Clone for WaterfallBuffer {
             // skip the 8 KB copy and give the clone an empty buffer.
             acc_bins: Vec::new(),
             acc_count: self.acc_count,
+            acc_axis: self.acc_axis,
         }
     }
 }
@@ -246,6 +263,7 @@ impl WaterfallBuffer {
             row_stride: 1,
             acc_bins: Vec::new(),
             acc_count: 0,
+            acc_axis: None,
         }
     }
 
@@ -254,11 +272,22 @@ impl WaterfallBuffer {
     /// or when paused. Callers use the signal to pace the spectrum display in
     /// lockstep with the waterfall.
     pub fn push(&mut self, bins: &[f32]) -> bool {
+        self.push_axis(bins, None)
+    }
+
+    /// [`Self::push`] for a frame measured on `axis`: the row keeps it, and a
+    /// frame on another axis than the ones before it starts the row again.
+    pub fn push_on(&mut self, bins: &[f32], axis: RowAxis) -> bool {
+        self.push_axis(bins, Some(axis))
+    }
+
+    fn push_axis(&mut self, bins: &[f32], axis: Option<RowAxis>) -> bool {
         if self.paused || self.max_rows == 0 {
             return false;
         }
 
-        if self.acc_count == 0 || self.acc_bins.len() != bins.len() {
+        if self.acc_count == 0 || self.acc_bins.len() != bins.len() || self.acc_axis != axis {
+            self.acc_axis = axis;
             // Fresh accumulation: the first frame of a stride, or the bin count
             // changed mid-stride. Restart cleanly (count = 1) so the materialised
             // row divides by the number of frames it actually summed - not a stale
@@ -283,7 +312,8 @@ impl WaterfallBuffer {
             if self.rows.len() >= self.max_rows {
                 self.rows.pop_back();
             }
-            self.rows.push_front((Instant::now(), averaged));
+            self.rows
+                .push_front((Instant::now(), averaged, self.acc_axis));
             self.acc_count = 0;
             return true;
         }
@@ -558,6 +588,43 @@ mod tests {
             "newest row should be at index 0"
         );
         assert_eq!(*buf.rows[1].1, vec![1.0, 2.0]);
+    }
+
+    #[test]
+    fn a_row_keeps_the_axis_it_was_measured_on() {
+        let mut buf = WaterfallBuffer::new(4);
+        let a = RowAxis {
+            start_hz: 99_000_000.0,
+            span_hz: 2_000_000.0,
+        };
+        let b = RowAxis {
+            start_hz: 99_600_000.0,
+            span_hz: 1_000_000.0,
+        };
+        buf.push_on(&[1.0, 2.0], a);
+        buf.push_on(&[3.0, 4.0], b);
+        assert_eq!(buf.rows[0].2, Some(b));
+        assert_eq!(buf.rows[1].2, Some(a));
+    }
+
+    #[test]
+    fn a_retune_mid_stride_starts_the_row_again() {
+        let mut buf = WaterfallBuffer::new(4);
+        buf.set_row_stride(2);
+        let a = RowAxis {
+            start_hz: 99_000_000.0,
+            span_hz: 2_000_000.0,
+        };
+        let b = RowAxis {
+            start_hz: 99_600_000.0,
+            span_hz: 2_000_000.0,
+        };
+        assert!(!buf.push_on(&[10.0, 10.0], a));
+        // Retuned: the frame of the old tuning is not averaged into the new.
+        assert!(!buf.push_on(&[30.0, 30.0], b));
+        assert!(buf.push_on(&[50.0, 50.0], b));
+        assert_eq!(*buf.rows[0].1, vec![40.0, 40.0]);
+        assert_eq!(buf.rows[0].2, Some(b));
     }
 
     #[test]
