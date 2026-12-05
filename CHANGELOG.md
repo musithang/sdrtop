@@ -25,6 +25,7 @@ field falls back to a default rather than refusing to start.
 
 - The spectrum's noise floor leaves out the outer tenth of the span on each side, where the radio's anti-alias filter rolls off. On the HF+ at 1475 kS/s it read up to 50 dB low, and the level diagram showed 111 dB over the floor where 80 dB were there.
 - The waterfall keeps its history where it was on the air when the radio moves or the sample rate changes. On the Listen screens a step that retuned the radio slid the whole history sideways and left a smear across the retune, and a new rate drew the old rows over the wrong span.
+- Moving the mouse over a screen that takes the mouse no longer stalls every graph. Each cell the pointer crossed counted as input, and the screen was only redrawn after a whole quiet frame.
 
 ## [0.8.2] - 2026-11-28
 

@@ -4,7 +4,7 @@
 use ratatui::crossterm::event::{self, Event, KeyEvent, MouseEvent, MouseEventKind};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::hardware::DeviceOption;
 
@@ -32,6 +32,41 @@ pub enum AppEvent {
     InputError(std::io::Error),
 }
 
+/// When the next tick is due. Ticks come on the clock, not only when the
+/// terminal has been quiet for a whole frame: with the mouse captured, every
+/// cell it crosses is an event, and a poll that never times out sent no tick
+/// at all while the mouse moved.
+struct Pace {
+    rate: Duration,
+    next: Instant,
+}
+
+impl Pace {
+    fn new(rate: Duration, now: Instant) -> Self {
+        Self {
+            rate,
+            next: now + rate,
+        }
+    }
+
+    /// How long a poll may wait before the next tick is due.
+    fn wait(&self, now: Instant) -> Duration {
+        self.next.saturating_duration_since(now)
+    }
+
+    /// Whether a tick is due now; if so, the one after is a frame away.
+    fn due(&mut self, now: Instant) -> bool {
+        if now < self.next {
+            return false;
+        }
+        self.next += self.rate;
+        if self.next <= now {
+            self.next = now + self.rate;
+        }
+        true
+    }
+}
+
 pub struct EventStream {
     tx: Sender<AppEvent>,
     rx: Receiver<AppEvent>,
@@ -43,45 +78,48 @@ impl EventStream {
         let event_tx = tx.clone();
         let spawned = thread::Builder::new()
             .name("key-input".to_string())
-            .spawn(move || loop {
-                let has_event = match event::poll(tick_rate) {
-                    Ok(has_event) => has_event,
-                    Err(error) => {
-                        let _ = event_tx.send(AppEvent::InputError(error));
-                        break;
-                    }
-                };
+            .spawn(move || {
+                let mut pace = Pace::new(tick_rate, Instant::now());
+                loop {
+                    let has_event = match event::poll(pace.wait(Instant::now())) {
+                        Ok(has_event) => has_event,
+                        Err(error) => {
+                            let _ = event_tx.send(AppEvent::InputError(error));
+                            break;
+                        }
+                    };
 
-                if !has_event {
-                    if event_tx.send(AppEvent::Tick).is_err() {
+                    if pace.due(Instant::now()) && event_tx.send(AppEvent::Tick).is_err() {
                         break;
                     }
-                    continue;
-                }
+                    if !has_event {
+                        continue;
+                    }
 
-                match event::read() {
-                    Ok(Event::Key(key)) => {
-                        if event_tx.send(AppEvent::Key(key)).is_err() {
+                    match event::read() {
+                        Ok(Event::Key(key)) => {
+                            if event_tx.send(AppEvent::Key(key)).is_err() {
+                                break;
+                            }
+                        }
+                        // Plain movement is not sent: with the mouse captured it
+                        // arrives on every cell crossed, and nothing reads it.
+                        Ok(Event::Mouse(m)) if m.kind != MouseEventKind::Moved => {
+                            if event_tx.send(AppEvent::Mouse(m)).is_err() {
+                                break;
+                            }
+                        }
+                        // Trigger an immediate redraw so preferred_height re-runs with the new width.
+                        Ok(Event::Resize(..)) => {
+                            if event_tx.send(AppEvent::Tick).is_err() {
+                                break;
+                            }
+                        }
+                        Ok(_) => {}
+                        Err(error) => {
+                            let _ = event_tx.send(AppEvent::InputError(error));
                             break;
                         }
-                    }
-                    // Plain movement is not sent: with the mouse captured it
-                    // arrives on every cell crossed, and nothing reads it.
-                    Ok(Event::Mouse(m)) if m.kind != MouseEventKind::Moved => {
-                        if event_tx.send(AppEvent::Mouse(m)).is_err() {
-                            break;
-                        }
-                    }
-                    // Trigger an immediate redraw so preferred_height re-runs with the new width.
-                    Ok(Event::Resize(..)) => {
-                        if event_tx.send(AppEvent::Tick).is_err() {
-                            break;
-                        }
-                    }
-                    Ok(_) => {}
-                    Err(error) => {
-                        let _ = event_tx.send(AppEvent::InputError(error));
-                        break;
                     }
                 }
             });
@@ -100,5 +138,45 @@ impl EventStream {
     #[cfg(test)]
     pub fn from_channel(tx: Sender<AppEvent>, rx: Receiver<AppEvent>) -> Self {
         Self { tx, rx }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    #[test]
+    fn a_stream_of_mouse_movement_does_not_hold_the_ticks_back() {
+        // The mouse crossing a cell every 5 ms for a second: poll never times
+        // out, and the screen still has to be drawn at the frame rate.
+        let rate = Duration::from_millis(33);
+        let start = Instant::now();
+        let mut pace = Pace::new(rate, start);
+        let mut ticks = 0;
+        for ms in (0..1000).step_by(5) {
+            let now = start + Duration::from_millis(ms);
+            assert!(pace.wait(now) <= rate);
+            if pace.due(now) {
+                ticks += 1;
+            }
+        }
+        assert!((29..=31).contains(&ticks), "{ticks} ticks in a second");
+    }
+
+    #[test]
+    fn a_quiet_poll_waits_only_until_the_next_tick() {
+        let rate = Duration::from_millis(33);
+        let start = Instant::now();
+        let mut pace = Pace::new(rate, start);
+        assert!(!pace.due(start + Duration::from_millis(20)));
+        assert_eq!(
+            pace.wait(start + Duration::from_millis(20)),
+            Duration::from_millis(13)
+        );
+        assert!(pace.due(start + Duration::from_millis(33)));
+        // A late tick does not bunch the next ones up behind it.
+        assert!(pace.due(start + Duration::from_millis(200)));
+        assert!(!pace.due(start + Duration::from_millis(210)));
     }
 }
