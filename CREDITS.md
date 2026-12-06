@@ -61,6 +61,16 @@ a pull request and your name belongs here too.
   README: "All my frequency lists are free of cost, and any person is
   absolutely free to download, use, copy, or distribute these files or to
   use them within third-party software."
+- **[OurAirports](https://ourairports.com/)**, David Megginson's open data
+  on the world's airports, kept by its volunteers: every airport with a
+  frequency between 118 and 137 MHz, its position and those frequencies,
+  read from `airports.csv` and `airport-frequencies.csv` into the dated
+  snapshot `crates/monas/src/sked/airports.tsv` by
+  `packaging/update-ourairports.sh`. They name the frequencies on the
+  Airband screen, always as OurAirports' word and never as something heard.
+  OurAirports' terms: "All data is released to the Public Domain, and comes
+  with no guarantee of accuracy or fitness for use." Credit is asked for,
+  not required, and given here gladly.
 - **The ITU Radio Regulations**, Article 5: the three Regions, the Tropical
   Zone and the broadcasting bands each Region allocates, in
   `crates/monas/src/geo/itu.rs` and `crates/monas/src/signal/listen/bands.rs`.

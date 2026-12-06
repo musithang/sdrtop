@@ -24,16 +24,23 @@
 //! the day it was fetched (rule 4), and a screen shows it as the schedule,
 //! never as something heard. A site the README gives no place for is None,
 //! never a guess.
+//!
+//! **The airports are a neighbour, not a schedule**: [`airports`] holds
+//! OurAirports' airports and their airband frequencies, generated the same
+//! way by `packaging/update-ourairports.sh`.
 
 use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::export::provenance::civil_from_days;
 
+pub mod airports;
 mod season;
 
 #[cfg(test)]
 mod eibi;
+#[cfg(test)]
+mod ourairports;
 
 #[cfg(test)]
 pub(crate) use season::utc;

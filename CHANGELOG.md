@@ -14,25 +14,28 @@ field falls back to a default rather than refusing to start.
 
 ## [0.8.3] - 2026-12-05
 
-Two new screens under Radio, PMR446 and Shortwave, and sound by default. Config files carry over unchanged; one optional block is added, `[shortwave]`.
+sdrtop listens now: a Listen screen with AM, FM, sideband and CW, sound to the speakers, UDP, TCP or a WAV file, a screen per band, PMR446 watched whole, and the shortwave broadcasters named from EiBi's schedule. Config files carry over unchanged; one optional block is added, `[shortwave]`.
 
 ### Added
 
-- Radio › Walkie-talkies › PMR446 watches all sixteen channels at once: who is talking now and their code, every channel against the last 15 minutes, the session's conversations, and the band's spectrum with a live waterfall under it. The sound follows whoever talks, or stays locked. monasd serves the same at `GET /v1/listen/watch`.
-- Radio › Shortwave listens to the AM broadcasters on the bands your ITU region allocates: what was heard on each band, the station you are on with what EiBi's schedule says is there, where it is sent from and whether the path is dark, UTC and your local time, every station heard or scheduled, and the band's spectrum. The arrows or the mouse change station and band, and the band is kept in `[shortwave]`. monasd serves the same at `GET /v1/listen/shortwave`.
+- Radio › Listen: a receiver. AM, NFM, WFM in stereo, LSB, USB and CW, with squelch, volume, a step per mode and the RDS station names on the dial. `--listen wfm:92.8M` starts listening at launch.
+- The bands under Radio open the Listen screen on their channels: FM broadcast, Aviation, Marine, Ham bands (2 m, 70 cm), Walkie-talkies (LPD433, CB).
+- Sound to the speakers, over UDP as gqrx sends it, to a TCP client, and into a WAV file with a journal of what was listened to.
+- Radio › Walkie-talkies › PMR446: all sixteen channels at once, who is talking and their code, the last 15 minutes, the conversations, a live waterfall. The sound follows whoever talks, or stays locked.
+- Radio › Shortwave: the AM broadcasting bands of your ITU region, the stations named from the EiBi schedule, sync AM, UTC and your local time. The arrows or the mouse change station and band; the band is kept in `[shortwave]`.
+- The mouse on the Tuning desk and the Listen screens: a click tunes, the wheel steps. `Ctrl+O` lets it go.
+- monasd: `GET /v1/listen`, `GET /v1/listen/watch`, `GET /v1/listen/shortwave`, `POST /v1/listen/recording`, `POST /v1/listen/recording/stop`; the `listen`, `listen_off`, `squelch`, `volume`, `audio_sink`, `watch`, `follow` and `skip` commands.
 
 ### Changed
 
-- sdrtop builds with sound by default: `cargo install sdrtop` plays through the speakers with no flag. On Linux that needs the ALSA headers (`libasound2-dev`, `alsa-lib-devel` or `alsa-lib`); `--no-default-features` builds a silent sdrtop that needs no library. The release binaries had sound already; the installer builds silent only when the headers are missing, and says so.
-- `POLICY.md` is about honest measurements and nothing else: rule eight no longer rules out audio or mouse input in the terminal. Both are coming, and transmit later.
+- sdrtop builds with sound by default. On Linux that needs the ALSA headers (`libasound2-dev`, `alsa-lib-devel` or `alsa-lib`); `--no-default-features` builds it silent.
+- `POLICY.md`: rule eight no longer rules out audio or mouse input.
 
 ### Fixed
 
-- The spectrum's noise floor leaves out the outer tenth of the span on each side, where the radio's anti-alias filter rolls off. On the HF+ at 1475 kS/s it read up to 50 dB low, and the level diagram showed 111 dB over the floor where 80 dB were there.
-- The waterfall keeps its history where it was on the air when the radio moves or the sample rate changes. On the Listen screens a step that retuned the radio slid the whole history sideways and left a smear across the retune, and a new rate drew the old rows over the wrong span.
-- Moving the mouse over a screen that takes the mouse no longer stalls every graph. Each cell the pointer crossed counted as input, and the screen was only redrawn after a whole quiet frame.
-- With the squelch on, the Listen screen's sound panel no longer turns red. Silence was drawn as the loudest sound the panel had seen; it is drawn cold now.
-- Clicking AM, NFM, WFM or another mode chip on a Listen screen no longer freezes the app. The click held the state locked while it asked for the new mode, and waited on itself for good. The Lab's auto-gain key froze the same way where a stage's gain in dB was not measured at the tuned frequency.
+- The spectrum's noise floor leaves out the outer tenth of the span, where the anti-alias filter rolls off; on the HF+ it read up to 50 dB low.
+- The waterfall keeps its rows where they were on the air when the radio retunes or the sample rate changes.
+- The Lab's auto-gain key froze the app where a stage's gain in dB was not measured at the tuned frequency.
 
 ## [0.8.2] - 2026-11-28
 
