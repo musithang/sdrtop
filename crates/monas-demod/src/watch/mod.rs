@@ -16,7 +16,7 @@ pub mod track;
 
 pub use band::{
     heard, watch_centre_hz, BandSpec, BandWatch, ChannelPower, Levels, Measure, BAND_RATE_HZ,
-    CARRIER_HZ,
+    CARRIER_HZ, DC_CLEARANCE_HZ, USABLE_SPAN,
 };
 pub use follow::{next_channel, FollowMode, REPLY_HOLD_S};
 pub use track::{Call, Over, Tracker, CLOSE_BELOW_DB, CONVERSATION_GAP_S, MAX_CALLS};

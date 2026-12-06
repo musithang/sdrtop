@@ -64,6 +64,7 @@ use std::sync::OnceLock;
 
 use crate::geo::sphere;
 use crate::signal::listen::bands;
+use crate::signal::watch::USABLE_SPAN;
 
 const SNAPSHOT: &str = include_str!("airports.tsv");
 
@@ -245,12 +246,213 @@ fn arrange(ident: &'static str, listed: Vec<(String, String, f64)>) -> Desk {
     Desk { ident, freqs }
 }
 
+/// How much a role weighs when the radio's window is placed: the tower
+/// most, then the approach, the ground and the clearance, the emergency
+/// channel and information, then the rest. A frequency listed for two roles
+/// weighs as the heavier.
+pub fn weight(kind: &str) -> u32 {
+    kind.split('/')
+        .map(|k| match k.to_ascii_uppercase().as_str() {
+            "TWR" => 5,
+            "APP" | "DIR" => 4,
+            "GND" | "CLD" | "DEL" => 3,
+            "GUARD" | "INFO" => 2,
+            _ => 1,
+        })
+        .max()
+        .unwrap_or(1)
+}
+
+/// Half the width a channel is measured over, Hz: the aviation band's.
+fn half_width_hz() -> f64 {
+    bands::band("aviation").map_or(2_500.0, |b| b.bandwidth_hz / 2.0)
+}
+
+/// The radio's usable span, low and high edge in Hz, placed over the desk
+/// at `rate_hz`; None when no frequency on the desk is a channel.
+///
+/// The span is laid from each channel in turn as its low edge and the one
+/// holding the most weight wins, the lower on a tie. The radio then sits
+/// where every channel so held stays inside and the nearest channel is as
+/// far from its DC as it can be: the radio's own offset there is no signal.
+pub fn window(desk: &Desk, rate_hz: f64) -> Option<(f64, f64)> {
+    let half = half_width_hz();
+    let usable = USABLE_SPAN * rate_hz / 2.0;
+    let mut chans: Vec<(f64, u32)> = desk
+        .freqs
+        .iter()
+        .filter_map(|f| f.hz.map(|hz| (hz as f64, weight(&f.kind))))
+        .collect();
+    chans.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let reach = 2.0 * (usable - half);
+    let mut best: Option<(u32, f64, f64)> = None;
+    for &(lo, _) in &chans {
+        let mut held = chans
+            .iter()
+            .filter(|(hz, _)| *hz >= lo && *hz <= lo + reach);
+        let got: u32 = held.clone().map(|(_, w)| w).sum();
+        let top = held.next_back().map_or(lo, |(hz, _)| *hz);
+        if best.is_none_or(|(w, _, _)| got > w) {
+            best = Some((got, lo, top));
+        }
+    }
+    let (_, lo, hi) = best?;
+    // Every centre from here to there keeps the held channels inside.
+    let (from, to) = (hi - usable + half, lo + usable - half);
+    let middle = (from + to) / 2.0;
+    let clearance = |c: f64| {
+        chans
+            .iter()
+            .map(|(hz, _)| (hz - c).abs())
+            .fold(f64::INFINITY, f64::min)
+    };
+    let steps = (((to - from) / 1_000.0).ceil() as usize).max(1);
+    let mut centre = middle;
+    let mut clear = clearance(middle);
+    for i in 0..=steps {
+        let c = from + (to - from) * i as f64 / steps as f64;
+        let d = clearance(c);
+        let better = d > clear + 0.5
+            || ((d - clear).abs() <= 0.5 && (c - middle).abs() < (centre - middle).abs());
+        if better {
+            centre = c;
+            clear = d;
+        }
+    }
+    Some((centre - usable, centre + usable))
+}
+
+/// Where the radio sits to watch the desk at `rate_hz`.
+pub fn centre_for_desk(desk: &Desk, rate_hz: f64) -> Option<f64> {
+    window(desk, rate_hz).map(|(lo, hi)| (lo + hi) / 2.0)
+}
+
+/// Whether each frequency on the desk is inside the usable span of a radio
+/// at `centre_hz` running at `rate_hz`, as the band watch counts one in.
+pub fn inside(desk: &Desk, centre_hz: f64, rate_hz: f64) -> Vec<bool> {
+    let half = half_width_hz();
+    let usable = USABLE_SPAN * rate_hz / 2.0;
+    desk.freqs
+        .iter()
+        .map(|f| {
+            f.hz.is_some_and(|hz| (hz as f64 - centre_hz).abs() + half <= usable)
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::signal::watch::DC_CLEARANCE_HZ;
 
     fn freq(kind: &str, mhz: f64) -> (String, String, f64) {
         (kind.to_string(), String::new(), mhz)
+    }
+
+    /// Vienna as OurAirports lists it, 118.52 (no channel) included.
+    fn vienna() -> Desk {
+        arrange(
+            "LOWW",
+            [
+                ("CLD", 122.125),
+                ("GND", 121.600),
+                ("RMP", 131.625),
+                ("TWR", 119.400),
+                ("DIR", 119.800),
+                ("APP", 134.675),
+                ("INFO", 118.52),
+                ("ATIS", 121.730),
+                ("ATIS", 122.955),
+            ]
+            .into_iter()
+            .map(|(k, mhz)| freq(k, mhz))
+            .collect(),
+        )
+    }
+
+    fn inside_kinds(d: &Desk, rate: f64) -> Vec<String> {
+        let c = centre_for_desk(d, rate).unwrap();
+        d.freqs
+            .iter()
+            .zip(inside(d, c, rate))
+            .filter(|(_, i)| *i)
+            .map(|(f, _)| f.kind.clone())
+            .collect()
+    }
+
+    #[test]
+    fn twenty_megahertz_holds_every_channel_of_vienna() {
+        let got = inside_kinds(&vienna(), 20e6);
+        assert_eq!(
+            got,
+            ["CLD", "GND", "RMP", "TWR", "DIR", "APP", "ATIS", "ATIS", "GUARD"]
+        );
+    }
+
+    #[test]
+    fn ten_megahertz_leaves_out_the_radar_and_the_ramp() {
+        let got = inside_kinds(&vienna(), 10e6);
+        assert_eq!(got, ["CLD", "GND", "TWR", "DIR", "ATIS", "ATIS", "GUARD"]);
+    }
+
+    #[test]
+    fn a_narrow_radio_takes_the_heaviest_group_and_ties_go_low() {
+        // 730 kHz holds the tower with the director (5 + 4), or the
+        // emergency channel, ground, an ATIS and clearance (2 + 3 + 1 + 3):
+        // a tie, and the lower is taken.
+        assert_eq!(inside_kinds(&vienna(), 912e3), ["TWR", "DIR"]);
+    }
+
+    #[test]
+    fn no_channel_is_on_dc() {
+        let d = vienna();
+        for rate in [20e6, 10e6, 2.4e6, 912e3] {
+            let c = centre_for_desk(&d, rate).unwrap();
+            for (f, i) in d.freqs.iter().zip(inside(&d, c, rate)) {
+                if i {
+                    let off = (f.hz.unwrap() as f64 - c).abs();
+                    assert!(
+                        off >= DC_CLEARANCE_HZ,
+                        "{} at {rate}: {off} Hz from DC",
+                        f.kind
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_window_is_the_usable_span() {
+        let (lo, hi) = window(&vienna(), 10e6).unwrap();
+        assert!((hi - lo - USABLE_SPAN * 10e6).abs() < 1.0);
+    }
+
+    #[test]
+    fn a_frequency_that_is_no_channel_is_never_inside() {
+        let d = vienna();
+        let i = d.freqs.iter().position(|f| f.kind == "INFO").unwrap();
+        assert!(!inside(&d, 119_000_000.0, 20e6)[i]);
+    }
+
+    #[test]
+    fn the_roles_weigh_as_the_desk_needs() {
+        assert_eq!(weight("TWR"), 5);
+        assert_eq!(weight("APP"), 4);
+        assert_eq!(weight("DIR"), 4);
+        assert_eq!(weight("GND"), 3);
+        assert_eq!(weight("GUARD"), 2);
+        assert_eq!(weight("ATIS"), 1);
+        assert_eq!(weight("TWR/APP"), 5);
+        assert_eq!(weight("A/D"), 1);
+    }
+
+    #[test]
+    fn a_desk_of_no_channels_has_no_window() {
+        let d = Desk {
+            ident: "XXAA",
+            freqs: vec![],
+        };
+        assert_eq!(window(&d, 10e6), None);
     }
 
     #[test]

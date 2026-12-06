@@ -37,7 +37,7 @@ use rustfft::{Fft, FftPlanner};
 pub const BAND_RATE_HZ: f64 = 250_000.0;
 /// The share of the radio's span a channel must sit inside, as the
 /// listening channel's.
-const USABLE_SPAN: f64 = 0.8;
+pub const USABLE_SPAN: f64 = 0.8;
 /// The fewest bins in one spectrum of the band.
 const MIN_BINS: usize = 256;
 /// How far from its raster frequency a carrier is looked for, Hz: a
@@ -54,7 +54,7 @@ const STOPBAND_DB: f64 = 70.0;
 /// The last stage's factor, when the stream is fast enough for two.
 const LAST_FACTOR: usize = 4;
 /// The nearest a band's edge may sit to the radio's DC, Hz.
-const DC_CLEARANCE_HZ: f64 = 100_000.0;
+pub const DC_CLEARANCE_HZ: f64 = 100_000.0;
 /// How far below the band the radio sits when it can, Hz.
 const BELOW_HZ: f64 = 400_000.0;
 
