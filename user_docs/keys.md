@@ -320,17 +320,26 @@ NOW's widths.
 The airband screen (Radio, then Aviation) watches an airport's frequencies
 all at once: tower, ground, clearance, approach, the ATIS, and 121.500 for
 when it goes wrong. The frequencies come from
-[OurAirports](https://ourairports.com/), the airport is the one nearest
-your position (`[station]`) unless you pick another, and the sound follows
-whoever talks, then waits 5 s for the reply, because a call without its
-answer is half a sentence. The ATIS is a recorded loop on its own
-frequency; it is kept but never followed, or the screen would read you the
-weather every time the tower went quiet.
+[OurAirports](https://ourairports.com/), the airport is the nearest to
+your position (`[station]`) that has a controller on the radio, unless you
+pick another, and the sound follows whoever talks, then waits 5 s for the
+reply, because a call without its answer is half a sentence. The ATIS is a
+recorded loop on its own frequency; it is kept but never followed, or the
+screen would read you the weather every time the tower went quiet.
+
+DESK offers the airports within 250 km in a sensible order rather than a
+strictly geographic one: those with a tower, approach or area control
+first, then those with only a flight information service, then the grass
+strips with a common frequency, each group nearest first. Closed fields
+are not offered at all; OurAirports keeps them, and I can confirm that
+nobody answers on them. DESK's title says how many airports lie in the
+circle. Without this, my own list was eight grass strips long and Budapest
+Approach never made it.
 
 | Key | What it does |
 |-----|-------------|
 | `←` `→` | The airport's next frequency down or up the desk, locked there |
-| `↑` `↓` | The next airport further away or nearer, of those within 150 km |
+| `↑` `↓` | The next or previous airport in DESK's order |
 | `Shift+R` | Play the last over back; again for the one before it |
 | `Esc` | During a playback, back to live; otherwise the menu, as ever |
 | `Shift+F` | Follow: the sound goes to whoever talks |

@@ -391,7 +391,7 @@ pub const GLOBAL: &[(&str, &[Binding])] = &[
             f(
                 "\u{2191} \u{2193}",
                 None,
-                "on the airband: the next airport further or nearer; with a gain stage picked (, .) the gain",
+                "on the airband: the next or previous airport in DESK's order; with a gain stage picked (, .) the gain",
                 Footer::Section(&[crate::ui::panels::radio::airband::SECTION], "airport"),
             ),
             f(

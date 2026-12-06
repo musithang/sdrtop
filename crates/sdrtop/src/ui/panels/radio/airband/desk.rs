@@ -101,7 +101,11 @@ impl Panel for AirDeskPanel {
         PanelChrome::deck("_DESK")
             .stale_when(Staleness::NotStreaming)
             .suffix(format!(
-                " · nearest airports · frequencies from OurAirports, {}",
+                " · {}frequencies from OurAirports, {}",
+                r.airports_within.map_or_else(String::new, |n| format!(
+                    "{n} airports within {:.0} km, towers first · ",
+                    r.reach_km
+                )),
                 r.source.fetched
             ))
     }
@@ -270,12 +274,16 @@ mod tests {
 
     #[test]
     fn the_nearest_airports_and_the_source() {
-        let l = lines(&tuned(), 191);
-        assert!(
-            l[0].contains("DESK╶ · nearest airports · frequencies from OurAirports, "),
-            "{}",
-            l[0]
+        let m = tuned();
+        let l = lines(&m, 191);
+        let within = readings(&View::new(&m, &ui(191, 41)))
+            .readings
+            .airports_within
+            .unwrap();
+        let title = format!(
+            "DESK╶ · {within} airports within 250 km, towers first · frequencies from OurAirports, "
         );
+        assert!(l[0].contains(&title), "{}", l[0]);
         assert!(l[1].contains("LOWW 19 km"), "{}", l[1]);
         assert!(l[1].contains("Vienna International Airport"), "{}", l[1]);
         assert!(
@@ -306,6 +314,11 @@ mod tests {
     #[test]
     fn no_position_says_where_to_set_it() {
         let l = lines(&nowhere(), 191);
+        assert!(
+            l[0].contains("DESK╶ · frequencies from OurAirports, "),
+            "{}",
+            l[0]
+        );
         assert!(l[1].contains("set it under Options, Station"), "{}", l[1]);
         assert!(l[2].contains("TWR"), "{}", l[2]);
     }

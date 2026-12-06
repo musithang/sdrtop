@@ -121,8 +121,8 @@ fn step_lane(state: &crate::ui::Screen, core: &crate::engine::Engine, right: boo
     }
 }
 
-/// The next airport up or down the list of those near, nearest first; the
-/// ends stay the ends.
+/// The next airport up or down the list DESK offers, controlled ones
+/// first; the ends stay the ends.
 fn step_airport(state: &crate::ui::Screen, core: &crate::engine::Engine, further: bool) {
     let r = readings(state);
     let Some(near) = r.airports.value() else {

@@ -522,11 +522,12 @@ struct AirportPlan {
     what: String,
 }
 
-/// How far from the station an airport is offered, km.
-pub const AIRPORT_REACH_KM: f64 = 150.0;
+/// How far from the station an airport is offered, km: far enough that a
+/// capital's approach is in reach from most of its country.
+pub const AIRPORT_REACH_KM: f64 = 250.0;
 
-/// Decide an airport command: the named airport's desk, or the nearest
-/// one's, or with no position (or none in reach) the airband whole with the
+/// Decide an airport command: the named airport's desk, or the first one
+/// offered (the nearest a controller answers at, else the nearest open), or with no position (or none in reach) the airband whole with the
 /// radio over 121.500 MHz. The listener goes to the heaviest role the radio
 /// holds that is not a broadcast.
 fn airport_plan(m: &SdrMetrics, ident: Option<&str>) -> Result<AirportPlan, String> {
@@ -547,7 +548,10 @@ fn airport_plan(m: &SdrMetrics, ident: Option<&str>) -> Result<AirportPlan, Stri
         }
         None => match m.home.position() {
             None => (None, Some("the airband, no position set".to_string())),
-            Some((lat, lon)) => match airports::nearest(lat, lon, AIRPORT_REACH_KM, 1).first() {
+            Some((lat, lon)) => match airports::offered(lat, lon, AIRPORT_REACH_KM, 1)
+                .near
+                .first()
+            {
                 Some((_, a)) => (airports::desk(a.ident), None),
                 None => (
                     None,
@@ -1907,6 +1911,22 @@ mod tests {
         assert!(matches!(engine.apply(airport(None)), Reply::Applied { .. }));
         let m = engine.snapshot();
         assert_eq!(m.watch.desk.as_ref().map(|d| d.ident), Some("LOWW"));
+    }
+
+    /// From Pécs a closed field and an airstrip lie nearer than any
+    /// controller: the airport taken is one a controller answers at.
+    #[test]
+    fn the_airport_taken_is_one_a_controller_answers_at() {
+        let (engine, _) = on_airband();
+        {
+            let mut m = engine.lock();
+            m.home.latitude = Some(46.07);
+            m.home.longitude = Some(18.23);
+        }
+        assert!(matches!(engine.apply(airport(None)), Reply::Applied { .. }));
+        let m = engine.snapshot();
+        let ident = m.watch.desk.as_ref().map(|d| d.ident).unwrap();
+        assert_eq!(crate::sked::airports::tier(ident), 2, "{ident}");
     }
 
     #[test]

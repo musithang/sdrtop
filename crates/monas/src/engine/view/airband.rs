@@ -187,8 +187,15 @@ pub struct AirSource {
 pub struct Airband {
     /// The airport watched; absent while the airband is watched whole.
     pub airport: Reading<AirportName>,
-    /// The airports near the station, nearest first.
+    /// The airports offered near the station: those a controller answers
+    /// at first, then those with flight information, then the rest, each
+    /// the nearer first. A closed field is never offered.
     pub airports: Reading<Vec<NearAirport>>,
+    /// How many open airports lie within reach, offered or not; absent
+    /// with no position.
+    pub airports_within: Option<usize>,
+    /// How far from the station airports are offered, km.
+    pub reach_km: f64,
     /// The desk's frequencies in its order.
     pub desk: Vec<DeskLine>,
     /// What the radio hears clear of its filter's slopes.
@@ -242,10 +249,15 @@ pub fn airband(m: &SdrMetrics, clock: Clock) -> Group<Airband> {
         testimony.absent = Some(NOT_WATCHING.to_string());
     }
 
-    let airports = match m.home.position() {
+    let offered = m
+        .home
+        .position()
+        .map(|(lat, lon)| (lat, lon, airports::offered(lat, lon, NEAR_KM, NEAR_COUNT)));
+    let airports_within = offered.as_ref().map(|(_, _, o)| o.within);
+    let airports = match offered {
         None => Reading::Absent(NO_PLACE.to_string()),
-        Some((lat, lon)) => Reading::Value(
-            airports::nearest(lat, lon, NEAR_KM, NEAR_COUNT)
+        Some((lat, lon, o)) => Reading::Value(
+            o.near
                 .into_iter()
                 .map(|(km, a)| NearAirport {
                     ident: a.ident.to_string(),
@@ -465,6 +477,8 @@ pub fn airband(m: &SdrMetrics, clock: Clock) -> Group<Airband> {
         readings: Airband {
             airport,
             airports,
+            airports_within,
+            reach_km: NEAR_KM,
             desk: desk_lines,
             window,
             spectrum,
@@ -611,7 +625,10 @@ mod tests {
         let near = a.airports.value().expect("airports near");
         assert_eq!(near[0].ident, "LOWW");
         assert!(near[0].watched && near[0].km < 5.0);
-        assert!(near.windows(2).all(|w| w[0].km <= w[1].km));
+        let tiers: Vec<u8> = near.iter().map(|n| airports::tier(&n.ident)).collect();
+        assert!(tiers.windows(2).all(|w| w[0] >= w[1]), "{tiers:?}");
+        assert_eq!(a.reach_km, crate::engine::command::AIRPORT_REACH_KM);
+        assert!(a.airports_within.is_some_and(|n| n > near.len()));
     }
 
     #[test]

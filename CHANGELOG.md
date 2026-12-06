@@ -14,7 +14,7 @@ field falls back to a default rather than refusing to start.
 
 ### Added
 
-- Radio › Aviation: the nearest airport's frequencies from OurAirports watched at once, the sound following whoever talks, every frequency on one timeline, and every over of the session kept in memory to play again (`Shift+R`, `Esc` back to live). The airport is kept in `[airband]`.
+- Radio › Aviation: the frequencies of the nearest airport with a controller from OurAirports watched at once, the sound following whoever talks, every frequency on one timeline, and every over of the session kept in memory to play again (`Shift+R`, `Esc` back to live). The airports within 250 km are offered towers first, closed fields never; the one chosen is kept in `[airband]`.
 - monasd: `GET /v1/listen/airband`; the `airport`, `play_over`, `play_back` and `live` commands.
 
 ### Changed

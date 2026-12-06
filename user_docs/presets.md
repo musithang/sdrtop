@@ -263,7 +263,7 @@ spectrum with its waterfall and the kilohertz every 50; it gives way under
 `air_now`, the airband frequency you hear, in big digits: whose it is,
 the airport and how far, who has been talking and for how long, FOLLOW or
 LOCK, and during a playback which over it is, how far in, and what live
-said meanwhile. `air_desk`, the nearest airports, the watched one lit, and
+said meanwhile. `air_desk`, the airports within 250 km, controlled ones first, the watched one lit, and
 a lamp for each of its frequencies: `●` talking lately, `○` quiet, `≋` a
 broadcast loop, `·` out of hearing. `air_talk`, every watched frequency on
 one timeline of the last two minutes, so a call and its reply sit one above

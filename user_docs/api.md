@@ -324,7 +324,9 @@ The airband screen.
 | Field | Type | |
 |---|---|---|
 | `airport` | [`AirportName`](#airportname) or absent | The airport watched; absent while the airband is watched whole. |
-| `airports` | list of [`NearAirport`](#nearairport) or absent | The airports near the station, nearest first. |
+| `airports` | list of [`NearAirport`](#nearairport) or absent | The airports offered near the station: those a controller answers at first, then those with flight information, then the rest, each the nearer first. A closed field is never offered. |
+| `airports_within` | integer or null | How many open airports lie within reach, offered or not; absent with no position. |
+| `reach_km` | number | How far from the station airports are offered, km. |
 | `desk` | list of [`DeskLine`](#deskline) | The desk's frequencies in its order. |
 | `window` | [`AirWindow`](#airwindow) or absent | What the radio hears clear of its filter's slopes. |
 | `spectrum` | [`AirSpectrum`](#airspectrum) or absent | The live spectrum over the watched frequencies. |

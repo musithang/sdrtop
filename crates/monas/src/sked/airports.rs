@@ -152,6 +152,77 @@ pub fn nearest(lat: f64, lon: f64, max_km: f64, n: usize) -> Vec<(f64, &'static 
     near
 }
 
+/// The kinds a controller answers on: a tower, its ground and delivery, an
+/// approach or area control, a radar.
+const CONTROLLED: [&str; 15] = [
+    "TWR", "TOWER", "GND", "CLD", "DEL", "CDC", "APP", "DIR", "DEP", "ARR", "ACC", "CNTR", "RDR",
+    "GCA", "TCA",
+];
+
+/// The kinds a flight information service answers on, with no clearances
+/// given.
+const FLIGHT_INFORMATION: [&str; 5] = ["AFIS", "INFO", "FIS", "FIA", "A/G"];
+
+/// What answers at airport `ident`: 2 a controller, 1 a flight
+/// information service, 0 neither (an airstrip's common frequency, or
+/// nothing listed).
+pub fn tier(ident: &str) -> u8 {
+    let d = data();
+    d.airports
+        .iter()
+        .position(|a| a.ident == ident)
+        .map_or(0, tier_at)
+}
+
+/// What answers at the file's airport `i`, as [`tier`].
+fn tier_at(i: usize) -> u8 {
+    let d = data();
+    let has = |set: &[&str]| {
+        d.listed[i]
+            .iter()
+            .any(|(k, _, _)| set.contains(&k.to_ascii_uppercase().as_str()))
+    };
+    if has(&CONTROLLED) {
+        2
+    } else if has(&FLIGHT_INFORMATION) {
+        1
+    } else {
+        0
+    }
+}
+
+/// The airports offered around a place: at most `n`, of every open one
+/// within `max_km`.
+pub struct Offered {
+    /// Distance, km, and airport: the controlled first, then those with
+    /// flight information, then the rest, each the nearer first.
+    pub near: Vec<(f64, &'static Airport)>,
+    /// How many open airports lie within reach, offered or not.
+    pub within: usize,
+}
+
+/// The airports worth offering around (`lat`, `lon`): a closed field never,
+/// and one a controller answers at before an airstrip nearer by.
+pub fn offered(lat: f64, lon: f64, max_km: f64, n: usize) -> Offered {
+    let d = data();
+    let mut near: Vec<(u8, f64, &'static Airport)> = d
+        .airports
+        .iter()
+        .enumerate()
+        .filter(|(_, a)| a.kind != "closed")
+        .map(|(i, a)| (i, sphere::distance_km((lat, lon), (a.lat, a.lon)), a))
+        .filter(|(_, km, _)| *km <= max_km)
+        .map(|(i, km, a)| (tier_at(i), km, a))
+        .collect();
+    near.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.total_cmp(&b.1)));
+    let within = near.len();
+    near.truncate(n);
+    Offered {
+        near: near.into_iter().map(|(_, km, a)| (km, a)).collect(),
+        within,
+    }
+}
+
 /// The desk of the airport `ident`; None for an ident the file does not hold.
 pub fn desk(ident: &str) -> Option<Desk> {
     let d = data();
@@ -554,6 +625,45 @@ mod tests {
         assert!(near.len() <= 6 && near.len() > 1);
         assert!(near.iter().all(|(km, _)| *km <= 150.0));
         assert!(near.windows(2).all(|w| w[0].0 <= w[1].0));
+    }
+
+    /// Pécs, the city: a closed field 50 km off, airstrips with a CTAF
+    /// nearer than Osijek's approach, Budapest 150 km away.
+    const PECS: (f64, f64) = (46.07, 18.23);
+
+    #[test]
+    fn a_closed_field_is_never_offered() {
+        let o = offered(PECS.0, PECS.1, 250.0, usize::MAX);
+        assert!(o.near.iter().all(|(_, a)| a.kind != "closed"));
+        assert!(!o.near.iter().any(|(_, a)| a.ident == "HU-0077"));
+        assert_eq!(o.within, o.near.len());
+    }
+
+    #[test]
+    fn controlled_airports_come_first_then_flight_information_then_the_rest() {
+        let o = offered(PECS.0, PECS.1, 250.0, usize::MAX);
+        let tiers: Vec<u8> = o.near.iter().map(|(_, a)| tier(a.ident)).collect();
+        assert!(tiers.windows(2).all(|w| w[0] >= w[1]), "{tiers:?}");
+        let at = |id: &str| o.near.iter().position(|(_, a)| a.ident == id).unwrap();
+        assert!(
+            at("LHBP") < at("LHKV"),
+            "Budapest's approach before an airstrip"
+        );
+        assert!(at("LHPP") < at("LHKV"), "Pécs's AFIS before an airstrip");
+        assert!(at("LDOS") < at("LHPP"), "Osijek's tower before Pécs's AFIS");
+        // Within a tier, the nearer first.
+        let first: Vec<f64> = o
+            .near
+            .iter()
+            .filter(|(_, a)| tier(a.ident) == 2)
+            .map(|(km, _)| *km)
+            .collect();
+        assert!(first.windows(2).all(|w| w[0] <= w[1]));
+        // Eight offered of the many within reach.
+        let eight = offered(PECS.0, PECS.1, 250.0, 8);
+        assert_eq!(eight.near.len(), 8);
+        assert_eq!(eight.within, o.within);
+        assert!(eight.near.iter().any(|(_, a)| a.ident == "LHBP"));
     }
 
     #[test]
