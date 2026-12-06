@@ -72,6 +72,9 @@ pub struct WatchState {
     /// An airport's desk watched on the band in place of its channels:
     /// the desk's frequencies are the channels, by their index on it.
     pub desk: Option<Arc<Desk>>,
+    /// The listener's own frequency added to the desk, Hz: the last of
+    /// its frequencies, kept while the same airport is watched.
+    pub own_hz: Option<u64>,
     pub follow: FollowMode,
     /// Channels never followed, by their index on the band.
     pub skipped: BTreeSet<usize>,
@@ -113,6 +116,7 @@ impl Default for WatchState {
         Self {
             band: None,
             desk: None,
+            own_hz: None,
             follow: FollowMode::Follow,
             skipped: BTreeSet::new(),
             since: None,

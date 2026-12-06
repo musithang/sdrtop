@@ -114,6 +114,7 @@ dB here, a header that could not be read.
 | `"command": "follow"` | `mode`: [`FollowMode`](#followmode) | Whether the listener follows whoever talks on the watched band, or stays locked where it is. |
 | `"command": "skip"` | `channel`: integer<br>`skipped`: boolean | Never follow a channel of the watched band (by its index, from 0), or follow it again. |
 | `"command": "airport"` | `ident`: string or null | Watch an airport's frequencies on the airband, by its ident ("LOWW"); left out, the nearest to the station's position, or with no position the airband whole around 121.500 MHz. The radio moves to hold the most of them, and the listener goes to the heaviest role. |
+| `"command": "custom"` | `hz`: integer or null | Add the listener's own frequency to the airport watched, Hz (an airband channel, or its 8.33 kHz name: 118035000), and listen there, locked; the radio moves to hold it first. Left out, the own frequency goes. Another airport drops it. |
 | `"command": "play_over"` | `id`: integer | Play an over of the session back in place of live, by its id. |
 | `"command": "play_back"` |  | Play back the over before the one last played, or the newest. |
 | `"command": "live"` |  | Back to live, whatever is playing. |
@@ -327,6 +328,7 @@ The airband screen.
 | `airports` | list of [`NearAirport`](#nearairport) or absent | The airports offered near the station: those a controller answers at first, then those with flight information, then the rest, each the nearer first. A closed field is never offered. |
 | `airports_within` | integer or null | How many open airports lie within reach, offered or not; absent with no position. |
 | `reach_km` | number | How far from the station airports are offered, km. |
+| `own_mhz` | number or null | The listener's own frequency added to the desk, MHz as typed: its line is the desk's last, of kind `CUSTOM`. None while there is none. |
 | `desk` | list of [`DeskLine`](#deskline) | The desk's frequencies in its order. |
 | `window` | [`AirWindow`](#airwindow) or absent | What the radio hears clear of its filter's slopes. |
 | `spectrum` | [`AirSpectrum`](#airspectrum) or absent | The live spectrum over the watched frequencies. |

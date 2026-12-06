@@ -85,6 +85,11 @@ pub(crate) fn watched(l: &DeskLine) -> bool {
     l.inside && l.channel.value().is_some()
 }
 
+/// Whether a frequency is the listener's own, added to the desk.
+pub(crate) fn own(l: &DeskLine) -> bool {
+    l.kind == monas::sked::airports::OWN_KIND
+}
+
 /// Whether a frequency is a broadcast loop, kept and never followed.
 pub(crate) fn broadcast(l: &DeskLine) -> bool {
     l.passed_by
@@ -271,6 +276,20 @@ pub(crate) mod sample {
             deemphasis: Deemphasis::Us50,
         });
         m.listen.volume = 0.65;
+        m
+    }
+
+    /// The same, with 122.975 MHz added as the listener's own and listened
+    /// to.
+    pub fn with_own() -> SdrMetrics {
+        let mut m = tuned();
+        let d = m.watch.desk.clone().unwrap();
+        let own = airports::with_own(&d, 122.975, 122_975_000);
+        m.watch.watch_desk(Some(Arc::new(own)));
+        m.watch.own_hz = Some(122_975_000);
+        if let Some(t) = &mut m.listen.tuning {
+            t.hz = 122_975_000;
+        }
         m
     }
 

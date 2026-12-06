@@ -297,6 +297,8 @@ impl Panel for AirTalkPanel {
             let l = &r.desk[i];
             let name_style = if gone {
                 dim
+            } else if super::own(l) {
+                warn
             } else if l.listened {
                 lead
             } else {

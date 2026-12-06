@@ -77,6 +77,31 @@ const ROLE_ORDER: [&str; 10] = [
     "CLD", "DEL", "GND", "RMP", "TWR", "DIR", "APP", "DEP", "INFO", "ATIS",
 ];
 
+/// The kind of the listener's own frequency, added to a desk.
+pub const OWN_KIND: &str = "CUSTOM";
+
+/// The desk with the listener's own frequency added last, so the desk's
+/// own keep their indices: `listed_mhz` as typed, on channel `hz`.
+pub fn with_own(desk: &Desk, listed_mhz: f64, hz: u64) -> Desk {
+    let mut freqs: Vec<Freq> = desk
+        .freqs
+        .iter()
+        .filter(|f| f.kind != OWN_KIND)
+        .cloned()
+        .collect();
+    freqs.push(Freq {
+        kind: OWN_KIND.to_string(),
+        description: format!("your own frequency, not on {}'s list", desk.ident),
+        listed_mhz,
+        hz: Some(hz),
+        broadcast: false,
+    });
+    Desk {
+        ident: desk.ident,
+        freqs,
+    }
+}
+
 /// The kinds that are a broadcast running without a break.
 const BROADCASTS: [&str; 3] = ["ATIS", "AWOS", "ASOS"];
 
@@ -236,7 +261,7 @@ pub fn desk(ident: &str) -> Option<Desk> {
 
 /// The Annex 10 channel a listed frequency is: the one it names, or the one
 /// on that very frequency.
-fn channel_of(mhz: f64) -> Option<u64> {
+pub fn channel_of(mhz: f64) -> Option<u64> {
     static NAMES: OnceLock<HashMap<String, u64>> = OnceLock::new();
     let air = bands::band("aviation")?;
     let names = NAMES.get_or_init(|| {
@@ -324,6 +349,9 @@ fn arrange(ident: &'static str, listed: Vec<(String, String, f64)>) -> Desk {
 pub fn weight(kind: &str) -> u32 {
     kind.split('/')
         .map(|k| match k.to_ascii_uppercase().as_str() {
+            // The listener's own outweighs every role together: the radio
+            // is placed to hold it first.
+            OWN_KIND => 100,
             "TWR" => 5,
             "APP" | "DIR" => 4,
             "GND" | "CLD" | "DEL" => 3,

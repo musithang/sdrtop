@@ -73,6 +73,19 @@ pub(super) fn toggle_skip(state: &crate::ui::Screen, core: &crate::engine::Engin
     );
 }
 
+/// Add the listener's own frequency to the airport watched, or with none
+/// take it off.
+pub(in crate::app::input) fn add_own(
+    state: &crate::ui::Screen,
+    core: &crate::engine::Engine,
+    hz: Option<u64>,
+) {
+    match hz {
+        Some(hz) => apply(state, core, Command::Custom { hz: Some(hz) }),
+        None => metrics(state).push_log("Airband: that is not a frequency"),
+    }
+}
+
 /// Play over `id` back.
 pub(super) fn play(state: &crate::ui::Screen, core: &crate::engine::Engine, id: u64) {
     apply(state, core, Command::PlayOver { id });
@@ -179,6 +192,7 @@ pub(super) fn handle(key: KeyEvent, ctx: &mut InputCtx<'_>) -> bool {
                 },
             );
         }
+        KeyCode::Delete if shift => apply(state, core, Command::Custom { hz: None }),
         KeyCode::Char('f') if shift => set_follow(state, core, FollowMode::Follow),
         KeyCode::Char('l') => set_follow(state, core, FollowMode::Lock),
         KeyCode::Char('x') if shift => {
@@ -406,6 +420,21 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
         assert!(!log.contains("Airband"), "{log}");
+    }
+
+    #[test]
+    fn f_adds_an_own_frequency_and_shift_delete_takes_it_off() {
+        let mut d = desk();
+        press(&mut d, KeyCode::Char('f'));
+        for c in "122.975".chars() {
+            press(&mut d, KeyCode::Char(c));
+        }
+        press(&mut d, KeyCode::Enter);
+        assert_eq!(metrics(&d.screen).watch.own_hz, Some(122_975_000));
+        assert_eq!(hz(&d), 122_975_000);
+        assert_eq!(follow(&d), FollowMode::Lock);
+        key(&mut d, KeyEvent::new(KeyCode::Delete, KeyModifiers::SHIFT));
+        assert_eq!(metrics(&d.screen).watch.own_hz, None);
     }
 
     #[test]

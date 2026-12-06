@@ -74,8 +74,10 @@ impl WatchWorker {
     }
 }
 
-/// The band's place in a stream: its spec, the radio's centre and rate.
-type Built = (&'static str, u64, u64);
+/// The band's place in a stream: its spec, the radio's centre and rate,
+/// and how many channels it has (a desk gains one with the listener's own
+/// frequency).
+type Built = (&'static str, u64, u64, usize);
 
 /// What the worker carries from one block to the next.
 struct Session {
@@ -262,9 +264,10 @@ fn last_over(tracker: &Tracker, ch: usize) -> Option<&super::Over> {
 }
 
 /// What a level is decided against, read in one lock block.
-/// One watch: its band, and when it began. The same band watched again
-/// after a pause is another watch, with a log of its own.
-type Watched = (&'static str, Option<std::time::SystemTime>);
+/// One watch: its band, when it began, and how many channels it has. The
+/// same band watched again after a pause is another watch, with a log of
+/// its own, and so is a desk with a frequency added or taken off.
+type Watched = (&'static str, Option<std::time::SystemTime>, usize);
 
 struct Asked {
     band: &'static Band,
@@ -362,7 +365,7 @@ impl Session {
             Some(d) => d.freqs.iter().map(|f| f.hz).collect(),
             None => asked.band.channels().iter().map(|c| Some(c.hz)).collect(),
         };
-        let watched = (asked.band.id, asked.since);
+        let watched = (asked.band.id, asked.since, hz_of.len());
         if self.log.as_ref().map(|(w, _)| *w) != Some(watched) {
             self.end_lanes(&asked.overs);
             self.log = Some((watched, Tracker::new(hz_of.len())));
@@ -370,7 +373,7 @@ impl Session {
             self.clock_s = 0.0;
             self.history = BandHistory::default();
         }
-        let key = (asked.band.id, b.centre_hz, b.rate_hz.to_bits());
+        let key = (asked.band.id, b.centre_hz, b.rate_hz.to_bits(), hz_of.len());
         if self.band.as_ref().map(|(k, _)| *k) != Some(key) {
             let spec = match &asked.desk {
                 Some(d) => spec_of_desk(d, b.centre_hz as f64, b.rate_hz),
@@ -847,6 +850,43 @@ mod tests {
         let (_, levels) = m.watch.levels.expect("levels");
         assert_eq!(levels.channels.len(), 3);
         assert_eq!(m.listen.tuning.unwrap().hz, 119_400_000);
+    }
+
+    /// The listener's own frequency added to the desk mid-watch: the log
+    /// starts again for the desk as it now is, and the new lane is heard.
+    #[test]
+    fn a_frequency_added_to_the_desk_is_watched_from_then_on() {
+        let quiet = air_of(AIR_CENTRE, &[], 1.0);
+        let state = Mutex::new(on_desk());
+        let mut session = Session::new(geometry());
+        for b in &blocks(&quiet, AIR_CENTRE) {
+            session.block(b, &state);
+        }
+        {
+            let mut m = state.lock().unwrap();
+            let d = m.watch.desk.clone().unwrap();
+            let own = crate::sked::airports::with_own(&d, 119.55, 119_550_000);
+            m.watch.watch_desk(Some(Arc::new(own)));
+        }
+        let iq = air_of(AIR_CENTRE, &[(119_550_000.0, 0.5, 1.5, 0.05)], 2.0);
+        let mut later = blocks(&iq, AIR_CENTRE);
+        let next = session.last_seq + 1;
+        for (k, b) in later.iter_mut().enumerate() {
+            b.seq = next + k as u64;
+            b.first_pair += session.next_pair.unwrap_or(0);
+        }
+        for b in &later {
+            session.block(b, &state);
+        }
+        let m = state.lock().unwrap().clone();
+        let (_, levels) = m.watch.levels.expect("levels");
+        assert_eq!(levels.channels.len(), 4);
+        let tracker = m.watch.tracker.expect("a log");
+        assert!(
+            tracker.calls().iter().any(|c| c.channel == 3),
+            "{:?}",
+            tracker.calls()
+        );
     }
 
     #[test]

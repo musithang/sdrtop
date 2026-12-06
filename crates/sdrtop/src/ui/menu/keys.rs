@@ -436,6 +436,18 @@ pub const GLOBAL: &[(&str, &[Binding])] = &[
                 "on the airband: watch the airport again, the radio moved back over its desk",
                 Footer::Section(&[crate::ui::panels::radio::airband::SECTION], "watch again"),
             ),
+            f(
+                "F",
+                None,
+                "on the airband: type a frequency of your own (122.975), added to the airport's and listened to, locked",
+                Footer::No,
+            ),
+            f(
+                "\u{21e7}Del",
+                None,
+                "on the airband: take your own frequency off again",
+                Footer::Section(&[crate::ui::panels::radio::airband::SECTION], "own off"),
+            ),
         ],
     ),
     (

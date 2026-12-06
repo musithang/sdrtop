@@ -1232,7 +1232,8 @@ mod tests {
                 "[L] lock",
                 "[\u{21e7}X] skip",
                 "[Z] span=2 min",
-                "[Enter] watch again"
+                "[Enter] watch again",
+                "[\u{21e7}Del] own off"
             ]
         );
         assert!(

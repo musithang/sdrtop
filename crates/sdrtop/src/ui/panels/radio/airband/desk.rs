@@ -61,6 +61,19 @@ fn tiles(area: Rect, n: usize) -> (u16, usize) {
     (tile, usize::from(room / tile).min(n))
 }
 
+/// The desk's frequencies the tiles show, by index, in the slots that fit:
+/// in the desk's order, the listener's own taking the last slot when it
+/// would not fit, since it is the one asked for.
+fn shown(desk: &[DeskLine], fits: usize) -> Vec<usize> {
+    let mut out: Vec<usize> = (0..desk.len().min(fits)).collect();
+    if let Some(own) = desk.iter().position(super::own) {
+        if own >= fits && fits > 0 {
+            out[fits - 1] = own;
+        }
+    }
+    out
+}
+
 /// A frequency's lamp: talking now or lately, quiet, a broadcast loop, or
 /// out of hearing.
 pub(crate) fn lamp(l: &DeskLine) -> char {
@@ -135,8 +148,9 @@ impl Panel for AirDeskPanel {
             return None;
         }
         let (tile, fits) = tiles(area, r.desk.len());
-        let i = usize::from(column.checked_sub(area.x + 1)? / tile);
-        (i < fits && watched(&r.desk[i])).then_some(Target::Lane(i))
+        let slot = usize::from(column.checked_sub(area.x + 1)? / tile);
+        let i = *shown(&r.desk, fits).get(slot)?;
+        watched(&r.desk[i]).then_some(Target::Lane(i))
     }
 
     fn render(
@@ -152,6 +166,7 @@ impl Panel for AirDeskPanel {
         let lead = Style::default().fg(theme.value_hi);
         let dim = Style::default().fg(theme.stale);
         let ok = Style::default().fg(theme.status_ok);
+        let warn = Style::default().fg(theme.status_warn);
         let g = readings(state);
         let r = &g.readings;
         let buf = f.buffer_mut();
@@ -196,8 +211,9 @@ impl Panel for AirDeskPanel {
         // A tile per frequency: its role and lamp, then its MHz.
         let (tile, fits) = tiles(area, r.desk.len());
         let listened = |l: &DeskLine| l.listened;
-        for (i, l) in r.desk.iter().take(fits).enumerate() {
-            let tx = x + i as u16 * tile;
+        for (slot, &i) in shown(&r.desk, fits).iter().enumerate() {
+            let l = &r.desk[i];
+            let tx = x + slot as u16 * tile;
             let glass = if listened(l) {
                 Style::default().bg(theme.passband())
             } else {
@@ -206,10 +222,16 @@ impl Panel for AirDeskPanel {
             let lamp = lamp(l);
             let kind_style = match lamp {
                 '·' | '≋' => dim,
+                _ if super::own(l) => warn.add_modifier(Modifier::ITALIC),
                 _ if listened(l) => lead.add_modifier(Modifier::BOLD),
                 _ => value,
             };
-            let kind: String = l.kind.chars().take(usize::from(tile - 4)).collect();
+            let room = usize::from(tile - 4);
+            let kind: String = if super::own(l) && l.kind.chars().count() > room {
+                "OWN".to_string()
+            } else {
+                l.kind.chars().take(room).collect()
+            };
             put(buf, area, tx, y + 1, &kind, kind_style.patch(glass));
             let lamp_style = match lamp {
                 '●' => ok,
@@ -329,5 +351,14 @@ mod tests {
         for (w, h) in [(1, 1), (10, 3), (60, 5), (250, 5)] {
             draw_view(AirDeskPanel, w, h, &View::new(&m, &ui(w, 41)));
         }
+    }
+
+    #[test]
+    fn an_own_frequency_has_a_tile_of_its_own() {
+        let l = lines(&with_own(), 191);
+        assert!(l[2].contains("CUSTOM"), "{}", l[2]);
+        assert!(l[3].contains("122.975"), "{}", l[3]);
+        let narrow = lines(&with_own(), 100);
+        assert!(narrow[2].contains("OWN"), "{}", narrow[2]);
     }
 }

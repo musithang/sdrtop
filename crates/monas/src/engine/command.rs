@@ -111,6 +111,11 @@ pub enum Command {
     /// no position the airband whole around 121.500 MHz. The radio moves to
     /// hold the most of them, and the listener goes to the heaviest role.
     Airport { ident: Option<String> },
+    /// Add the listener's own frequency to the airport watched, Hz (an
+    /// airband channel, or its 8.33 kHz name: 118035000), and listen
+    /// there, locked; the radio moves to hold it first. Left out, the own
+    /// frequency goes. Another airport drops it.
+    Custom { hz: Option<u64> },
     /// Play an over of the session back in place of live, by its id.
     PlayOver { id: u64 },
     /// Play back the over before the one last played, or the newest.
@@ -417,6 +422,10 @@ pub fn plan(m: &SdrMetrics, command: &Command) -> Result<Planned, String> {
             airport_plan(m, ident.as_deref())?;
             Ok(Planned::as_asked(command))
         }
+        Command::Custom { hz } => {
+            custom_plan(m, *hz)?;
+            Ok(Planned::as_asked(command))
+        }
         Command::Follow { .. } => Ok(Planned::as_asked(command)),
         Command::PlayOver { .. } | Command::PlayBack => {
             playback_plan(m, command)?;
@@ -527,9 +536,11 @@ struct AirportPlan {
 pub const AIRPORT_REACH_KM: f64 = 250.0;
 
 /// Decide an airport command: the named airport's desk, or the first one
-/// offered (the nearest a controller answers at, else the nearest open), or with no position (or none in reach) the airband whole with the
-/// radio over 121.500 MHz. The listener goes to the heaviest role the radio
-/// holds that is not a broadcast.
+/// offered (the nearest a controller answers at, else the nearest open),
+/// or with no position (or none in reach) the airband whole with the radio
+/// over 121.500 MHz. The listener goes to the heaviest role the radio holds
+/// that is not a broadcast; the same airport keeps the listener's own
+/// frequency.
 fn airport_plan(m: &SdrMetrics, ident: Option<&str>) -> Result<AirportPlan, String> {
     use crate::sked::airports;
     if m.caps.acquisition != crate::hardware::AcquisitionKind::IqSamples {
@@ -537,9 +548,6 @@ fn airport_plan(m: &SdrMetrics, ident: Option<&str>) -> Result<AirportPlan, Stri
             "this radio gives power traces, not samples: there is no airband to watch".to_string(),
         );
     }
-    let air = crate::signal::listen::bands::band("aviation")
-        .ok_or_else(|| "there is no aviation band".to_string())?;
-    let rate = m.radio.config_sample_rate;
     let (desk, what) = match ident {
         Some(id) => {
             let d = airports::desk(id)
@@ -562,6 +570,81 @@ fn airport_plan(m: &SdrMetrics, ident: Option<&str>) -> Result<AirportPlan, Stri
             },
         },
     };
+    // The listener's own frequency stays with the same airport.
+    let desk = desk.map(|d| match own_of(m, d.ident) {
+        Some((listed, hz)) => airports::with_own(&d, listed, hz),
+        None => d,
+    });
+    place_desk(m, desk, what)
+}
+
+/// The listener's own frequency on airport `ident`'s desk as watched now:
+/// its listed MHz and channel.
+fn own_of(m: &SdrMetrics, ident: &str) -> Option<(f64, u64)> {
+    let d = m.watch.desk.as_ref().filter(|d| d.ident == ident)?;
+    d.freqs
+        .iter()
+        .find(|f| f.kind == crate::sked::airports::OWN_KIND)
+        .and_then(|f| f.hz.map(|hz| (f.listed_mhz, hz)))
+}
+
+/// The own frequency's channel on `desk`, if it has one.
+fn own_hz(desk: Option<&crate::sked::airports::Desk>) -> Option<u64> {
+    desk?
+        .freqs
+        .iter()
+        .find(|f| f.kind == crate::sked::airports::OWN_KIND)
+        .and_then(|f| f.hz)
+}
+
+/// The own frequency as typed, MHz.
+fn own_listed(desk: Option<&crate::sked::airports::Desk>) -> Option<f64> {
+    desk?
+        .freqs
+        .iter()
+        .find(|f| f.kind == crate::sked::airports::OWN_KIND)
+        .map(|f| f.listed_mhz)
+}
+
+/// Decide an own-frequency command: the airport watched now, its desk
+/// afresh with the own frequency added (or none, to take it off), placed
+/// as an airport command places a desk.
+fn custom_plan(m: &SdrMetrics, hz: Option<u64>) -> Result<AirportPlan, String> {
+    use crate::sked::airports;
+    let ident = m
+        .watch
+        .desk
+        .as_ref()
+        .filter(|_| m.watch.band.is_some_and(|b| b.id == "aviation"))
+        .map(|d| d.ident)
+        .ok_or_else(|| "no airport is watched: choose one first".to_string())?;
+    let desk = airports::desk(ident)
+        .ok_or_else(|| format!("there is no airport called {ident} in OurAirports' file"))?;
+    let desk = match hz {
+        None => desk,
+        Some(hz) => {
+            let listed = hz as f64 / 1e6;
+            let channel = airports::channel_of(listed).ok_or_else(|| {
+                format!("{listed:.3} MHz is not an airband channel (118 to 137 MHz)")
+            })?;
+            airports::with_own(&desk, listed, channel)
+        }
+    };
+    place_desk(m, Some(desk), None)
+}
+
+/// Where the radio sits for `desk` (the airband whole around 121.500 MHz
+/// with none), and whom the listener hears first: the heaviest role the
+/// radio holds that is not a broadcast.
+fn place_desk(
+    m: &SdrMetrics,
+    desk: Option<crate::sked::airports::Desk>,
+    what: Option<String>,
+) -> Result<AirportPlan, String> {
+    use crate::sked::airports;
+    let air = crate::signal::listen::bands::band("aviation")
+        .ok_or_else(|| "there is no aviation band".to_string())?;
+    let rate = m.radio.config_sample_rate;
     let guard = airports::Desk {
         ident: "",
         freqs: vec![airports::Freq {
@@ -1057,6 +1140,7 @@ impl Engine {
                 let mut m = self.lock();
                 m.radio.frequency = tuned;
                 m.watch.watch_desk(decided.desk);
+                m.watch.own_hz = own_hz(m.watch.desk.as_deref());
                 m.listen.tuning = Some(decided.tuning);
                 Reply::Applied {
                     detail: format!(
@@ -1066,6 +1150,38 @@ impl Engine {
                         listen_words(&decided.tuning)
                     ),
                 }
+            }
+            Command::Custom { hz } => {
+                let decided = match custom_plan(&self.lock(), hz) {
+                    Ok(d) => d,
+                    Err(reason) => return Reply::Refused { reason },
+                };
+                let tuned = match device.set_frequency(decided.centre_hz) {
+                    Ok(tuned) => tuned,
+                    Err(e) => return refused(e),
+                };
+                let mut m = self.lock();
+                m.radio.frequency = tuned;
+                m.watch.watch_desk(decided.desk);
+                m.watch.own_hz = own_hz(m.watch.desk.as_deref());
+                let detail = match m.watch.own_hz {
+                    Some(own) => {
+                        m.watch.follow = crate::signal::watch::FollowMode::Lock;
+                        let listed =
+                            own_listed(m.watch.desk.as_deref()).unwrap_or(own as f64 / 1e6);
+                        format!(
+                            "your own frequency {listed:.3} MHz added, the radio at {:.6} MHz; listening to {}, locked",
+                            tuned as f64 / 1e6,
+                            listen_words(&decided.tuning)
+                        )
+                    }
+                    None => format!(
+                        "your own frequency taken off, the radio at {:.6} MHz",
+                        tuned as f64 / 1e6
+                    ),
+                };
+                m.listen.tuning = Some(decided.tuning);
+                Reply::Applied { detail }
             }
             Command::PlayOver { .. } | Command::PlayBack => {
                 let mut m = self.lock();
@@ -1973,6 +2089,114 @@ mod tests {
             }),
             Reply::Refused { .. }
         ));
+    }
+
+    /// Vienna watched from the city.
+    fn on_loww() -> super::super::Engine {
+        let (engine, _) = on_airband();
+        {
+            let mut m = engine.lock();
+            m.home.latitude = Some(48.21);
+            m.home.longitude = Some(16.37);
+        }
+        assert!(matches!(
+            engine.apply(airport(Some("LOWW"))),
+            Reply::Applied { .. }
+        ));
+        engine
+    }
+
+    fn custom(hz: Option<u64>) -> Command {
+        Command::Custom { hz }
+    }
+
+    fn own_line(m: &SdrMetrics) -> Option<crate::sked::airports::Freq> {
+        m.watch
+            .desk
+            .as_ref()
+            .and_then(|d| d.freqs.iter().find(|f| f.kind == "CUSTOM").cloned())
+    }
+
+    #[test]
+    fn an_own_frequency_joins_the_desk_and_is_listened_to_locked() {
+        let engine = on_loww();
+        let n = engine.snapshot().watch.desk.unwrap().freqs.len();
+        let Reply::Applied { detail } = engine.apply(custom(Some(122_975_000))) else {
+            panic!("refused")
+        };
+        assert!(detail.contains("122.975"), "{detail}");
+        let m = engine.snapshot();
+        let d = m.watch.desk.clone().unwrap();
+        assert_eq!(d.ident, "LOWW");
+        assert_eq!(d.freqs.len(), n + 1, "the desk's own keep their indices");
+        assert_eq!(d.freqs[n].kind, "CUSTOM");
+        assert_eq!(d.freqs[n].hz, Some(122_975_000));
+        assert!(d.freqs[n].description.contains("not on LOWW's list"));
+        assert_eq!(m.watch.own_hz, Some(122_975_000));
+        assert_eq!(m.listen.tuning.unwrap().hz, 122_975_000);
+        assert_eq!(m.watch.follow, crate::signal::watch::FollowMode::Lock);
+        let held =
+            crate::sked::airports::inside(&d, m.radio.frequency as f64, m.radio.config_sample_rate);
+        assert!(held[n], "the radio holds the own frequency");
+    }
+
+    #[test]
+    fn an_eight_point_three_three_name_is_its_channel() {
+        let engine = on_loww();
+        engine.apply(custom(Some(118_035_000)));
+        let m = engine.snapshot();
+        assert_eq!(own_line(&m).and_then(|f| f.hz), Some(118_033_333));
+    }
+
+    #[test]
+    fn an_own_frequency_goes_with_another_airport_and_stays_with_the_same() {
+        let engine = on_loww();
+        engine.apply(custom(Some(122_975_000)));
+        engine.apply(airport(Some("LOWW")));
+        assert!(
+            own_line(&engine.snapshot()).is_some(),
+            "the same airport keeps it"
+        );
+        engine.apply(airport(Some("LOAV")));
+        let m = engine.snapshot();
+        assert!(own_line(&m).is_none());
+        assert_eq!(m.watch.own_hz, None);
+    }
+
+    #[test]
+    fn no_own_frequency_takes_it_off() {
+        let engine = on_loww();
+        let n = engine.snapshot().watch.desk.unwrap().freqs.len();
+        engine.apply(custom(Some(122_975_000)));
+        assert!(matches!(engine.apply(custom(None)), Reply::Applied { .. }));
+        let m = engine.snapshot();
+        assert_eq!(m.watch.desk.unwrap().freqs.len(), n);
+        assert_eq!(m.watch.own_hz, None);
+    }
+
+    #[test]
+    fn an_own_frequency_off_the_airband_or_with_no_airport_is_refused() {
+        let engine = on_loww();
+        let Reply::Refused { reason } = engine.apply(custom(Some(145_500_000))) else {
+            panic!("applied")
+        };
+        assert!(
+            reason.contains("145.500") && reason.contains("airband"),
+            "{reason}"
+        );
+        let (engine, _) = on_airband();
+        let Reply::Refused { reason } = engine.apply(custom(Some(122_975_000))) else {
+            panic!("applied")
+        };
+        assert!(reason.contains("airport"), "{reason}");
+    }
+
+    #[test]
+    fn the_custom_command_is_spelt_as_its_docs_say() {
+        let c: Command = serde_json::from_str(r#"{"command":"custom","hz":122975000}"#).unwrap();
+        assert_eq!(c, custom(Some(122_975_000)));
+        let c: Command = serde_json::from_str(r#"{"command":"custom"}"#).unwrap();
+        assert_eq!(c, custom(None));
     }
 
     #[test]

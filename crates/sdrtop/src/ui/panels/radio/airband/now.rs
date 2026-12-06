@@ -113,8 +113,11 @@ impl Panel for AirNowPanel {
         }
         let watched = r.desk.iter().filter(|l| watched(l)).count();
         let ident = r.airport.value().map_or("", |a| a.ident.as_str());
+        let own = r.own_mhz.map_or_else(String::new, |mhz| {
+            format!(" · own frequency {}", super::mhz(mhz))
+        });
         chrome.suffix(format!(
-            " · {ident} · {watched} of {} frequencies watched",
+            " · {ident}{own} · {watched} of {} frequencies watched",
             r.desk.len()
         ))
     }
@@ -226,7 +229,12 @@ impl Panel for AirNowPanel {
         // Its role, and the airport.
         let line = line_of(r, hz);
         if let Some(l) = line {
-            let kx = text(buf, tx, 0, &l.kind, big);
+            let role = if super::own(l) {
+                big.fg(theme.status_warn)
+            } else {
+                big
+            };
+            let kx = text(buf, tx, 0, &l.kind, role);
             text(buf, kx + 2, 0, &l.description, value);
         }
         if let Some(a) = r.airport.value() {
@@ -560,5 +568,21 @@ mod tests {
         for (w, h) in [(1, 1), (10, 3), (60, 6), (100, 6), (250, 8)] {
             draw_view(AirNowPanel, w, h, &View::new(&m, &ui(w, 41)));
         }
+    }
+
+    #[test]
+    fn an_own_frequency_is_said_in_the_title_and_the_role() {
+        let m = with_own();
+        let l = lines(&m);
+        assert!(
+            l[0].contains("· LOWW · own frequency 122.975 ·"),
+            "{}",
+            l[0]
+        );
+        assert!(
+            l[1].contains("CUSTOM  your own frequency, not on LOWW's list"),
+            "{}",
+            l[1]
+        );
     }
 }

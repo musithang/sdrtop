@@ -347,6 +347,8 @@ Approach never made it.
 | `Shift+X` | Never follow the frequency you listen to, or follow it again |
 | `z` | TALK's span: 2, 10 or 30 minutes |
 | `Enter` | Watch the airport again, with the radio moved back over its frequencies |
+| `f` | Type a frequency of your own (`122.975`): added to the airport's, listened to, locked |
+| `Shift+Del` | Take your own frequency off again |
 | `+` `-` | Volume |
 | `0` | Mute, or not |
 
@@ -359,6 +361,21 @@ goes on underneath; NOW says what you missed meanwhile, and `Esc` takes
 you back. `Shift+R` and `Shift+X` are shifted because a plain `r` still
 resets everything, and I would rather not find out what that does to a
 landing.
+
+OurAirports is kept by volunteers, and it is sometimes behind the real
+world: it still had Budapest Approach on 129.700 when the Hungarian AIP had
+long moved it to 122.975. So `f` here does not tune the radio away from
+the airport, as it does elsewhere; the frequency you type joins the
+airport's as your own. It gets a lane in TALK, a tile in DESK and its
+overs are kept like any other; NOW says `own frequency` in its title and
+`CUSTOM` where the role would be, so you never mistake your guess for
+OurAirports' list. The radio is placed to hold it first and as many of the
+airport's frequencies around it as fit. There is one own frequency at a
+time: a second `f` replaces it, `Shift+Del` takes it off, and choosing
+another airport drops it. It is not saved; the fix belongs in OurAirports,
+where everyone gets it. A frequency off the airband (118 to 137 MHz) is
+refused, with the reason in the log. The 8.33 kHz names work as you would
+type them: `118.035` is the channel on 118.0333 MHz.
 
 The radio can only hear so wide. When an airport's frequencies spread
 further than its window, sdrtop places the window over the most important

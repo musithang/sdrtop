@@ -196,6 +196,9 @@ pub struct Airband {
     pub airports_within: Option<usize>,
     /// How far from the station airports are offered, km.
     pub reach_km: f64,
+    /// The listener's own frequency added to the desk, MHz as typed: its
+    /// line is the desk's last, of kind `CUSTOM`. None while there is none.
+    pub own_mhz: Option<f64>,
     /// The desk's frequencies in its order.
     pub desk: Vec<DeskLine>,
     /// What the radio hears clear of its filter's slopes.
@@ -479,6 +482,12 @@ pub fn airband(m: &SdrMetrics, clock: Clock) -> Group<Airband> {
             airports,
             airports_within,
             reach_km: NEAR_KM,
+            own_mhz: desk.and_then(|d| {
+                d.freqs
+                    .iter()
+                    .find(|f| f.kind == airports::OWN_KIND)
+                    .map(|f| f.listed_mhz)
+            }),
             desk: desk_lines,
             window,
             spectrum,
@@ -629,6 +638,22 @@ mod tests {
         assert!(tiers.windows(2).all(|w| w[0] >= w[1]), "{tiers:?}");
         assert_eq!(a.reach_km, crate::engine::command::AIRPORT_REACH_KM);
         assert!(a.airports_within.is_some_and(|n| n > near.len()));
+    }
+
+    #[test]
+    fn the_own_frequency_is_served_as_a_lane_and_named() {
+        let mut m = on_loww();
+        assert_eq!(airband(&m, clock()).readings.own_mhz, None);
+        let d = m.watch.desk.clone().unwrap();
+        let own = airports::with_own(&d, 122.975, 122_975_000);
+        m.watch.watch_desk(Some(Arc::new(own)));
+        m.watch.own_hz = Some(122_975_000);
+        let a = airband(&m, clock()).readings;
+        assert_eq!(a.own_mhz, Some(122.975));
+        let l = line(&a, "CUSTOM");
+        assert_eq!(l.description, "your own frequency, not on LOWW's list");
+        assert_eq!(l.channel.value().map(|c| c.hz), Some(122_975_000));
+        assert!(l.passed_by.is_none(), "followed as any lane");
     }
 
     #[test]
