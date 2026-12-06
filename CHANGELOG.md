@@ -12,6 +12,15 @@ field falls back to a default rather than refusing to start.
 
 ## [Unreleased]
 
+### Added
+
+- Radio › Aviation: the nearest airport's frequencies from OurAirports watched at once, the sound following whoever talks, every frequency on one timeline, and every over of the session kept in memory to play again (`Shift+R`, `Esc` back to live). The airport is kept in `[airband]`.
+- monasd: `GET /v1/listen/airband`; the `airport`, `play_over`, `play_back` and `live` commands.
+
+### Changed
+
+- Radio › Aviation opens the airband screen in place of the Listen screen on the airband; the Listen screen still tunes anywhere on it with `f`.
+
 ## [0.8.3] - 2026-12-05
 
 sdrtop listens now: a Listen screen with AM, FM, sideband and CW, sound to the speakers, UDP, TCP or a WAV file, a screen per band, PMR446 watched whole, and the shortwave broadcasters named from EiBi's schedule. Config files carry over unchanged; one optional block is added, `[shortwave]`.

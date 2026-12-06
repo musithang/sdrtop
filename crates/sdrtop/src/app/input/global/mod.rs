@@ -51,6 +51,10 @@ pub(super) fn handle(key: KeyEvent, ctx: &mut InputCtx<'_>) -> KeyAction {
     if super::shortwave::handle(key, ctx) {
         return KeyAction::Continue;
     }
+    // The airband screen's, the same way.
+    if super::airband::handle(key, ctx) {
+        return KeyAction::Continue;
+    }
     match key.code {
         KeyCode::Esc => view::leave_focus_or_open_menu(ctx),
         KeyCode::Char('q') => return KeyAction::Quit,

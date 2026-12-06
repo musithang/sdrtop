@@ -380,6 +380,65 @@ pub const GLOBAL: &[(&str, &[Binding])] = &[
         ],
     ),
     (
+        "The airband screen",
+        &[
+            f(
+                "\u{2190} \u{2192}",
+                None,
+                "on the airband: the airport's next frequency down or up the desk, locked there",
+                Footer::Section(&[crate::ui::panels::radio::airband::SECTION], "frequency"),
+            ),
+            f(
+                "\u{2191} \u{2193}",
+                None,
+                "on the airband: the next airport further or nearer; with a gain stage picked (, .) the gain",
+                Footer::Section(&[crate::ui::panels::radio::airband::SECTION], "airport"),
+            ),
+            f(
+                "\u{21e7}R",
+                None,
+                "on the airband: play the last over back, again the one before it; a plain R still resets",
+                Footer::Section(&[crate::ui::panels::radio::airband::SECTION], "play back"),
+            ),
+            f(
+                "Esc",
+                None,
+                "on the airband, playing back: back to live; otherwise the menu as ever",
+                Footer::Section(&[crate::ui::panels::radio::airband::SECTION], "live"),
+            ),
+            f(
+                "\u{21e7}F",
+                None,
+                "on the airband: the sound follows whoever talks",
+                Footer::Section(&[crate::ui::panels::radio::airband::SECTION], "follow"),
+            ),
+            f(
+                "L",
+                Some('l'),
+                "on the airband: the sound stays on this frequency",
+                Footer::Section(&[crate::ui::panels::radio::airband::SECTION], "lock"),
+            ),
+            f(
+                "\u{21e7}X",
+                None,
+                "on the airband: never follow the frequency listened to, or follow it again",
+                Footer::Section(&[crate::ui::panels::radio::airband::SECTION], "skip"),
+            ),
+            f(
+                "Z",
+                Some('z'),
+                "on the airband: TALK's span, 2, 10 or 30 minutes",
+                Footer::Section(&[crate::ui::panels::radio::airband::SECTION], "span"),
+            ),
+            f(
+                "Enter",
+                None,
+                "on the airband: watch the airport again, the radio moved back over its desk",
+                Footer::Section(&[crate::ui::panels::radio::airband::SECTION], "watch again"),
+            ),
+        ],
+    ),
+    (
         "The FT8 views",
         &[
             f(
@@ -738,6 +797,7 @@ mod tests {
             include_str!("../../app/input/pager.rs"),
             include_str!("../../app/input/ft8.rs"),
             include_str!("../../app/input/watch.rs"),
+            include_str!("../../app/input/airband.rs"),
         ]
         .concat();
         for (group, bindings) in GLOBAL {

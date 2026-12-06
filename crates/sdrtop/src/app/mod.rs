@@ -95,6 +95,9 @@ pub struct App {
     pub(super) band_opened: Option<&'static str>,
     /// The band the screen last asked the engine to watch.
     pub(super) band_watched: Option<&'static str>,
+    /// The airport the screen last asked the engine to watch: `Some(None)`
+    /// the nearest, `None` while the airband screen is not on show.
+    pub(super) airport_asked: Option<Option<&'static str>>,
     /// What could not be saved when the session ended, and why: said once
     /// the terminal is restored, as a warning, since the session itself
     /// ended as asked.
@@ -537,6 +540,21 @@ impl App {
         self.note(line);
     }
 
+    /// Ask the engine to watch airport `ident`, or the nearest.
+    fn watch_airport(&self, ident: Option<&'static str>) {
+        use crate::engine::command::{Command, Reply};
+        let Some(core) = self.core.as_ref() else {
+            return;
+        };
+        let line = match core.apply(Command::Airport {
+            ident: ident.map(str::to_string),
+        }) {
+            Reply::Applied { detail } => format!("Airband: {detail}"),
+            Reply::Refused { reason } => format!("Airband refused: {reason}"),
+        };
+        self.note(line);
+    }
+
     /// A line in the app's own log, from outside the event loop.
     pub fn note(&self, line: impl Into<String>) {
         self.state
@@ -638,6 +656,18 @@ impl App {
             self.watch_band(watched);
         }
         ui.watch_band = watched.filter(|_| self.engine.lists_panel("watch_now"));
+        // The airband screen watches its airport the same way; leaving it
+        // for a screen that watches no band stops the watch.
+        ui.airband_screen = self.engine.lists_panel("air_now");
+        let asked = airport_asked(ui.airband_screen, ui.airband_choice);
+        if asked != self.airport_asked {
+            self.airport_asked = asked;
+            match asked {
+                Some(ident) => self.watch_airport(ident),
+                None if watched.is_none() => self.watch_band(None),
+                None => {}
+            }
+        }
         ui.shortwave_band = watched.filter(|_| shortwave);
         ui.preset_names = self.engine.preset_names();
         // The footer names the keys that work right now, and the digits are
@@ -908,6 +938,9 @@ impl App {
                     .shortwave_choice
                     .map(|b| b.id.to_string()),
             },
+            airband: crate::config::AirbandConfig {
+                airport: self.screen.ui.borrow().airband_choice.map(str::to_string),
+            },
             presets: self.user_presets.clone(),
         };
         let cfg = SdrtopConfig { engine, tui };
@@ -928,6 +961,15 @@ impl App {
             ),
         }
     }
+}
+
+/// The airport the airband screen watches: the one chosen, or with none the
+/// nearest (`Some(None)`); off the airband screen, none asked.
+fn airport_asked(
+    airband_screen: bool,
+    choice: Option<&'static str>,
+) -> Option<Option<&'static str>> {
+    airband_screen.then_some(choice)
 }
 
 /// The band a screen watches whole: on the shortwave screen the one chosen,
@@ -1917,6 +1959,40 @@ mod tests {
         assert_eq!(choice(Some("sw_99")), None);
         assert_eq!(choice(Some("pmr446")), None);
         assert_eq!(choice(None), None);
+    }
+
+    /// **The airport chosen is kept**: `[airband] airport` comes back as the
+    /// screen's choice, and an ident OurAirports does not have is no
+    /// choice, so the nearest stands.
+    #[test]
+    fn the_airport_is_remembered() {
+        let choice = |ident: Option<&str>| {
+            let mut config = SdrtopConfig::default();
+            config.tui.airband.airport = ident.map(str::to_string);
+            let app = App::assemble(
+                config,
+                None,
+                Arc::new(Mutex::new(SdrMetrics::fixture())),
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+            let id = app.screen.ui.borrow().airband_choice;
+            id
+        };
+        assert_eq!(choice(Some("LOWW")), Some("LOWW"));
+        assert_eq!(choice(Some("XXXX")), None);
+        assert_eq!(choice(None), None);
+    }
+
+    /// **The airband screen asks for its airport**, the one chosen or the
+    /// nearest, and leaving it asks for none.
+    #[test]
+    fn the_airband_screen_asks_for_its_airport() {
+        assert_eq!(airport_asked(true, Some("LOWW")), Some(Some("LOWW")));
+        assert_eq!(airport_asked(true, None), Some(None));
+        assert_eq!(airport_asked(false, Some("LOWW")), None);
     }
 
     /// **The shortwave screen watches the band chosen**, else its layout's;

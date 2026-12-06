@@ -8,9 +8,11 @@
 
 use ratatui::{layout::Rect, style::Style, Frame};
 
-use super::{broadcast, mhz, mmss, not_watched, readings, watched, SPAN_S, TOP_DB};
+use super::{broadcast, mhz, mmss, not_watched, readings, span_s, span_words, watched, TOP_DB};
+use crate::engine::view::airband::Airband;
 use crate::engine::view::airband::DeskLine;
 use crate::palette::{magnitude_to_color_themed, ColorDepth};
+use crate::ui::panel::Target;
 use crate::ui::panel::{Panel, PanelChrome, Staleness};
 use crate::ui::panels::radio::listen::hero::fit;
 use crate::ui::panels::radio::listen::put;
@@ -95,6 +97,66 @@ pub(crate) fn rows(desk: &[DeskLine], room: u16) -> (Vec<(Lane, u16)>, usize) {
     (out, left)
 }
 
+/// The column, from the inner left edge, an instant `ago_s` back draws at
+/// on a panel `inner_w` wide reaching `span_s` back.
+#[cfg(test)]
+pub(crate) fn column_of(inner_w: u16, ago_s: f64, span_s: f64) -> u16 {
+    let tl_w = inner_w - NAME_W - TAIL_W;
+    NAME_W + timeline_column(tl_w, ago_s, span_s).clamp(0, i64::from(tl_w) - 1) as u16
+}
+
+/// The timeline's column an instant `ago_s` back draws at, from its left
+/// edge; off the left end below zero.
+fn timeline_column(tl_w: u16, ago_s: f64, span_s: f64) -> i64 {
+    let per = span_s / f64::from(tl_w);
+    i64::from(tl_w) - 1 - (ago_s / per).floor() as i64
+}
+
+/// The first and last timeline columns an over covers, clipped to the
+/// timeline; the first past the last when it is off the timeline.
+fn over_columns(o: &crate::engine::view::airband::AirOver, tl_w: u16, span_s: f64) -> (i64, i64) {
+    let from = timeline_column(tl_w, o.began_ago_s, span_s).max(0);
+    let to = timeline_column(tl_w, o.ended_ago_s.unwrap_or(0.0), span_s).min(i64::from(tl_w) - 1);
+    (from, to)
+}
+
+/// Where TALK draws what: the timeline's left edge and width, the lanes
+/// and their rows, how many were left off, whether the axis is drawn, and
+/// the note of what is not watched.
+pub(crate) struct Geometry {
+    tl_x: u16,
+    tl_w: u16,
+    placed: Vec<(Lane, u16)>,
+    left: usize,
+    axis: bool,
+    note: Option<String>,
+}
+
+/// TALK's geometry in `area`, or `None` where it is too small for a lane
+/// or nothing is watched.
+fn geometry(area: Rect, r: &Airband, _span_s: f64) -> Option<Geometry> {
+    if r.desk.is_empty() || area.width <= NAME_W + TAIL_W + 4 || area.height < 3 {
+        return None;
+    }
+    let note = r.outside_window.clone().or_else(|| not_watched(&r.desk));
+    // The axis gives way before a lane does.
+    let mut room = area.height - 1 - u16::from(note.is_some());
+    let mut axis = true;
+    if rows(&r.desk, room).1 > 0 {
+        room += 1;
+        axis = false;
+    }
+    let (placed, left) = rows(&r.desk, room);
+    Some(Geometry {
+        tl_x: area.x + NAME_W,
+        tl_w: area.width - NAME_W - TAIL_W,
+        placed,
+        left,
+        axis,
+        note,
+    })
+}
+
 /// The time axis's labels: the span's quarters, `-2:00` to `-0:30`.
 fn tick(ago_s: f64) -> String {
     format!("-{}", mmss(ago_s))
@@ -117,13 +179,51 @@ impl Panel for AirTalkPanel {
         Some('t')
     }
 
-    fn chrome(&self, _state: &crate::ui::View<'_>) -> PanelChrome {
+    fn chrome(&self, state: &crate::ui::View<'_>) -> PanelChrome {
         PanelChrome::deck("_TALK")
             .stale_when(Staleness::NotStreaming)
             .suffix(format!(
-                " · every frequency, the last {:.0} min",
-                SPAN_S / 60.0
+                " · every frequency, the last {} · click an over to hear it again",
+                span_words(span_s(state))
             ))
+    }
+
+    fn takes_mouse(&self) -> bool {
+        true
+    }
+
+    fn hit(
+        &self,
+        area: Rect,
+        _bond: crate::ui::panel::Bond,
+        column: u16,
+        row: u16,
+        state: &crate::ui::View<'_>,
+        _focused: bool,
+    ) -> Option<Target> {
+        let r = readings(state).readings;
+        let span = span_s(state);
+        let g = geometry(area, &r, span)?;
+        let (lane, _) = g.placed.iter().find(|(_, y)| area.y + y == row)?;
+        let Lane::One(i) = *lane else {
+            return None;
+        };
+        if column < g.tl_x {
+            return (column >= area.x).then_some(Target::Lane(i));
+        }
+        if column >= g.tl_x + g.tl_w {
+            return None;
+        }
+        let k = column - g.tl_x;
+        let ident = r.airport.value().map_or("", |a| a.ident.as_str());
+        r.overs
+            .iter()
+            .filter(|o| o.desk == ident && o.channel == i)
+            .find(|o| {
+                let (from, to) = over_columns(o, g.tl_w, span);
+                (from..=to).contains(&i64::from(k))
+            })
+            .map(|o| Target::Over(o.id))
     }
 
     fn render(
@@ -154,26 +254,23 @@ impl Panel for AirTalkPanel {
             put(buf, area, x, area.y, why, value);
             return;
         }
-        if area.width <= NAME_W + TAIL_W + 4 || area.height < 3 {
+        let span = span_s(state);
+        let Some(Geometry {
+            tl_x,
+            tl_w,
+            placed,
+            left,
+            axis,
+            note,
+        }) = geometry(area, r, span)
+        else {
             return;
-        }
-        let tl_x = area.x + NAME_W;
-        let tl_w = area.width - NAME_W - TAIL_W;
-        let per = SPAN_S / f64::from(tl_w);
-        let note = r.outside_window.clone().or_else(|| not_watched(&r.desk));
-        // The axis gives way before a lane does.
-        let mut room = area.height - 1 - u16::from(note.is_some());
-        let mut axis = true;
-        if rows(&r.desk, room).1 > 0 {
-            room += 1;
-            axis = false;
-        }
+        };
         let axis_y = area.bottom() - 1;
         let ident = r.airport.value().map_or("", |a| a.ident.as_str());
         let playing = r.playback.value().map(|p| p.id);
         let depth = ColorDepth::detect();
         let gone = r.outside_window.is_some();
-        let (placed, left) = rows(&r.desk, room);
         for (lane, row) in &placed {
             let y = area.y + row;
             let i = match lane {
@@ -226,10 +323,8 @@ impl Panel for AirTalkPanel {
             for k in (0..tl_w).step_by(4) {
                 put(buf, area, tl_x + k, y, "·", faint);
             }
-            let col = |ago: f64| i64::from(tl_w) - 1 - (ago / per).floor() as i64;
             for o in r.overs.iter().filter(|o| o.desk == ident && o.channel == i) {
-                let from = col(o.began_ago_s).max(0);
-                let to = col(o.ended_ago_s.unwrap_or(0.0)).min(i64::from(tl_w) - 1);
+                let (from, to) = over_columns(o, tl_w, span);
                 if to < 0 || from > to {
                     continue;
                 }
@@ -311,7 +406,7 @@ impl Panel for AirTalkPanel {
             faint,
         );
         for q in 0..4u16 {
-            let ago = SPAN_S * f64::from(4 - q) / 4.0;
+            let ago = span * f64::from(4 - q) / 4.0;
             put(buf, area, tl_x + tl_w * q / 4, axis_y, &tick(ago), label);
         }
         put(buf, area, tl_x + tl_w - 3, axis_y, "now", label);

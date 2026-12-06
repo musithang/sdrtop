@@ -12,9 +12,10 @@ use ratatui::{
     Frame,
 };
 
-use super::{level_glyph, mmss, readings, watched, SPAN_S, TALL_FROM};
+use super::{level_glyph, mmss, readings, span_s, span_words, watched, TALL_FROM};
 use crate::engine::view::airband::{Airband, DeskLine};
 use crate::signal::watch::{FollowMode, REPLY_HOLD_S};
+use crate::ui::panel::Target;
 use crate::ui::panel::{Panel, PanelChrome, Staleness, Tag};
 use crate::ui::panels::radio::listen::hero::{fit, sink_line, slider};
 use crate::ui::panels::radio::listen::put;
@@ -118,6 +119,34 @@ impl Panel for AirNowPanel {
         ))
     }
 
+    fn takes_mouse(&self) -> bool {
+        true
+    }
+
+    fn hit(
+        &self,
+        area: Rect,
+        _bond: crate::ui::panel::Bond,
+        column: u16,
+        row: u16,
+        _state: &crate::ui::View<'_>,
+        _focused: bool,
+    ) -> Option<Target> {
+        if row != area.y {
+            return None;
+        }
+        let rb = chips_x(area);
+        let follow = rb..rb + 8;
+        let lock = rb + 9..rb + 15;
+        if follow.contains(&column) {
+            Some(Target::Follow(FollowMode::Follow))
+        } else if lock.contains(&column) {
+            Some(Target::Follow(FollowMode::Lock))
+        } else {
+            None
+        }
+    }
+
     fn preferred_height(&self, _width: u16, state: &crate::ui::View<'_>) -> u16 {
         if state.ui.screen_rows >= TALL_FROM {
             8
@@ -183,9 +212,7 @@ impl Panel for AirNowPanel {
         }
         let tx = gx + 3;
         let full_right = area.width >= FULL_RIGHT_FROM;
-        let rb = area
-            .right()
-            .saturating_sub(if full_right { 28 } else { 18 });
+        let rb = chips_x(area);
         let edge = rb.saturating_sub(2);
         let text =
             |buf: &mut ratatui::buffer::Buffer, x: u16, row: u16, words: &str, style: Style| {
@@ -294,10 +321,16 @@ impl Panel for AirNowPanel {
         }
         // The listened lane's last two minutes, where there is room.
         if area.width >= STRIP_FROM && !tall_short(area) {
-            strip(buf, area, tx + STRIP_AFTER, r, hz, theme);
+            strip(buf, area, tx + STRIP_AFTER, r, (hz, span_s(state)), theme);
         }
         right_block(buf, area, rb, full_right, r, state, theme);
     }
+}
+
+/// Where the right block, FOLLOW and LOCK first, begins.
+fn chips_x(area: Rect) -> u16 {
+    let full = area.width >= FULL_RIGHT_FROM;
+    area.right().saturating_sub(if full { 28 } else { 18 })
 }
 
 /// Whether the panel is too short for the strip's three rows.
@@ -311,14 +344,14 @@ fn compass(deg: f64) -> &'static str {
     POINTS[((deg.rem_euclid(360.0) + 22.5) / 45.0) as usize % 8]
 }
 
-/// The listened lane's last two minutes: a cell each four seconds, as tall
-/// as the strongest over in it, a dot where it was quiet.
+/// The listened lane's span: thirty cells across it, each as tall as the
+/// strongest over in it, a dot where it was quiet.
 fn strip(
     buf: &mut ratatui::buffer::Buffer,
     area: Rect,
     sx: u16,
     r: &Airband,
-    hz: u64,
+    (hz, span): (u64, f64),
     theme: &crate::Theme,
 ) {
     let label = Style::default().fg(theme.label);
@@ -333,12 +366,12 @@ fn strip(
         area,
         sx,
         area.y,
-        &format!("{}, the last 2 min", l.kind),
+        &format!("{}, the last {}", l.kind, span_words(span)),
         label,
     );
-    let per = SPAN_S / f64::from(STRIP);
+    let per = span / f64::from(STRIP);
     for k in 0..STRIP {
-        let (old, new) = (SPAN_S - f64::from(k) * per, SPAN_S - f64::from(k + 1) * per);
+        let (old, new) = (span - f64::from(k) * per, span - f64::from(k + 1) * per);
         let peak = r
             .overs
             .iter()
@@ -358,7 +391,14 @@ fn strip(
             None => put(buf, area, sx + k, area.y + 2, "·", faint),
         };
     }
-    put(buf, area, sx, area.y + 3, "-2 min", label);
+    put(
+        buf,
+        area,
+        sx,
+        area.y + 3,
+        &format!("-{}", span_words(span)),
+        label,
+    );
     put(buf, area, sx + STRIP - 3, area.y + 3, "now", label);
 }
 

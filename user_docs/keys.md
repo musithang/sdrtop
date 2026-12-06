@@ -223,9 +223,9 @@ or the dial to listen there (snapped to the step), turn the wheel over any of
 them to step, turn it over a digit of the readout to move just that digit,
 click a mode to switch to it. `Ctrl+O` lets the mouse go.
 
-The bands under Radio (FM broadcast, Aviation, Marine, Ham bands,
-Walkie-talkies) open the same screen on a band, except PMR446, which has
-a screen of its own (below). There the arrows and the wheel
+The bands under Radio (FM broadcast, Marine, Ham bands, Walkie-talkies)
+open the same screen on a band, except PMR446 and the airband, which have
+screens of their own (below). There the arrows and the wheel
 go channel by channel instead of by a step, a click lands on the nearest
 channel, and the readout and the dial name the channel the way the band's
 rulebook does: Marine ch 16, 2 m V40, or 118.035 for the 8.33 kHz airband
@@ -314,6 +314,59 @@ band you were on is kept in the config for next time
 The mouse does the same without the keyboard: click a band's tile in BANDS
 to go there, a row in STATIONS to listen on it, AM or SYNC in NOW, or one of
 NOW's widths.
+
+### Airband: the tower and its neighbours
+
+The airband screen (Radio, then Aviation) watches an airport's frequencies
+all at once: tower, ground, clearance, approach, the ATIS, and 121.500 for
+when it goes wrong. The frequencies come from
+[OurAirports](https://ourairports.com/), the airport is the one nearest
+your position (`[station]`) unless you pick another, and the sound follows
+whoever talks, then waits 5 s for the reply, because a call without its
+answer is half a sentence. The ATIS is a recorded loop on its own
+frequency; it is kept but never followed, or the screen would read you the
+weather every time the tower went quiet.
+
+| Key | What it does |
+|-----|-------------|
+| `←` `→` | The airport's next frequency down or up the desk, locked there |
+| `↑` `↓` | The next airport further away or nearer, of those within 150 km |
+| `Shift+R` | Play the last over back; again for the one before it |
+| `Esc` | During a playback, back to live; otherwise the menu, as ever |
+| `Shift+F` | Follow: the sound goes to whoever talks |
+| `l` | Lock: the sound stays on this frequency |
+| `Shift+X` | Never follow the frequency you listen to, or follow it again |
+| `z` | TALK's span: 2, 10 or 30 minutes |
+| `Enter` | Watch the airport again, with the radio moved back over its frequencies |
+| `+` `-` | Volume |
+| `0` | Mute, or not |
+
+Every over of the session is kept, so the "say again" you missed is one
+`Shift+R` away. They are kept in memory only, at most 512 MB of them (some
+seventy hours of a busy tower, which is more air traffic than anyone
+should listen to in one sitting), the oldest going first, and none of it
+is ever written to disk: quit, and they are gone. While one plays, live
+goes on underneath; NOW says what you missed meanwhile, and `Esc` takes
+you back. `Shift+R` and `Shift+X` are shifted because a plain `r` still
+resets everything, and I would rather not find out what that does to a
+landing.
+
+The radio can only hear so wide. When an airport's frequencies spread
+further than its window, sdrtop places the window over the most important
+ones and names the rest on a row of their own (`not watched, outside the
+radio's window`), never drawing them as quiet. If the radio is moved off
+the desk, `Enter` brings it back.
+
+The mouse: click a frequency's tile in DESK or its lane in TALK to listen
+there, locked; right-click a lane to skip it; click an over in TALK or a
+row in OVERS to hear it again; click an airport in DESK to watch it; click
+FOLLOW or LOCK in NOW. The airport you picked is kept in the config for
+next time (`[airband]`, see [config](config.md#the-whole-file)).
+
+A word before you start: in many countries it is legal to own the radio
+and not legal to listen to air traffic, let alone keep or pass on what you
+heard. Find out where you are. sdrtop keeps nothing past the session, and
+you shouldn't either.
 
 ## Gain
 

@@ -194,6 +194,13 @@ impl App {
             if !m.observer.active {
                 ui.recall = crate::ui::recall_from_hz(cfg.engine.radio.recall_hz);
             }
+            // The airport last chosen, when OurAirports still has it.
+            ui.airband_choice = cfg
+                .tui
+                .airband
+                .airport
+                .as_deref()
+                .and_then(crate::ui::panels::radio::airband::airport_ident);
             // The shortwave band last chosen, when it still is one.
             ui.shortwave_choice = cfg
                 .tui
@@ -235,6 +242,7 @@ impl App {
             end_answered: false,
             band_opened: None,
             band_watched: None,
+            airport_asked: None,
             user_presets: cfg.tui.presets,
         })
     }

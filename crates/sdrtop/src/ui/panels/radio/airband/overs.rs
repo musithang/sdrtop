@@ -9,7 +9,7 @@ use ratatui::{layout::Rect, style::Style, Frame};
 
 use super::{level_glyph, mhz, mmss, readings, OVERS_FROM};
 use crate::engine::view::airband::{AirOver, Airband};
-use crate::ui::panel::{Panel, PanelChrome, Staleness};
+use crate::ui::panel::{Panel, PanelChrome, Staleness, Target};
 use crate::ui::panels::radio::listen::hero::fit;
 use crate::ui::panels::radio::listen::put;
 use crate::ui::panels::radio::watch::clock_of;
@@ -53,6 +53,28 @@ impl Panel for AirOversPanel {
             }
             None => chrome,
         }
+    }
+
+    fn takes_mouse(&self) -> bool {
+        true
+    }
+
+    fn hit(
+        &self,
+        area: Rect,
+        _bond: crate::ui::panel::Bond,
+        _column: u16,
+        row: u16,
+        state: &crate::ui::View<'_>,
+        _focused: bool,
+    ) -> Option<Target> {
+        if row <= area.y || row + 1 >= area.bottom() {
+            return None;
+        }
+        let r = readings(state).readings;
+        r.overs
+            .get(usize::from(row - area.y - 1))
+            .map(|o| Target::Over(o.id))
     }
 
     fn render(

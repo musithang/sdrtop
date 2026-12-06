@@ -313,6 +313,15 @@ pub struct UiState {
     /// How far back the band watch's ACTIVITY reaches, seconds: 5, 15 or
     /// 60 minutes.
     pub watch_span_s: u32,
+    /// Whether the layout on screen is the airband screen: one that lists
+    /// the `air_now` panel.
+    pub airband_screen: bool,
+    /// The airport the listener chose with the arrows or a click, by its
+    /// ident; `None` is the nearest. Kept in `[airband] airport`.
+    pub airband_choice: Option<&'static str>,
+    /// How far back the airband's lanes reach, seconds: 2, 10 or 30
+    /// minutes.
+    pub airband_span_s: u32,
     /// The ACTIVITY row the arrows have picked, by channel index from 0.
     pub watch_row: Option<usize>,
     /// The Listen screen's step, Hz; `None` is the mode's own.
@@ -540,6 +549,9 @@ impl Default for UiState {
             shortwave_band: None,
             shortwave_choice: None,
             watch_span_s: 900,
+            airband_screen: false,
+            airband_choice: None,
+            airband_span_s: 120,
             watch_row: None,
             listen_step_hz: None,
             listen_digit: None,

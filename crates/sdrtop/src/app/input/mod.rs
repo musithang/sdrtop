@@ -21,6 +21,7 @@
 //! panel handler means writing one function and one line in the dispatch table -
 //! not threading six more parameters through the file.
 
+mod airband;
 mod bench;
 mod core;
 mod ft8;
@@ -144,6 +145,21 @@ pub fn handle_mouse(
             (Some((_, Target::WatchChannel(i))), None, false) => watch::listen_on(state, core, i),
             (Some((_, Target::WatchChannel(i))), None, true) => watch::toggle_skip(state, core, i),
             (Some((_, Target::WatchCode)), None, false) => watch::lock_on_code(state, core),
+            _ => return false,
+        }
+        return true;
+    }
+    if airband::on_airband(state) {
+        match (hit, wheel, right) {
+            (Some((_, Target::Follow(mode))), None, false) => {
+                airband::set_follow(state, core, mode)
+            }
+            (Some((_, Target::Lane(i))), None, false) => airband::listen_on(state, core, i),
+            (Some((_, Target::Lane(i))), None, true) => airband::toggle_skip(state, core, i),
+            (Some((_, Target::Over(id))), None, false) => airband::play(state, core, id),
+            (Some((_, Target::Airport(ident))), None, false) => {
+                airband::choose_airport(state, core, ident)
+            }
             _ => return false,
         }
         return true;
@@ -478,10 +494,7 @@ mod mouse_tests {
             layout.set_preset(&name);
             assert_eq!(
                 layout.wants_mouse(),
-                // The airband screen's panels do not take the mouse yet.
-                name == "command_rail"
-                    || name == "listen"
-                    || (name.starts_with("listen_") && name != "listen_air"),
+                name == "command_rail" || name == "listen" || name.starts_with("listen_"),
                 "{name}"
             );
         }

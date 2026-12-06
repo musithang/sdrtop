@@ -12,8 +12,9 @@ use ratatui::{
 };
 
 use super::{broadcast, mhz, readings, watched, LIT_S};
-use crate::engine::view::airband::DeskLine;
+use crate::engine::view::airband::{Airband, DeskLine};
 use crate::engine::view::Reading;
+use crate::ui::panel::Target;
 use crate::ui::panel::{Panel, PanelChrome, Staleness};
 use crate::ui::panels::radio::listen::put;
 
@@ -22,6 +23,43 @@ pub struct AirDeskPanel;
 /// A tile's width with room, and without.
 const WIDE_TILE: u16 = 16;
 const NARROW_TILE: u16 = 9;
+
+/// The airport chips' columns and words, nearest first, as many as fit
+/// before the watched airport's name.
+fn chips(area: Rect, r: &Airband) -> Vec<(u16, String)> {
+    let name = r
+        .airport
+        .value()
+        .map_or(0, |a| a.name.chars().count() as u16);
+    let name_x = area.right().saturating_sub(name + 2);
+    let Some(near) = r.airports.value() else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let mut ax = area.x + 1 + 3;
+    for a in near {
+        let chip = format!("{} {:.0} km", a.ident, a.km);
+        let w = chip.chars().count() as u16;
+        if ax + w + 3 > name_x {
+            break;
+        }
+        out.push((ax, chip));
+        ax += w + 3;
+    }
+    out
+}
+
+/// The tiles' width and how many fit.
+fn tiles(area: Rect, n: usize) -> (u16, usize) {
+    let n16 = n as u16;
+    let room = area.width.saturating_sub(1);
+    let tile = if room >= WIDE_TILE * n16 {
+        WIDE_TILE
+    } else {
+        NARROW_TILE
+    };
+    (tile, usize::from(room / tile).min(n))
+}
 
 /// A frequency's lamp: talking now or lately, quiet, a broadcast loop, or
 /// out of hearing.
@@ -68,6 +106,35 @@ impl Panel for AirDeskPanel {
             ))
     }
 
+    fn takes_mouse(&self) -> bool {
+        true
+    }
+
+    fn hit(
+        &self,
+        area: Rect,
+        _bond: crate::ui::panel::Bond,
+        column: u16,
+        row: u16,
+        state: &crate::ui::View<'_>,
+        _focused: bool,
+    ) -> Option<Target> {
+        let r = readings(state).readings;
+        if row == area.y {
+            let near = r.airports.value()?;
+            let i = chips(area, &r)
+                .iter()
+                .position(|(cx, c)| (*cx..cx + c.chars().count() as u16).contains(&column))?;
+            return super::airport_ident(&near[i].ident).map(Target::Airport);
+        }
+        if row != area.y + 1 && row != area.y + 2 {
+            return None;
+        }
+        let (tile, fits) = tiles(area, r.desk.len());
+        let i = usize::from(column.checked_sub(area.x + 1)? / tile);
+        (i < fits && watched(&r.desk[i])).then_some(Target::Lane(i))
+    }
+
     fn render(
         &self,
         f: &mut Frame,
@@ -95,20 +162,20 @@ impl Panel for AirDeskPanel {
         let name_x = area.right().saturating_sub(name.chars().count() as u16 + 2);
         match &r.airports {
             Reading::Value(near) => {
-                let mut ax = put(buf, area, x, y, "◂  ", label);
-                for a in near {
-                    let chip = format!("{} {:.0} km", a.ident, a.km);
-                    if ax + chip.chars().count() as u16 + 3 > name_x {
-                        break;
-                    }
-                    let style = if a.watched {
+                put(buf, area, x, y, "◂  ", label);
+                let chips = chips(area, r);
+                for (i, &(cx, ref chip)) in chips.iter().enumerate() {
+                    let style = if near[i].watched {
                         lead.add_modifier(Modifier::REVERSED | Modifier::BOLD)
                     } else {
                         value
                     };
-                    ax = put(buf, area, ax, y, &chip, style) + 3;
+                    put(buf, area, cx, y, chip, style);
                 }
-                put(buf, area, ax.saturating_sub(1), y, "▸", label);
+                let end = chips
+                    .last()
+                    .map_or(x + 3, |(cx, c)| cx + c.chars().count() as u16 + 3);
+                put(buf, area, end.saturating_sub(1), y, "▸", label);
             }
             Reading::Absent(why) => {
                 put(buf, area, x, y, why, dim);
@@ -123,14 +190,7 @@ impl Panel for AirDeskPanel {
             return;
         }
         // A tile per frequency: its role and lamp, then its MHz.
-        let n = r.desk.len() as u16;
-        let room = area.width.saturating_sub(1);
-        let tile = if room >= WIDE_TILE * n {
-            WIDE_TILE
-        } else {
-            NARROW_TILE
-        };
-        let fits = (room / tile).min(n) as usize;
+        let (tile, fits) = tiles(area, r.desk.len());
         let listened = |l: &DeskLine| l.listened;
         for (i, l) in r.desk.iter().take(fits).enumerate() {
             let tx = x + i as u16 * tile;

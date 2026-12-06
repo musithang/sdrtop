@@ -31,7 +31,6 @@ use crate::engine::view::airband::{Airband, DeskLine};
 use crate::engine::view::{Clock, Group};
 
 /// The menu section the airband screen is filed under.
-#[cfg(test)]
 pub(crate) const SECTION: &str = "listen_air";
 /// The screen width from which OVERS stands beside TALK.
 pub(crate) const OVERS_FROM: u16 = 125;
@@ -40,8 +39,16 @@ pub(crate) const OVERS_FROM: u16 = 125;
 pub(crate) const TALL_FROM: u16 = 38;
 /// How long ago a frequency last spoke and still lights its lamp, seconds.
 pub(crate) const LIT_S: f64 = 15.0;
-/// What the lanes and the NOW strip reach back, seconds.
-pub(crate) const SPAN_S: f64 = 120.0;
+/// What the lanes and the NOW strip reach back, seconds: the span `z`
+/// chose.
+pub(crate) fn span_s(state: &crate::ui::View<'_>) -> f64 {
+    f64::from(state.ui.airband_span_s.max(1))
+}
+
+/// A span in words: `2 min`.
+pub(crate) fn span_words(span_s: f64) -> String {
+    format!("{:.0} min", span_s / 60.0)
+}
 /// The level the bars' colour and height run to, dB over the floor.
 pub(crate) const TOP_DB: f64 = 40.0;
 /// An eighth to eight eighths of a cell, filled from the bottom.
@@ -63,6 +70,14 @@ pub(crate) fn clock() -> Clock {
         };
     }
     Clock::now()
+}
+
+/// An airport's ident as OurAirports' file has it, for the screen to keep.
+pub(crate) fn airport_ident(ident: &str) -> Option<&'static str> {
+    monas::sked::airports::airports()
+        .iter()
+        .find(|a| a.ident == ident)
+        .map(|a| a.ident)
 }
 
 /// Whether a frequency is watched: a channel the radio's window holds.

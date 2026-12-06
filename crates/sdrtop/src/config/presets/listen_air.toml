@@ -8,6 +8,7 @@ title   = "Airband"
 blurb   = "an airport's frequencies at once, every over kept"
 about   = "The nearest airport's frequencies, from OurAirports, watched at once: whoever talks is followed, the ATIS is kept but never followed, and every over of the session is kept in memory, never on disk, so R plays it again. A frequency the radio's window cannot hold is named, never shown as quiet."
 band    = "aviation"
+mouse   = true
 
 panels = [
     { name = "header_slim", position = "top", height = 4 },

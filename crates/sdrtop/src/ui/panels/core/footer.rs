@@ -165,6 +165,9 @@ fn section_group(m: &crate::ui::View<'_>) -> Group {
                 ),
                 // FT8's, the same way.
                 Some('z') if ft8 => format!("[{}] {label}={}", row.key, m.ft8.view.range.label()),
+                Some('z') if m.ui.airband_screen => {
+                    format!("[{}] {label}={} min", row.key, m.ui.airband_span_s / 60)
+                }
                 Some('u') if ft8 => format!(
                     "[{}] {label}={}",
                     row.key,
@@ -308,7 +311,9 @@ fn normal_groups(m: &crate::ui::View<'_>, available_width: u16) -> Vec<Group> {
     // one key, one meaning on screen.
     // A stage picked with `,` `.` takes them back, and then they are shown.
     // The shortwave screen's arrows walk the bands the same way.
-    if (m.ui.is_ft8_section() || m.ui.shortwave_band.is_some()) && m.ui.gain_stage.is_none() {
+    if (m.ui.is_ft8_section() || m.ui.shortwave_band.is_some() || m.ui.airband_screen)
+        && m.ui.gain_stage.is_none()
+    {
         radio.retain(|item| !item.starts_with("[\u{2191}\u{2193}]"));
     }
     let mut groups = vec![radio];
@@ -1202,6 +1207,40 @@ mod tests {
         ui.section = "listen_air".to_string();
         let groups = normal_groups(&crate::ui::View::new(&m, &ui), 200);
         assert!(!groups.iter().flatten().any(|i| i.contains("station")));
+    }
+
+    /// **The airband footer names its keys**, and the gain gives up the
+    /// arrows there as on shortwave.
+    #[test]
+    fn the_airband_footer_names_its_keys() {
+        let m = SdrMetrics::fixture();
+        let ui = crate::ui::UiState {
+            active_preset: "listen_air".to_string(),
+            section: "listen_air".to_string(),
+            airband_screen: true,
+            ..crate::ui::UiState::default()
+        };
+        let groups = normal_groups(&crate::ui::View::new(&m, &ui), 200);
+        assert_eq!(
+            groups[1],
+            vec![
+                "[\u{2190} \u{2192}] frequency",
+                "[\u{2191} \u{2193}] airport",
+                "[\u{21e7}R] play back",
+                "[Esc] live",
+                "[\u{21e7}F] follow",
+                "[L] lock",
+                "[\u{21e7}X] skip",
+                "[Z] span=2 min",
+                "[Enter] watch again"
+            ]
+        );
+        assert!(
+            !groups[0]
+                .iter()
+                .any(|i| i.starts_with("[\u{2191}\u{2193}]")),
+            "{groups:?}"
+        );
     }
 
     /// **No focus letters on the footer**: every panel that takes focus names

@@ -1,3 +1,6 @@
+[airband]
+airport = "LOWW"
+
 [airspy]
 packing = true
 

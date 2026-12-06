@@ -427,6 +427,13 @@ pub enum Target {
     Width(u32),
     /// The AM or SYNC chip: clicking detects so.
     Sync(bool),
+    /// An airport near the station, by its ident: clicking watches it.
+    Airport(&'static str),
+    /// A frequency of the airport's desk, by its index from 0: clicking
+    /// listens there and locks, a right click skips it.
+    Lane(usize),
+    /// An over kept this session, by its id: clicking plays it back.
+    Over(u64),
 }
 
 pub trait Panel: Send + Sync {

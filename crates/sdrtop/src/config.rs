@@ -28,6 +28,21 @@ fn default_waterfall_max_rows() -> usize {
     512
 }
 
+/// `[airband]`: the airport the airband screen was last on, by its
+/// ident (`LOWW`). Written only once one was chosen; without it the screen
+/// watches the airport nearest the station.
+#[derive(Deserialize, Serialize, Clone, Debug, Default, PartialEq)]
+pub struct AirbandConfig {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub airport: Option<String>,
+}
+
+impl AirbandConfig {
+    fn is_default(&self) -> bool {
+        self.airport.is_none()
+    }
+}
+
 /// `[shortwave]`: the band the shortwave screen was last on, by its id
 /// (`sw_31`). Written only once one was chosen.
 #[derive(Deserialize, Serialize, Clone, Debug, Default, PartialEq)]
@@ -141,6 +156,8 @@ pub struct TuiConfig {
     pub theme: ThemeConfig,
     #[serde(default, skip_serializing_if = "ShortwaveConfig::is_default")]
     pub shortwave: ShortwaveConfig,
+    #[serde(default, skip_serializing_if = "AirbandConfig::is_default")]
+    pub airband: AirbandConfig,
     /// User-defined layout presets, merged into the built-in set at startup.
     /// A preset here with the same name as a built-in overrides it. Preserved
     /// verbatim across save so hand-written presets survive a quit.
@@ -242,7 +259,7 @@ impl SdrtopConfig {
 }
 
 /// The blocks the terminal writes: how it shows what is measured.
-pub const TUI_BLOCKS: &[&str] = &["display", "theme", "shortwave", "presets"];
+pub const TUI_BLOCKS: &[&str] = &["display", "theme", "shortwave", "airband", "presets"];
 
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "snake_case")]
@@ -1492,6 +1509,7 @@ panels = [{ name = "spectrum", position = "body" }]
         assert_eq!(
             keys,
             [
+                "airband",
                 "display",
                 "monasd",
                 "net",
@@ -1514,6 +1532,19 @@ panels = [{ name = "spectrum", position = "body" }]
     /// off the structs' source, so a block added to a struct and not to its
     /// list fails here. The engine's struct is held to [`ENGINE_BLOCKS`] by
     /// its own crate's test.
+    /// `[airband]` keeps the airport chosen, and is written only once one
+    /// is.
+    #[test]
+    fn the_airband_block_round_trips() {
+        let mut cfg = TuiConfig::default();
+        assert!(!toml::to_string(&cfg).unwrap().contains("[airband]"));
+        cfg.airband.airport = Some("LOWW".into());
+        let text = toml::to_string(&cfg).unwrap();
+        assert!(text.contains("[airband]"), "{text}");
+        let back: TuiConfig = toml::from_str(&text).unwrap();
+        assert_eq!(back.airband.airport.as_deref(), Some("LOWW"));
+    }
+
     /// `[shortwave]` keeps the band chosen, and is written only once one is.
     #[test]
     fn the_shortwave_block_round_trips() {
