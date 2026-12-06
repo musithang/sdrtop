@@ -7,7 +7,9 @@
 //! **A conversation is waited for.** On a walkie-talkie the answer comes a
 //! breath after the question, so the channel just heard is held for
 //! [`REPLY_HOLD_S`] before another may take the listener. Of two channels
-//! opening, the one that opened first wins, and a tie goes to the stronger;
+//! opening, the one that opened first wins; a tie goes to the channel that
+//! weighs more where the caller gives weights (an airport's tower before its
+//! ground), then to the stronger;
 //! a skipped channel is never followed, and a skipped channel being
 //! listened to is not held for its reply.
 
@@ -29,11 +31,14 @@ pub enum FollowMode {
 }
 
 /// The channel the listener should move to at `now_s`, or None to stay.
+/// `weights` ranks channels opening at once, by index; empty, or short, is
+/// all alike.
 pub fn next_channel(
     tracker: &Tracker,
     listened: Option<usize>,
     mode: FollowMode,
     skipped: &BTreeSet<usize>,
+    weights: &[u32],
     now_s: f64,
 ) -> Option<usize> {
     if mode == FollowMode::Lock {
@@ -53,7 +58,12 @@ pub fn next_channel(
     }
     open.into_iter()
         .filter(|(ch, _, _)| Some(*ch) != listened && !skipped.contains(ch))
-        .min_by(|a, b| a.1.total_cmp(&b.1).then(b.2.total_cmp(&a.2)))
+        .min_by(|a, b| {
+            let w = |ch: usize| weights.get(ch).copied().unwrap_or(0);
+            a.1.total_cmp(&b.1)
+                .then(w(b.0).cmp(&w(a.0)))
+                .then(b.2.total_cmp(&a.2))
+        })
         .map(|(ch, _, _)| ch)
 }
 
@@ -93,11 +103,11 @@ mod tests {
         let mut t = Tracker::new(16);
         push(&mut t, 0.0, &[(5, 25.0)]);
         assert_eq!(
-            next_channel(&t, Some(2), FollowMode::Follow, &none(), 0.0),
+            next_channel(&t, Some(2), FollowMode::Follow, &none(), &[], 0.0),
             Some(5)
         );
         assert_eq!(
-            next_channel(&t, None, FollowMode::Follow, &none(), 0.0),
+            next_channel(&t, None, FollowMode::Follow, &none(), &[], 0.0),
             Some(5)
         );
     }
@@ -109,12 +119,12 @@ mod tests {
         push(&mut t, 1.0, &[]);
         push(&mut t, 5.0, &[(7, 25.0)]);
         assert_eq!(
-            next_channel(&t, Some(2), FollowMode::Follow, &none(), 5.0),
+            next_channel(&t, Some(2), FollowMode::Follow, &none(), &[], 5.0),
             None
         );
         push(&mut t, 6.1, &[(7, 25.0)]);
         assert_eq!(
-            next_channel(&t, Some(2), FollowMode::Follow, &none(), 6.1),
+            next_channel(&t, Some(2), FollowMode::Follow, &none(), &[], 6.1),
             Some(7)
         );
     }
@@ -125,7 +135,7 @@ mod tests {
         push(&mut t, 0.0, &[(2, 25.0)]);
         push(&mut t, 1.0, &[(2, 25.0), (9, 30.0)]);
         assert_eq!(
-            next_channel(&t, Some(2), FollowMode::Follow, &none(), 1.0),
+            next_channel(&t, Some(2), FollowMode::Follow, &none(), &[], 1.0),
             None
         );
     }
@@ -136,14 +146,26 @@ mod tests {
         push(&mut t, 0.0, &[(4, 20.0)]);
         push(&mut t, 0.1, &[(4, 20.0), (8, 35.0)]);
         assert_eq!(
-            next_channel(&t, None, FollowMode::Follow, &none(), 0.1),
+            next_channel(&t, None, FollowMode::Follow, &none(), &[], 0.1),
             Some(4)
         );
         let mut t = Tracker::new(16);
         push(&mut t, 0.0, &[(4, 20.0), (8, 35.0)]);
         assert_eq!(
-            next_channel(&t, None, FollowMode::Follow, &none(), 0.0),
+            next_channel(&t, None, FollowMode::Follow, &none(), &[], 0.0),
             Some(8)
+        );
+    }
+
+    #[test]
+    fn a_tie_in_time_goes_to_the_heavier_role_before_the_stronger() {
+        let mut t = Tracker::new(16);
+        push(&mut t, 0.0, &[(3, 35.0), (5, 20.0)]);
+        let mut weights = vec![1; 16];
+        weights[5] = 5;
+        assert_eq!(
+            next_channel(&t, None, FollowMode::Follow, &none(), &weights, 0.0),
+            Some(5)
         );
     }
 
@@ -152,7 +174,10 @@ mod tests {
         let mut t = Tracker::new(16);
         push(&mut t, 0.0, &[(15, 25.0)]);
         let skip = BTreeSet::from([15]);
-        assert_eq!(next_channel(&t, None, FollowMode::Follow, &skip, 0.0), None);
+        assert_eq!(
+            next_channel(&t, None, FollowMode::Follow, &skip, &[], 0.0),
+            None
+        );
     }
 
     #[test]
@@ -162,7 +187,7 @@ mod tests {
         push(&mut t, 1.0, &[(2, 25.0), (6, 25.0)]);
         let skip = BTreeSet::from([2]);
         assert_eq!(
-            next_channel(&t, Some(2), FollowMode::Follow, &skip, 1.0),
+            next_channel(&t, Some(2), FollowMode::Follow, &skip, &[], 1.0),
             Some(6)
         );
     }
@@ -172,7 +197,7 @@ mod tests {
         let mut t = Tracker::new(16);
         push(&mut t, 0.0, &[(5, 25.0)]);
         assert_eq!(
-            next_channel(&t, Some(2), FollowMode::Lock, &none(), 30.0),
+            next_channel(&t, Some(2), FollowMode::Lock, &none(), &[], 30.0),
             None
         );
     }

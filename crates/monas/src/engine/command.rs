@@ -106,6 +106,11 @@ pub enum Command {
     /// Never follow a channel of the watched band (by its index, from 0),
     /// or follow it again.
     Skip { channel: usize, skipped: bool },
+    /// Watch an airport's frequencies on the airband, by its ident
+    /// ("LOWW"); left out, the nearest to the station's position, or with
+    /// no position the airband whole around 121.500 MHz. The radio moves to
+    /// hold the most of them, and the listener goes to the heaviest role.
+    Airport { ident: Option<String> },
 }
 
 /// How a follow mode is spelt in a command: "follow" or "lock".
@@ -348,15 +353,27 @@ pub fn plan(m: &SdrMetrics, command: &Command) -> Result<Planned, String> {
             watch_plan(m, id)?;
             Ok(Planned::as_asked(command))
         }
+        Command::Airport { ident } => {
+            airport_plan(m, ident.as_deref())?;
+            Ok(Planned::as_asked(command))
+        }
         Command::Follow { .. } => Ok(Planned::as_asked(command)),
         Command::Skip { channel, .. } => match m.watch.band {
             None => Err("no band is watched".to_string()),
-            Some(b) if *channel >= b.channels().len() => Err(format!(
-                "{} has channels 0 to {}, not {channel}",
-                b.title,
-                b.channels().len() - 1
-            )),
-            Some(_) => Ok(Planned::as_asked(command)),
+            Some(b) => {
+                let (what, count) = match &m.watch.desk {
+                    Some(d) => (d.ident, d.freqs.len()),
+                    None => (b.title, b.channels().len()),
+                };
+                if *channel >= count {
+                    Err(format!(
+                        "{what} has channels 0 to {}, not {channel}",
+                        count.saturating_sub(1)
+                    ))
+                } else {
+                    Ok(Planned::as_asked(command))
+                }
+            }
         },
         Command::AudioSink { sink } => match sink {
             crate::signal::listen::settings::SinkSetting::Udp {
@@ -428,6 +445,102 @@ fn watch_plan(m: &SdrMetrics, id: &str) -> Result<WatchPlan, String> {
         band,
         centre_hz,
         tuning: setting.resolve(rate)?,
+    })
+}
+
+/// What an airport command comes to: the desk (None for the airband
+/// whole), where the radio sits, the tuning, and how to say what is watched.
+struct AirportPlan {
+    desk: Option<std::sync::Arc<crate::sked::airports::Desk>>,
+    centre_hz: u64,
+    tuning: crate::state::listen::ListenTuning,
+    what: String,
+}
+
+/// How far from the station an airport is offered, km.
+pub const AIRPORT_REACH_KM: f64 = 150.0;
+
+/// Decide an airport command: the named airport's desk, or the nearest
+/// one's, or with no position (or none in reach) the airband whole with the
+/// radio over 121.500 MHz. The listener goes to the heaviest role the radio
+/// holds that is not a broadcast.
+fn airport_plan(m: &SdrMetrics, ident: Option<&str>) -> Result<AirportPlan, String> {
+    use crate::sked::airports;
+    if m.caps.acquisition != crate::hardware::AcquisitionKind::IqSamples {
+        return Err(
+            "this radio gives power traces, not samples: there is no airband to watch".to_string(),
+        );
+    }
+    let air = crate::signal::listen::bands::band("aviation")
+        .ok_or_else(|| "there is no aviation band".to_string())?;
+    let rate = m.radio.config_sample_rate;
+    let (desk, what) = match ident {
+        Some(id) => {
+            let d = airports::desk(id)
+                .ok_or_else(|| format!("there is no airport called {id} in OurAirports' file"))?;
+            (Some(d), None)
+        }
+        None => match m.home.position() {
+            None => (None, Some("the airband, no position set".to_string())),
+            Some((lat, lon)) => match airports::nearest(lat, lon, AIRPORT_REACH_KM, 1).first() {
+                Some((_, a)) => (airports::desk(a.ident), None),
+                None => (
+                    None,
+                    Some(format!(
+                        "the airband, no airport within {AIRPORT_REACH_KM:.0} km"
+                    )),
+                ),
+            },
+        },
+    };
+    let guard = airports::Desk {
+        ident: "",
+        freqs: vec![airports::Freq {
+            kind: "GUARD".to_string(),
+            description: "emergency".to_string(),
+            listed_mhz: 121.5,
+            hz: Some(airports::GUARD_HZ),
+            broadcast: false,
+        }],
+    };
+    let placed = desk.as_ref().unwrap_or(&guard);
+    let centre = airports::centre_for_desk(placed, rate)
+        .ok_or_else(|| format!("{} lists no frequency that is a channel", placed.ident))?;
+    let centre_hz = centre.round().max(0.0) as u64;
+    if !m.caps.tunes(centre_hz) {
+        return Err(format!(
+            "the airband is watched with the radio at {:.6} MHz, which it does not tune",
+            centre_hz as f64 / 1e6
+        ));
+    }
+    let held = airports::inside(placed, centre, rate);
+    let first = placed
+        .freqs
+        .iter()
+        .zip(&held)
+        .filter(|(f, h)| **h && !f.broadcast)
+        .max_by_key(|(f, _)| airports::weight(&f.kind))
+        .and_then(|(f, _)| f.hz)
+        .unwrap_or(airports::GUARD_HZ);
+    let setting = crate::signal::listen::settings::ListenSetting {
+        mode: air.mode,
+        hz: first,
+        bandwidth_hz: Some(air.bandwidth_hz),
+        deemphasis_us: None,
+    };
+    let what = what.unwrap_or_else(|| {
+        let id = placed.ident;
+        let name = airports::airports()
+            .iter()
+            .find(|a| a.ident == id)
+            .map_or("", |a| a.name);
+        format!("{id} ({name})")
+    });
+    Ok(AirportPlan {
+        desk: desk.map(std::sync::Arc::new),
+        centre_hz,
+        tuning: setting.resolve(rate)?,
+        what,
     })
 }
 
@@ -860,6 +973,28 @@ impl Engine {
                         decided.band.title,
                         tuned as f64 / 1e6,
                         listen_words(&listened)
+                    ),
+                }
+            }
+            Command::Airport { ident } => {
+                let decided = match airport_plan(&self.lock(), ident.as_deref()) {
+                    Ok(d) => d,
+                    Err(reason) => return Reply::Refused { reason },
+                };
+                let tuned = match device.set_frequency(decided.centre_hz) {
+                    Ok(tuned) => tuned,
+                    Err(e) => return refused(e),
+                };
+                let mut m = self.lock();
+                m.radio.frequency = tuned;
+                m.watch.watch_desk(decided.desk);
+                m.listen.tuning = Some(decided.tuning);
+                Reply::Applied {
+                    detail: format!(
+                        "watching {}, the radio at {:.6} MHz; listening to {}",
+                        decided.what,
+                        tuned as f64 / 1e6,
+                        listen_words(&decided.tuning)
                     ),
                 }
             }
@@ -1547,6 +1682,110 @@ mod tests {
             panic!("applied")
         };
         assert!(reason.contains("16"), "{reason}");
+    }
+
+    fn on_airband() -> (super::super::Engine, Arc<Bench>) {
+        let (engine, bench) = engine_on(Bench::new());
+        {
+            let mut m = engine.lock();
+            m.radio.frequency = 100_000_000;
+            m.radio.config_sample_rate = 10_000_000.0;
+        }
+        (engine, bench)
+    }
+
+    fn airport(ident: Option<&str>) -> Command {
+        Command::Airport {
+            ident: ident.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn choosing_an_airport_tunes_over_its_desk() {
+        let (engine, bench) = on_airband();
+        let Reply::Applied { detail } = engine.apply(airport(Some("LOWW"))) else {
+            panic!("refused")
+        };
+        assert!(detail.contains("LOWW"), "{detail}");
+        let desk = crate::sked::airports::desk("LOWW").unwrap();
+        let centre = crate::sked::airports::centre_for_desk(&desk, 10_000_000.0)
+            .unwrap()
+            .round() as u64;
+        assert_eq!(bench.tuned.lock().unwrap().last(), Some(&centre));
+        let m = engine.snapshot();
+        assert_eq!(m.watch.band.map(|b| b.id), Some("aviation"));
+        assert_eq!(m.watch.desk.as_ref().map(|d| d.ident), Some("LOWW"));
+        let t = m.listen.tuning.expect("listening");
+        assert_eq!(t.mode, crate::signal::listen::ListenMode::Am);
+        // The tower weighs most and the radio holds it.
+        assert_eq!(t.hz, 119_400_000);
+    }
+
+    #[test]
+    fn the_nearest_airport_is_taken_when_none_is_named() {
+        let (engine, _) = on_airband();
+        {
+            let mut m = engine.lock();
+            m.home.latitude = Some(48.21);
+            m.home.longitude = Some(16.37);
+        }
+        assert!(matches!(engine.apply(airport(None)), Reply::Applied { .. }));
+        let m = engine.snapshot();
+        assert_eq!(m.watch.desk.as_ref().map(|d| d.ident), Some("LOWW"));
+    }
+
+    #[test]
+    fn no_position_watches_the_airband_whole_around_guard() {
+        let (engine, _) = on_airband();
+        let Reply::Applied { detail } = engine.apply(airport(None)) else {
+            panic!("refused")
+        };
+        assert!(detail.contains("no position"), "{detail}");
+        let m = engine.snapshot();
+        assert_eq!(m.watch.band.map(|b| b.id), Some("aviation"));
+        assert!(m.watch.desk.is_none());
+        assert_eq!(m.listen.tuning.unwrap().hz, 121_500_000);
+        let span = 0.4 * 10_000_000.0;
+        assert!((m.radio.frequency as f64 - 121_500_000.0).abs() < span);
+    }
+
+    #[test]
+    fn an_unknown_airport_is_refused_by_name() {
+        let (engine, bench) = on_airband();
+        let Reply::Refused { reason } = engine.apply(airport(Some("NOPE"))) else {
+            panic!("applied")
+        };
+        assert!(reason.contains("NOPE"), "{reason}");
+        assert!(bench.tuned.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_desk_channel_can_be_skipped_and_one_past_it_cannot() {
+        let (engine, _) = on_airband();
+        engine.apply(airport(Some("LOWW")));
+        let n = engine.snapshot().watch.desk.unwrap().freqs.len();
+        assert!(matches!(
+            engine.apply(Command::Skip {
+                channel: n - 1,
+                skipped: true
+            }),
+            Reply::Applied { .. }
+        ));
+        assert!(matches!(
+            engine.apply(Command::Skip {
+                channel: n,
+                skipped: true
+            }),
+            Reply::Refused { .. }
+        ));
+    }
+
+    #[test]
+    fn the_airport_command_is_spelt_as_its_docs_say() {
+        let c: Command = serde_json::from_str(r#"{"command":"airport","ident":"LOWW"}"#).unwrap();
+        assert_eq!(c, airport(Some("LOWW")));
+        let c: Command = serde_json::from_str(r#"{"command":"airport"}"#).unwrap();
+        assert_eq!(c, airport(None));
     }
 
     fn on_hf() -> (super::super::Engine, Arc<Bench>) {

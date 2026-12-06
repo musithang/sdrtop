@@ -36,6 +36,7 @@ use crate::hardware::{SampleGeometry, StreamBlock};
 use crate::signal::listen::bands::{pieces, Band};
 use crate::signal::listen::SquelchKind;
 use crate::signal::stream::plan_block;
+use crate::sked::airports::{self, Desk};
 use crate::sked::Broadcast;
 use crate::state::watch::{
     keep_minute, BandHistory, Carrier, Visit, CARRIER_HEARD_DB, HISTORY_S, LIT_AT_DB,
@@ -102,6 +103,7 @@ type Watched = (&'static str, Option<std::time::SystemTime>);
 
 struct Asked {
     band: &'static Band,
+    desk: Option<Arc<Desk>>,
     since: Option<std::time::SystemTime>,
     follow: FollowMode,
     skipped: BTreeSet<usize>,
@@ -148,6 +150,7 @@ impl Session {
             m.watch.feed.last_block = Some(Instant::now());
             Asked {
                 band,
+                desk: m.watch.desk.clone(),
                 since: m.watch.since,
                 follow: m.watch.follow,
                 skipped: m.watch.skipped.clone(),
@@ -174,16 +177,26 @@ impl Session {
             return;
         }
 
+        // A desk's frequencies are its channels; None is a frequency that
+        // is no channel, never watched.
+        let hz_of: Vec<Option<u64>> = match &asked.desk {
+            Some(d) => d.freqs.iter().map(|f| f.hz).collect(),
+            None => asked.band.channels().iter().map(|c| Some(c.hz)).collect(),
+        };
         let watched = (asked.band.id, asked.since);
         if self.log.as_ref().map(|(w, _)| *w) != Some(watched) {
-            self.log = Some((watched, Tracker::new(asked.band.channels().len())));
+            self.log = Some((watched, Tracker::new(hz_of.len())));
             self.band = None;
             self.clock_s = 0.0;
             self.history = BandHistory::default();
         }
         let key = (asked.band.id, b.centre_hz, b.rate_hz.to_bits());
         if self.band.as_ref().map(|(k, _)| *k) != Some(key) {
-            let Some(spec) = spec_of(asked.band) else {
+            let spec = match &asked.desk {
+                Some(d) => spec_of_desk(d, b.centre_hz as f64, b.rate_hz),
+                None => spec_of(asked.band),
+            };
+            let Some(spec) = spec else {
                 return;
             };
             self.band = Some((key, BandWatch::new(spec, b.centre_hz as f64, b.rate_hz)));
@@ -216,11 +229,30 @@ impl Session {
         let gap = std::mem::take(&mut self.broken);
         tracker.push(&levels, at_s, gap, asked.open_db);
         let channels = asked.band.channels();
-        let listened = asked
-            .listened_hz
-            .and_then(|hz| channels.iter().position(|c| c.hz.abs_diff(hz) <= 2));
+        let listened = asked.listened_hz.and_then(|hz| {
+            hz_of
+                .iter()
+                .position(|c| c.is_some_and(|c| c.abs_diff(hz) <= 2))
+        });
         tracker.note_listened(listened, asked.tone_hz);
-        let next = next_channel(tracker, listened, asked.follow, &asked.skipped, at_s);
+        // A desk's broadcasts are never followed, and its roles rank
+        // channels that open at once.
+        let (never, weights) = match &asked.desk {
+            Some(d) => {
+                let mut never = asked.skipped.clone();
+                never.extend(
+                    d.freqs
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, f)| f.broadcast)
+                        .map(|(i, _)| i),
+                );
+                let weights = d.freqs.iter().map(|f| airports::weight(&f.kind)).collect();
+                (never, weights)
+            }
+            None => (asked.skipped.clone(), Vec::new()),
+        };
+        let next = next_channel(tracker, listened, asked.follow, &never, &weights, at_s);
         let open_now = listened.is_some_and(|l| tracker.open().iter().any(|o| o.0 == l));
         let hold_left_s = listened
             .filter(|_| !open_now)
@@ -232,7 +264,7 @@ impl Session {
         let published = Arc::new(
             self.log
                 .as_ref()
-                .map_or_else(|| Tracker::new(channels.len()), |(_, t)| t.clone()),
+                .map_or_else(|| Tracker::new(hz_of.len()), |(_, t)| t.clone()),
         );
         self.keep(&levels.spectrum_dbfs, row_s);
         let history = self.history.clone();
@@ -264,10 +296,10 @@ impl Session {
                 }
             }
         }
-        if let Some(ch) = next {
+        if let Some(hz) = next.and_then(|ch| hz_of[ch]) {
             // Only while the listener is where this was decided for.
             if m.listen.tuning.map(|t| t.hz) == asked.listened_hz {
-                let _ = crate::engine::command::retune_within_span(&mut m, channels[ch].hz);
+                let _ = crate::engine::command::retune_within_span(&mut m, hz);
             }
         }
     }
@@ -418,6 +450,47 @@ fn spec_of(band: &'static Band) -> Option<BandSpec> {
     })
 }
 
+/// An airport's desk as the band watch takes it: its frequencies as the
+/// channels, measured over the aviation band's width, the band's edges the
+/// lowest and highest of them the radio holds (all of them, when it holds
+/// none). A frequency that is no channel is placed where no span reaches.
+fn spec_of_desk(desk: &Desk, centre_hz: f64, rate_hz: f64) -> Option<BandSpec> {
+    let air = crate::signal::listen::bands::band("aviation")?;
+    let held = airports::inside(desk, centre_hz, rate_hz);
+    let all: Vec<f64> = desk
+        .freqs
+        .iter()
+        .filter_map(|f| f.hz.map(|h| h as f64))
+        .collect();
+    let mut kept: Vec<f64> = desk
+        .freqs
+        .iter()
+        .zip(&held)
+        .filter(|(_, h)| **h)
+        .filter_map(|(f, _)| f.hz.map(|h| h as f64))
+        .collect();
+    if kept.is_empty() {
+        kept = all;
+    }
+    let lo_hz = kept.iter().copied().fold(f64::INFINITY, f64::min);
+    let hi_hz = kept.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    if !lo_hz.is_finite() {
+        return None;
+    }
+    Some(BandSpec {
+        lo_hz,
+        hi_hz,
+        channels_hz: desk
+            .freqs
+            .iter()
+            .map(|f| f.hz.map_or(f64::INFINITY, |h| h as f64))
+            .collect(),
+        channel_width_hz: air.bandwidth_hz,
+        bin_hz: CHANNEL_BIN_HZ,
+        measure: Measure::Channel,
+    })
+}
+
 /// Where the radio sits to watch `band` at `rate_hz`.
 pub fn centre_for_band(band: &'static Band, rate_hz: f64) -> Option<f64> {
     let (lo, hi) = band.edges()?;
@@ -507,6 +580,111 @@ mod tests {
             session.block(b, &state);
         }
         state.into_inner().unwrap()
+    }
+
+    const AIR_CENTRE: u64 = 119_200_000;
+
+    fn tile(kind: &str, hz: u64, broadcast: bool) -> crate::sked::airports::Freq {
+        crate::sked::airports::Freq {
+            kind: kind.to_string(),
+            description: String::new(),
+            listed_mhz: hz as f64 / 1e6,
+            hz: Some(hz),
+            broadcast,
+        }
+    }
+
+    /// A desk of three: ground, an ATIS and the tower, the listener on the
+    /// ground.
+    fn on_desk() -> SdrMetrics {
+        let mut m = SdrMetrics::fixture();
+        m.radio.frequency = AIR_CENTRE;
+        m.radio.config_sample_rate = RATE;
+        m.watch
+            .watch_desk(Some(Arc::new(crate::sked::airports::Desk {
+                ident: "XXAA",
+                freqs: vec![
+                    tile("GND", 119_100_000, false),
+                    tile("ATIS", 119_250_000, true),
+                    tile("TWR", 119_400_000, false),
+                ],
+            })));
+        m.listen.tuning = Some(ListenTuning {
+            mode: ListenMode::Am,
+            hz: 119_100_000,
+            bandwidth_hz: 5_000.0,
+            deemphasis: Deemphasis::Us50,
+        });
+        m
+    }
+
+    /// Noise, and carriers each at (Hz, from, to, amplitude).
+    fn air_of(centre: u64, carriers: &[(f64, f64, f64, f32)], secs: f64) -> Vec<Complex<f32>> {
+        let n = (secs * RATE) as usize;
+        let mut rng = crate::signal::dsp::testkit::Rng::new(7);
+        let mut iq = rng.noise(n, 1e-6);
+        for &(hz, from, to, a) in carriers {
+            let off = hz - centre as f64;
+            for (i, z) in iq.iter_mut().enumerate() {
+                let t = i as f64 / RATE;
+                if t >= from && t < to {
+                    *z += Complex::from_polar(a, (TAU * off * t) as f32);
+                }
+            }
+        }
+        iq
+    }
+
+    #[test]
+    fn a_desk_is_watched_by_its_own_frequencies() {
+        let iq = air_of(AIR_CENTRE, &[(119_400_000.0, 0.5, 1.5, 0.05)], 2.0);
+        let m = run(on_desk(), &blocks(&iq, AIR_CENTRE));
+        let tracker = m.watch.tracker.expect("a log");
+        assert_eq!(tracker.calls().len(), 1, "{:?}", tracker.calls());
+        assert_eq!(tracker.calls()[0].channel, 2);
+        let (_, levels) = m.watch.levels.expect("levels");
+        assert_eq!(levels.channels.len(), 3);
+        assert_eq!(m.listen.tuning.unwrap().hz, 119_400_000);
+    }
+
+    #[test]
+    fn the_follower_never_takes_a_broadcast() {
+        let iq = air_of(
+            AIR_CENTRE,
+            &[
+                (119_250_000.0, 0.0, 3.0, 0.05),
+                (119_400_000.0, 1.5, 2.5, 0.05),
+            ],
+            3.0,
+        );
+        let mut m = on_desk();
+        let mut seen = Vec::new();
+        let state = Mutex::new(m.clone());
+        let mut session = Session::new(geometry());
+        for b in &blocks(&iq, AIR_CENTRE) {
+            session.block(b, &state);
+            seen.push(state.lock().unwrap().listen.tuning.unwrap().hz);
+        }
+        assert!(!seen.contains(&119_250_000), "followed the ATIS: {seen:?}");
+        m = state.into_inner().unwrap();
+        assert_eq!(m.listen.tuning.unwrap().hz, 119_400_000);
+    }
+
+    #[test]
+    fn a_tie_goes_to_the_heavier_role() {
+        // The ground and the tower open together, the ground the stronger.
+        let iq = air_of(
+            AIR_CENTRE,
+            &[
+                (119_100_000.0, 0.5, 2.0, 0.1),
+                (119_400_000.0, 0.5, 2.0, 0.03),
+            ],
+            2.0,
+        );
+        let mut m = on_desk();
+        m.listen.tuning.as_mut().unwrap().hz = 119_250_000;
+        let m = run(m, &blocks(&iq, AIR_CENTRE));
+        assert_eq!(m.listen.tuning.unwrap().hz, 119_400_000);
     }
 
     #[test]

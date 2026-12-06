@@ -10,6 +10,7 @@ use std::time::{Instant, SystemTime};
 
 use crate::signal::listen::bands::Band;
 use crate::signal::watch::{FollowMode, Levels, Tracker};
+use crate::sked::airports::Desk;
 use crate::state::PagerFeed;
 
 /// The margin a channel lights at when the squelch gives none, dB.
@@ -68,6 +69,9 @@ pub struct BandHistory {
 pub struct WatchState {
     /// The band watched; None while nothing is, and the feed is off.
     pub band: Option<&'static Band>,
+    /// An airport's desk watched on the band in place of its channels:
+    /// the desk's frequencies are the channels, by their index on it.
+    pub desk: Option<Arc<Desk>>,
     pub follow: FollowMode,
     /// Channels never followed, by their index on the band.
     pub skipped: BTreeSet<usize>,
@@ -108,6 +112,7 @@ impl Default for WatchState {
     fn default() -> Self {
         Self {
             band: None,
+            desk: None,
             follow: FollowMode::Follow,
             skipped: BTreeSet::new(),
             since: None,
@@ -150,6 +155,25 @@ impl WatchState {
     }
 }
 
+impl WatchState {
+    /// An airport's desk on the airband, or the airband whole with none.
+    /// The same desk again keeps its session, as [`WatchState::watch`] keeps
+    /// a band's; another, or the band whole, starts afresh.
+    pub fn watch_desk(&mut self, desk: Option<Arc<Desk>>) {
+        let air = crate::signal::listen::bands::band("aviation");
+        let same = self.band.map(|b| b.id) == air.map(|b| b.id)
+            && self.desk.as_ref().map(|d| d.ident) == desk.as_ref().map(|d| d.ident);
+        if same {
+            self.watch(air);
+            self.desk = desk;
+            return;
+        }
+        self.watch(None);
+        self.watch(air);
+        self.desk = desk;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -180,6 +204,45 @@ mod tests {
         // Another band, or none, starts over.
         w.watch(band("lpd433"));
         assert!(w.tracker.is_none() && w.skipped.is_empty());
+    }
+
+    fn desk(ident: &'static str) -> Arc<Desk> {
+        Arc::new(Desk {
+            ident,
+            freqs: Vec::new(),
+        })
+    }
+
+    #[test]
+    fn the_same_desk_again_keeps_the_session_and_another_starts_afresh() {
+        let mut w = WatchState::default();
+        w.watch_desk(Some(desk("LOWW")));
+        assert_eq!(w.band.map(|b| b.id), Some("aviation"));
+        assert_eq!(w.desk.as_ref().map(|d| d.ident), Some("LOWW"));
+        let since = w.since;
+        assert!(since.is_some());
+        w.skipped.insert(2);
+        w.tracker = Some(Arc::new(Tracker::new(3)));
+        w.watch_desk(Some(desk("LOWW")));
+        assert_eq!(w.since, since);
+        assert!(w.skipped.contains(&2) && w.tracker.is_some());
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        w.watch_desk(Some(desk("LOAV")));
+        assert_eq!(w.desk.as_ref().map(|d| d.ident), Some("LOAV"));
+        assert!(w.tracker.is_none() && w.skipped.is_empty());
+        assert_ne!(w.since, since);
+    }
+
+    #[test]
+    fn no_desk_watches_the_airband_whole_and_a_band_drops_the_desk() {
+        let mut w = WatchState::default();
+        w.watch_desk(Some(desk("LOWW")));
+        w.watch_desk(None);
+        assert_eq!(w.band.map(|b| b.id), Some("aviation"));
+        assert!(w.desk.is_none() && w.tracker.is_none());
+        w.watch_desk(Some(desk("LOWW")));
+        w.watch(band("pmr446"));
+        assert!(w.desk.is_none());
     }
 
     #[test]
