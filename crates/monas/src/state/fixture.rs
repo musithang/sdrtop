@@ -133,6 +133,7 @@ impl SdrMetrics {
             floor: crate::state::FloorState::default(),
             listen: crate::state::ListenState::default(),
             watch: crate::state::WatchState::default(),
+            overs: std::sync::Arc::default(),
             ft8: crate::state::Ft8State::default(),
             home: crate::state::Home::default(),
             record: crate::state::RecordState::default(),

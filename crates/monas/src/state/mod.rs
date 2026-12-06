@@ -16,6 +16,7 @@ pub mod log;
 mod micro;
 mod net;
 mod observer;
+pub mod overs;
 mod pager;
 mod radio;
 mod record;
@@ -164,6 +165,9 @@ pub struct SdrMetrics {
     pub listen: ListenState,
     /// A band watched whole. See [`WatchState`].
     pub watch: WatchState,
+    /// Every over heard on a watched desk, with its sound, shared and never
+    /// copied with the state. See [`overs::OverStore`].
+    pub overs: std::sync::Arc<overs::OverStore>,
     /// Where you listen from and your call. See [`Home`].
     pub home: Home,
     /// What the IQ recorder is doing. See [`RecordState`].

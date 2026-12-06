@@ -28,9 +28,10 @@ use std::time::{Instant, SystemTime};
 use crossbeam_channel::Receiver;
 use num_complex::Complex;
 
+use super::LaneCutter;
 use super::{
     heard, next_channel, watch_centre_hz, BandSpec, BandWatch, FollowMode, Measure, Tracker,
-    CARRIER_HZ, REPLY_HOLD_S,
+    CARRIER_HZ, LANE_AUDIO_HZ, REPLY_HOLD_S,
 };
 use crate::hardware::{SampleGeometry, StreamBlock};
 use crate::signal::listen::bands::{pieces, Band};
@@ -38,6 +39,7 @@ use crate::signal::listen::SquelchKind;
 use crate::signal::stream::plan_block;
 use crate::sked::airports::{self, Desk};
 use crate::sked::Broadcast;
+use crate::state::overs::OverStore;
 use crate::state::watch::{
     keep_minute, BandHistory, Carrier, Visit, CARRIER_HEARD_DB, HISTORY_S, LIT_AT_DB,
 };
@@ -94,6 +96,156 @@ struct Session {
     /// The listened carrier's last minute, and the frequency it is of.
     minute: std::collections::VecDeque<(f64, f64)>,
     minute_of: Option<u64>,
+    /// A desk's lanes and what is kept of them; None for a band.
+    lanes: Option<Lanes>,
+    /// The last break in the stream, seconds of it: an over the log carries
+    /// across it is kept again from there.
+    break_s: f64,
+}
+
+/// The sound kept before and after an over, seconds.
+const MARGIN_S: f64 = 0.3;
+/// How much of each lane is held for the margin before an over, seconds:
+/// enough for the margin and the levels it takes the log to open one.
+const BEFORE_HELD_S: f64 = 2.0;
+
+/// Each channel of a desk cut to its own sound, the last of it held, and
+/// the over each is keeping.
+struct Lanes {
+    cutter: LaneCutter,
+    out: Vec<Vec<f32>>,
+    before: Vec<std::collections::VecDeque<f32>>,
+    keeping: Vec<Option<Keeping>>,
+}
+
+/// An over being kept: its id in the store, when the log began it, and,
+/// once it ended, how many samples of the margin after it are still to come.
+struct Keeping {
+    id: u64,
+    over_start_s: f64,
+    after_left: Option<usize>,
+}
+
+impl Lanes {
+    fn new(watch: &BandWatch, width_hz: f64) -> Self {
+        let n = watch.offsets().len();
+        Self {
+            cutter: LaneCutter::new(watch.offsets(), watch.rate_hz(), width_hz),
+            out: vec![Vec::new(); n],
+            before: vec![std::collections::VecDeque::new(); n],
+            keeping: (0..n).map(|_| None).collect(),
+        }
+    }
+
+    /// The band's latest block: each lane's sound held, and given to the
+    /// over it keeps.
+    fn push(&mut self, band_iq: &[Complex<f32>], overs: &OverStore) {
+        self.cutter.push(band_iq, &mut self.out);
+        let held = (BEFORE_HELD_S * LANE_AUDIO_HZ) as usize;
+        for ((sound, before), keeping) in
+            self.out.iter().zip(&mut self.before).zip(&mut self.keeping)
+        {
+            before.extend(sound.iter().copied());
+            let extra = before.len().saturating_sub(held);
+            before.drain(..extra);
+            let Some(k) = keeping else {
+                continue;
+            };
+            match &mut k.after_left {
+                None => overs.append(k.id, sound),
+                Some(left) => {
+                    let n = (*left).min(sound.len());
+                    overs.append(k.id, &sound[..n]);
+                    *left -= n;
+                    if *left == 0 {
+                        *keeping = None;
+                    }
+                }
+            }
+        }
+    }
+
+    /// The log's latest level: an over it opened is begun, with the margin
+    /// before it, and one it closed is ended, the margin after it to come.
+    fn level(
+        &mut self,
+        tracker: &Tracker,
+        desk: &'static str,
+        hz_of: &[Option<u64>],
+        at_s: f64,
+        break_s: f64,
+        overs: &OverStore,
+    ) {
+        let open = tracker.open();
+        for ch in 0..self.keeping.len() {
+            let live = open.iter().find(|o| o.0 == ch).map(|o| o.1);
+            let kept = self.keeping[ch]
+                .as_ref()
+                .map(|k| (k.over_start_s, k.after_left.is_none()));
+            match (live, kept) {
+                (Some(start), Some((was, _))) if start == was => {}
+                (Some(start), _) => {
+                    let from = start.max(break_s);
+                    let n = (((at_s - from) + MARGIN_S) * LANE_AUDIO_HZ) as usize;
+                    let before = &self.before[ch];
+                    let skip = before.len().saturating_sub(n);
+                    let sound: Vec<f32> = before.iter().skip(skip).copied().collect();
+                    let id = overs.begin(desk, ch, hz_of[ch].unwrap_or(0), from, &sound);
+                    self.keeping[ch] = Some(Keeping {
+                        id,
+                        over_start_s: start,
+                        after_left: None,
+                    });
+                }
+                (None, Some((_, true))) => {
+                    if let Some(k) = &mut self.keeping[ch] {
+                        let o = last_over(tracker, ch);
+                        overs.end(
+                            k.id,
+                            o.and_then(|o| o.end_s).unwrap_or(at_s),
+                            o.map_or(0.0, |o| o.peak_db),
+                            o.is_some_and(|o| o.heard),
+                            o.is_some_and(|o| o.gap),
+                        );
+                        k.after_left = Some((MARGIN_S * LANE_AUDIO_HZ) as usize);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// A break, or the radio moved: every over being kept ends there,
+    /// marked, and the lanes start afresh.
+    fn break_off(&mut self, tracker: Option<&Tracker>, at_s: f64, overs: &OverStore) {
+        for (ch, keeping) in self.keeping.iter_mut().enumerate() {
+            if let Some(k) = keeping.take() {
+                if k.after_left.is_none() {
+                    let o = tracker.and_then(|t| last_over(t, ch));
+                    overs.end(
+                        k.id,
+                        at_s,
+                        o.map_or(0.0, |o| o.peak_db),
+                        o.is_some_and(|o| o.heard),
+                        true,
+                    );
+                }
+            }
+        }
+        self.before.iter_mut().for_each(|b| b.clear());
+        self.cutter.reset();
+    }
+}
+
+/// The log's last over on a channel.
+fn last_over(tracker: &Tracker, ch: usize) -> Option<&super::Over> {
+    tracker
+        .calls()
+        .iter()
+        .rev()
+        .find(|c| c.channel == ch)?
+        .overs
+        .last()
 }
 
 /// What a level is decided against, read in one lock block.
@@ -113,6 +265,7 @@ struct Asked {
     tone_hz: Option<f32>,
     land: bool,
     position: Option<(f64, f64)>,
+    overs: Arc<OverStore>,
 }
 
 impl Session {
@@ -130,6 +283,16 @@ impl Session {
             history: BandHistory::default(),
             minute: std::collections::VecDeque::new(),
             minute_of: None,
+            lanes: None,
+            break_s: 0.0,
+        }
+    }
+
+    /// The desk's lanes go: every over being kept ends here, marked.
+    fn end_lanes(&mut self, overs: &OverStore) {
+        if let Some(mut lanes) = self.lanes.take() {
+            lanes.break_off(self.log.as_ref().map(|(_, t)| t), self.clock_s, overs);
+            self.break_s = self.clock_s;
         }
     }
 
@@ -137,7 +300,9 @@ impl Session {
         let asked = {
             let mut m = state.lock().unwrap_or_else(|e| e.into_inner());
             let Some(band) = m.watch.band else {
+                let overs = m.overs.clone();
                 drop(m);
+                self.end_lanes(&overs);
                 self.band = None;
                 self.log = None;
                 return;
@@ -160,6 +325,7 @@ impl Session {
                 tone_hz: m.listen.heard.as_ref().and_then(|h| h.tone_hz),
                 land: m.watch.land,
                 position: m.home.position(),
+                overs: m.overs.clone(),
             }
         };
         let plan = plan_block(b.seq, b.gap_before, self.last_seq, self.drop_ref);
@@ -185,6 +351,7 @@ impl Session {
         };
         let watched = (asked.band.id, asked.since);
         if self.log.as_ref().map(|(w, _)| *w) != Some(watched) {
+            self.end_lanes(&asked.overs);
             self.log = Some((watched, Tracker::new(hz_of.len())));
             self.band = None;
             self.clock_s = 0.0;
@@ -199,11 +366,23 @@ impl Session {
             let Some(spec) = spec else {
                 return;
             };
-            self.band = Some((key, BandWatch::new(spec, b.centre_hz as f64, b.rate_hz)));
+            self.end_lanes(&asked.overs);
+            let width_hz = spec.channel_width_hz;
+            let watch = BandWatch::new(spec, b.centre_hz as f64, b.rate_hz);
+            self.lanes = asked.desk.as_ref().map(|_| Lanes::new(&watch, width_hz));
+            self.band = Some((key, watch));
             self.broken = self.broken || started;
         } else if started && (!plan.contiguous || lost > 0) {
             if let Some((_, w)) = &mut self.band {
                 w.reset();
+            }
+            if let Some(lanes) = &mut self.lanes {
+                lanes.break_off(
+                    self.log.as_ref().map(|(_, t)| t),
+                    self.clock_s,
+                    &asked.overs,
+                );
+                self.break_s = self.clock_s;
             }
             self.broken = true;
             let mut m = state.lock().unwrap_or_else(|e| e.into_inner());
@@ -218,7 +397,11 @@ impl Session {
         let Some((_, watch)) = &mut self.band else {
             return;
         };
-        let Some(levels) = watch.push(&self.iq) else {
+        let levels = watch.push(&self.iq);
+        if let Some(lanes) = &mut self.lanes {
+            lanes.push(watch.band_iq(), &asked.overs);
+        }
+        let Some(levels) = levels else {
             return;
         };
         let row_s = watch.level_every_s();
@@ -228,6 +411,16 @@ impl Session {
         };
         let gap = std::mem::take(&mut self.broken);
         tracker.push(&levels, at_s, gap, asked.open_db);
+        if let (Some(lanes), Some(desk)) = (&mut self.lanes, &asked.desk) {
+            lanes.level(
+                tracker,
+                desk.ident,
+                &hz_of,
+                at_s,
+                self.break_s,
+                &asked.overs,
+            );
+        }
         let channels = asked.band.channels();
         let listened = asked.listened_hz.and_then(|hz| {
             hz_of
@@ -685,6 +878,63 @@ mod tests {
         m.listen.tuning.as_mut().unwrap().hz = 119_250_000;
         let m = run(m, &blocks(&iq, AIR_CENTRE));
         assert_eq!(m.listen.tuning.unwrap().hz, 119_400_000);
+    }
+
+    #[test]
+    fn an_over_is_kept_with_a_margin_each_side() {
+        let iq = air_of(AIR_CENTRE, &[(119_400_000.0, 0.5, 1.5, 0.05)], 2.5);
+        let m = run(on_desk(), &blocks(&iq, AIR_CENTRE));
+        let list = m.overs.list();
+        assert_eq!(list.len(), 1, "{list:?}");
+        let o = &list[0];
+        assert_eq!((o.desk, o.channel, o.hz), ("XXAA", 2, 119_400_000));
+        assert!(o.end_s.is_some() && !o.gap);
+        // One second on the air, 0.3 s before and after, give or take a
+        // level's tenth at each end.
+        assert!((1.35..=1.85).contains(&o.sound_s), "{} s", o.sound_s);
+        assert_eq!(
+            m.overs.audio(o.id).unwrap().len() as f64,
+            o.sound_s * 8_000.0
+        );
+    }
+
+    #[test]
+    fn an_atis_lane_is_recorded_too() {
+        let iq = air_of(AIR_CENTRE, &[(119_250_000.0, 0.3, 1.2, 0.05)], 1.8);
+        let m = run(on_desk(), &blocks(&iq, AIR_CENTRE));
+        assert!(m.overs.list().iter().any(|o| o.channel == 1));
+    }
+
+    #[test]
+    fn a_gap_closes_the_over_marked() {
+        let iq = air_of(AIR_CENTRE, &[(119_400_000.0, 0.3, 2.0, 0.05)], 2.0);
+        let mut bs = blocks(&iq, AIR_CENTRE);
+        // Twenty blocks in, the feed loses two.
+        bs.drain(20..22);
+        let m = run(on_desk(), &bs);
+        let list = m.overs.list();
+        assert!(list.len() >= 2, "{list:?}");
+        let first = list.last().unwrap();
+        assert!(first.gap && first.end_s.is_some(), "{first:?}");
+    }
+
+    #[test]
+    fn a_retune_closes_the_over_in_progress() {
+        let iq = air_of(AIR_CENTRE, &[(119_400_000.0, 0.3, 2.0, 0.05)], 2.0);
+        let mut bs = blocks(&iq, AIR_CENTRE);
+        for b in bs.iter_mut().skip(20) {
+            b.centre_hz = AIR_CENTRE + 10_000;
+        }
+        let m = run(on_desk(), &bs);
+        let first = m.overs.list().last().cloned().expect("an over");
+        assert!(first.gap && first.end_s.is_some(), "{first:?}");
+    }
+
+    #[test]
+    fn a_band_with_no_desk_records_nothing() {
+        let iq = air(CENTRE, 446_031_250.0, 0.5, 1.5, 2.0);
+        let m = run(watching(CENTRE), &blocks(&iq, CENTRE));
+        assert!(m.overs.list().is_empty());
     }
 
     #[test]
