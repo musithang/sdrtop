@@ -32,6 +32,7 @@ use crate::hardware::{SampleGeometry, StreamBlock};
 use crate::signal::rds::RdsDecoder;
 use crate::signal::rds_demod::RdsDemod;
 use crate::signal::stream::plan_block;
+use crate::signal::watch::LANE_AUDIO_HZ;
 use crate::state::listen::{Heard, HeardSpectrum, ListenRds, ListenTuning, StationName, MAX_NAMES};
 use crate::state::SdrMetrics;
 
@@ -170,6 +171,72 @@ impl Fade {
     }
 }
 
+/// An over of the session being played in place of live: its sound, how
+/// far it has been fed, and what the converter made of it not yet played.
+struct Playing {
+    id: u64,
+    audio: Arc<[i16]>,
+    at: usize,
+    flushed: bool,
+    rate: RateConverter,
+    input: Vec<f32>,
+    left: Vec<f32>,
+    right: Vec<f32>,
+    pending: std::collections::VecDeque<f32>,
+}
+
+impl Playing {
+    fn new(id: u64, audio: Arc<[i16]>) -> Option<Self> {
+        Some(Self {
+            id,
+            audio,
+            at: 0,
+            flushed: false,
+            rate: RateConverter::new(LANE_AUDIO_HZ, RATE_HZ).ok()?,
+            input: Vec::new(),
+            left: Vec::new(),
+            right: Vec::new(),
+            pending: std::collections::VecDeque::new(),
+        })
+    }
+
+    /// The next `left.len()` frames of the over, written over `left` and
+    /// `right`, silence past its end; whether it has ended.
+    fn fill(&mut self, left: &mut [f32], right: &mut [f32]) -> bool {
+        let n = left.len();
+        let per_input = RATE_HZ / LANE_AUDIO_HZ;
+        while self.pending.len() < n && !self.flushed {
+            let want = ((n - self.pending.len()) as f64 / per_input).ceil() as usize + 64;
+            self.input.clear();
+            if self.at < self.audio.len() {
+                let to = (self.at + want).min(self.audio.len());
+                self.input
+                    .extend(self.audio[self.at..to].iter().map(|&v| v as f32 / 32767.0));
+                self.at = to;
+            } else {
+                // What the converter still holds of the end.
+                self.input.extend(std::iter::repeat_n(0.0, 64));
+                self.flushed = true;
+            }
+            self.rate
+                .process(&self.input, &self.input, &mut self.left, &mut self.right);
+            self.pending.extend(self.left.iter().copied());
+        }
+        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+            let v = self.pending.pop_front().unwrap_or(0.0);
+            *l = v;
+            *r = v;
+        }
+        self.flushed && self.pending.is_empty()
+    }
+
+    /// How much of the over has been played, seconds.
+    fn played_s(&self) -> f64 {
+        let held = self.pending.len() as f64 / RATE_HZ;
+        (self.at as f64 / LANE_AUDIO_HZ - held).max(0.0)
+    }
+}
+
 /// What is carried from one block to the next.
 struct Session {
     geometry: SampleGeometry,
@@ -204,6 +271,8 @@ struct Session {
     /// What you hear, drawn, and the mono sound it is drawn from.
     spectrogram: Option<super::Spectrogram>,
     mono: Vec<f32>,
+    /// An over played back in place of live, while one is.
+    playing: Option<Playing>,
 }
 
 impl Session {
@@ -231,11 +300,12 @@ impl Session {
             rds_for: None,
             spectrogram: None,
             mono: Vec::new(),
+            playing: None,
         }
     }
 
     fn block(&mut self, b: &StreamBlock, state: &Mutex<SdrMetrics>, ring: &SoundRing) {
-        let (tuning, squelch, volume, udp, tcp) = {
+        let (tuning, squelch, volume, udp, tcp, playback, overs) = {
             let m = state.lock().unwrap_or_else(|e| e.into_inner());
             let l = &m.listen;
             (
@@ -244,6 +314,8 @@ impl Session {
                 if l.muted { 0.0 } else { l.volume },
                 l.udp,
                 l.tcp,
+                l.playback,
+                m.overs.clone(),
             )
         };
         // And the TCP server, the same way.
@@ -395,6 +467,32 @@ impl Session {
                 self.fade.last = [0.0; 2];
             }
         }
+        // An over played back takes the place of live, which goes on being
+        // worked out beneath it; it fades in, and live fades in after it.
+        let live_open = matches!(
+            heard.as_ref().map(|h| &h.squelch),
+            Some(super::SquelchState::Open(_))
+        );
+        let mut played = None;
+        match playback {
+            Some(p) => {
+                if self.playing.as_ref().map(|q| q.id) != Some(p.id) {
+                    self.playing = overs.audio(p.id).and_then(|a| Playing::new(p.id, a));
+                    self.fade.gain = 0.0;
+                }
+                let ended = match &mut self.playing {
+                    Some(q) => q.fill(&mut self.left, &mut self.right),
+                    None => true,
+                };
+                self.fade.apply(&mut self.left, &mut self.right);
+                if ended {
+                    self.playing = None;
+                    self.fade.gain = 0.0;
+                }
+                played = Some((p.id, self.playing.as_ref().map(Playing::played_s)));
+            }
+            None => self.playing = None,
+        }
         // A decoder takes the sound before the volume, which is the ear's.
         if let Some(Ok(udp)) = &mut self.udp {
             udp.send(&self.left, &self.right);
@@ -402,7 +500,7 @@ impl Session {
         if let Some(Ok(tcp)) = &mut self.tcp {
             tcp.send(&self.left, &self.right);
         }
-        if let Some(tap) = &self.tap {
+        if let (Some(tap), None) = (&self.tap, played) {
             tap.offer(
                 &self.left,
                 &self.right,
@@ -467,6 +565,23 @@ impl Session {
             l.feed.last_loss = Some(now);
         }
         l.feed.load = self.load;
+        if let Some((id, played_s)) = played {
+            // Only the playback this block was played for: another may have
+            // been asked for meanwhile.
+            if l.playback.is_some_and(|p| p.id == id) {
+                match played_s {
+                    None => l.playback = None,
+                    Some(s) => {
+                        if let Some(p) = &mut l.playback {
+                            p.played_s = s.min(p.length_s);
+                            if live_open {
+                                p.missed_s += block_s;
+                            }
+                        }
+                    }
+                }
+            }
+        }
         l.silent_why = self.chain.as_ref().err().cloned();
         l.heard_spectrum = self.spectrogram.as_ref().map(|g| HeardSpectrum {
             edges_hz: g.edges_hz(),
@@ -636,6 +751,74 @@ mod tests {
         sound
             .windows(2)
             .fold(0.0f32, |s, w| s.max((w[1] - w[0]).abs()))
+    }
+
+    /// A state listening as [`listening`] does, playing back an over of
+    /// `secs` of a `hz` tone at half scale.
+    fn playing(secs: f64, hz: f64) -> SdrMetrics {
+        let mut m = listening(CENTRE - 50_000);
+        let tone: Vec<f32> = (0..(secs * 8_000.0) as usize)
+            .map(|i| 0.5 * (std::f64::consts::TAU * hz * i as f64 / 8_000.0).sin() as f32)
+            .collect();
+        let id = m.overs.begin("XXAA", 0, 119_400_000, 0.0, &tone);
+        m.overs.end(id, secs, 20.0, false, false);
+        m.listen.playback = Some(crate::state::listen::Playback {
+            id,
+            played_s: 0.0,
+            length_s: secs,
+            back: 1,
+            missed_s: 0.0,
+        });
+        m
+    }
+
+    fn crossings_hz(sound: &[f32]) -> f64 {
+        let n = sound
+            .windows(2)
+            .filter(|w| w[0] < 0.0 && w[1] >= 0.0)
+            .count();
+        n as f64 / (sound.len() as f64 / RATE_HZ)
+    }
+
+    #[test]
+    fn a_played_over_ends_and_live_returns() {
+        let (heard, m) = run(playing(0.4, 500.0), &blocks(&nfm(-50_000.0, 1.0)));
+        assert_eq!(m.listen.playback, None);
+        let s = RATE_HZ as usize;
+        let played = crossings_hz(&heard[s / 20..s * 3 / 10]);
+        assert!((played - 500.0).abs() < 20.0, "{played} Hz played back");
+        let live = crossings_hz(&heard[s * 6 / 10..]);
+        assert!((live - 1_000.0).abs() < 20.0, "{live} Hz live after");
+    }
+
+    #[test]
+    fn live_goes_on_being_recorded_during_playback() {
+        let (_, m) = run(playing(3.0, 500.0), &blocks(&nfm(-50_000.0, 1.0)));
+        let p = m.listen.playback.expect("still playing");
+        assert!((p.played_s - 1.0).abs() < 0.06, "{} s played", p.played_s);
+        assert!((p.missed_s - 1.0).abs() < 0.06, "{} s missed", p.missed_s);
+        assert!(m.listen.heard.is_some());
+    }
+
+    #[test]
+    fn playback_runs_to_its_end_across_a_retune() {
+        let mut iq = nfm(-50_000.0, 0.5);
+        iq.extend(nfm(30_000.0, 0.5));
+        let state = Mutex::new(playing(0.6, 500.0));
+        let ring = SoundRing::new();
+        let mut session = Session::new(geometry());
+        for (n, b) in blocks(&iq).iter().enumerate() {
+            if n == 5 {
+                let mut m = state.lock().unwrap();
+                m.listen.tuning.as_mut().unwrap().hz = CENTRE + 30_000;
+            }
+            session.block(b, &state, &ring);
+            if n == 8 {
+                let p = state.lock().unwrap().listen.playback.expect("playing on");
+                assert!((p.played_s - 0.45).abs() < 0.06, "{} s", p.played_s);
+            }
+        }
+        assert_eq!(state.lock().unwrap().listen.playback, None);
     }
 
     #[test]

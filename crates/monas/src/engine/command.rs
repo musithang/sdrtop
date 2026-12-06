@@ -111,6 +111,66 @@ pub enum Command {
     /// no position the airband whole around 121.500 MHz. The radio moves to
     /// hold the most of them, and the listener goes to the heaviest role.
     Airport { ident: Option<String> },
+    /// Play an over of the session back in place of live, by its id.
+    PlayOver { id: u64 },
+    /// Play back the over before the one last played, or the newest.
+    PlayBack,
+    /// Back to live, whatever is playing.
+    Live,
+}
+
+/// The over a playback command plays, and what the reply says of it: by
+/// its id, or the one before the last played (the newest that has ended,
+/// when none was), staying on the oldest once there.
+fn playback_plan(
+    m: &SdrMetrics,
+    command: &Command,
+) -> Result<(crate::state::listen::Playback, String), String> {
+    let list = m.overs.list();
+    let back = match command {
+        Command::PlayOver { id } => list
+            .iter()
+            .position(|o| o.id == *id)
+            .ok_or_else(|| "that over is no longer remembered".to_string())?,
+        _ => {
+            let ended: Vec<usize> = (0..list.len())
+                .filter(|&i| list[i].end_s.is_some())
+                .collect();
+            if ended.is_empty() {
+                return Err("nothing recorded yet".to_string());
+            }
+            let at = m
+                .listen
+                .last_played
+                .and_then(|id| ended.iter().position(|&i| list[i].id == id))
+                .map_or(0, |k| (k + 1).min(ended.len() - 1));
+            ended[at]
+        }
+    };
+    let o = &list[back];
+    let p = crate::state::listen::Playback {
+        id: o.id,
+        played_s: 0.0,
+        length_s: o.sound_s,
+        back: back + 1,
+        missed_s: 0.0,
+    };
+    let what = format!(
+        "playing back {} over{} on {:.3} MHz, {:.1} s",
+        if back == 0 {
+            "the last".to_string()
+        } else {
+            format!("the {} back", back + 1)
+        },
+        if o.desk.is_empty() {
+            String::new()
+        } else {
+            format!(" at {}", o.desk)
+        },
+        o.hz as f64 / 1e6,
+        o.sound_s
+    );
+    Ok((p, what))
 }
 
 /// How a follow mode is spelt in a command: "follow" or "lock".
@@ -358,6 +418,11 @@ pub fn plan(m: &SdrMetrics, command: &Command) -> Result<Planned, String> {
             Ok(Planned::as_asked(command))
         }
         Command::Follow { .. } => Ok(Planned::as_asked(command)),
+        Command::PlayOver { .. } | Command::PlayBack => {
+            playback_plan(m, command)?;
+            Ok(Planned::as_asked(command))
+        }
+        Command::Live => Ok(Planned::as_asked(command)),
         Command::Skip { channel, .. } => match m.watch.band {
             None => Err("no band is watched".to_string()),
             Some(b) => {
@@ -996,6 +1061,24 @@ impl Engine {
                         tuned as f64 / 1e6,
                         listen_words(&decided.tuning)
                     ),
+                }
+            }
+            Command::PlayOver { .. } | Command::PlayBack => {
+                let mut m = self.lock();
+                let (p, what) = match playback_plan(&m, command) {
+                    Ok(decided) => decided,
+                    Err(reason) => return Reply::Refused { reason },
+                };
+                m.listen.playback = Some(p);
+                m.listen.last_played = Some(p.id);
+                Reply::Applied { detail: what }
+            }
+            Command::Live => {
+                let mut m = self.lock();
+                m.listen.playback = None;
+                m.listen.last_played = None;
+                Reply::Applied {
+                    detail: "live".to_string(),
                 }
             }
             Command::Follow { mode } => {
@@ -1697,6 +1780,98 @@ mod tests {
     fn airport(ident: Option<&str>) -> Command {
         Command::Airport {
             ident: ident.map(str::to_string),
+        }
+    }
+
+    /// An engine with `n` overs kept, each a tenth of a second, oldest
+    /// first by id.
+    fn with_overs(n: usize) -> (super::super::Engine, Vec<u64>) {
+        let (engine, _) = on_airband();
+        let ids = {
+            let m = engine.lock();
+            (0..n)
+                .map(|k| {
+                    let id = m.overs.begin("LOWW", 0, 119_400_000, k as f64, &[0.1; 800]);
+                    m.overs.end(id, k as f64 + 0.1, 20.0, false, false);
+                    id
+                })
+                .collect()
+        };
+        (engine, ids)
+    }
+
+    #[test]
+    fn play_back_walks_back_one_over_each_time() {
+        let (engine, ids) = with_overs(3);
+        for (want, back) in [(ids[2], 1), (ids[1], 2), (ids[0], 3), (ids[0], 3)] {
+            let reply = engine.apply(Command::PlayBack);
+            assert!(matches!(reply, Reply::Applied { .. }), "{reply:?}");
+            let p = engine.snapshot().listen.playback.expect("playing");
+            assert_eq!((p.id, p.back), (want, back));
+            assert!((p.length_s - 0.1).abs() < 1e-9 && p.played_s == 0.0);
+        }
+    }
+
+    #[test]
+    fn live_ends_the_playback_and_the_walk_back() {
+        let (engine, ids) = with_overs(2);
+        engine.apply(Command::PlayBack);
+        engine.apply(Command::PlayBack);
+        engine.apply(Command::Live);
+        assert_eq!(engine.snapshot().listen.playback, None);
+        engine.apply(Command::PlayBack);
+        assert_eq!(engine.snapshot().listen.playback.unwrap().id, ids[1]);
+    }
+
+    #[test]
+    fn an_over_is_played_by_its_id() {
+        let (engine, ids) = with_overs(3);
+        engine.apply(Command::PlayOver { id: ids[1] });
+        let p = engine.snapshot().listen.playback.expect("playing");
+        assert_eq!((p.id, p.back), (ids[1], 2));
+    }
+
+    #[test]
+    fn playing_a_forgotten_over_is_refused() {
+        let (engine, _) = with_overs(1);
+        let Reply::Refused { reason } = engine.apply(Command::PlayOver { id: 99 }) else {
+            panic!("applied")
+        };
+        assert_eq!(reason, "that over is no longer remembered");
+    }
+
+    #[test]
+    fn nothing_recorded_refuses_and_live_goes_on() {
+        let (engine, _) = on_airband();
+        let Reply::Refused { reason } = engine.apply(Command::PlayBack) else {
+            panic!("applied")
+        };
+        assert_eq!(reason, "nothing recorded yet");
+        assert_eq!(engine.snapshot().listen.playback, None);
+    }
+
+    #[test]
+    fn an_over_still_on_the_air_is_not_walked_back_to() {
+        let (engine, ids) = with_overs(1);
+        engine
+            .lock()
+            .overs
+            .begin("LOWW", 1, 121_600_000, 5.0, &[0.1; 80]);
+        engine.apply(Command::PlayBack);
+        assert_eq!(engine.snapshot().listen.playback.unwrap().id, ids[0]);
+    }
+
+    #[test]
+    fn the_playback_commands_are_spelt_as_their_docs_say() {
+        for (text, want) in [
+            (
+                r#"{"command":"play_over","id":4}"#,
+                Command::PlayOver { id: 4 },
+            ),
+            (r#"{"command":"play_back"}"#, Command::PlayBack),
+            (r#"{"command":"live"}"#, Command::Live),
+        ] {
+            assert_eq!(serde_json::from_str::<Command>(text).unwrap(), want);
         }
     }
 

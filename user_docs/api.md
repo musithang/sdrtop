@@ -113,6 +113,9 @@ dB here, a header that could not be read.
 | `"command": "follow"` | `mode`: [`FollowMode`](#followmode) | Whether the listener follows whoever talks on the watched band, or stays locked where it is. |
 | `"command": "skip"` | `channel`: integer<br>`skipped`: boolean | Never follow a channel of the watched band (by its index, from 0), or follow it again. |
 | `"command": "airport"` | `ident`: string or null | Watch an airport's frequencies on the airband, by its ident ("LOWW"); left out, the nearest to the station's position, or with no position the airband whole around 121.500 MHz. The radio moves to hold the most of them, and the listener goes to the heaviest role. |
+| `"command": "play_over"` | `id`: integer | Play an over of the session back in place of live, by its id. |
+| `"command": "play_back"` |  | Play back the over before the one last played, or the newest. |
+| `"command": "live"` |  | Back to live, whatever is playing. |
 
 The reply:
 

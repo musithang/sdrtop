@@ -102,6 +102,21 @@ pub struct Output {
 }
 
 /// The listening state.
+/// An over of the session being played back in place of live. See
+/// [`crate::state::overs`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Playback {
+    pub id: u64,
+    /// How much of it has been played, and how long it is, seconds.
+    pub played_s: f64,
+    pub length_s: f64,
+    /// Which over back it is, 1 the newest, when it was asked for.
+    pub back: usize,
+    /// How long the live channel was heard meanwhile, seconds: what the
+    /// playback made you miss.
+    pub missed_s: f64,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct ListenState {
     /// What is to be heard; None while nothing is, and the feed is off.
@@ -131,6 +146,11 @@ pub struct ListenState {
     pub tcp: Option<crate::audio::tcp::TcpTarget>,
     /// The feed's account. Its gaps are each a fade in the sound.
     pub feed: PagerFeed,
+    /// An over played back in place of live, while one is.
+    pub playback: Option<Playback>,
+    /// The over last played back, which the next step back starts from;
+    /// None once live is asked for again.
+    pub last_played: Option<u64>,
 }
 
 impl Default for ListenState {
@@ -150,6 +170,8 @@ impl Default for ListenState {
             names: BTreeMap::new(),
             heard_spectrum: None,
             feed: PagerFeed::default(),
+            playback: None,
+            last_played: None,
         }
     }
 }
