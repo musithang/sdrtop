@@ -178,12 +178,20 @@ fn turn_hz(z: Complex<f32>, previous: Complex<f32>, rate: f64) -> f64 {
     (p.im as f64).atan2(p.re as f64) * rate / std::f64::consts::TAU
 }
 
-struct Am {
+pub(crate) struct Am {
     carrier: Option<f64>,
     follow: f64,
 }
 
 impl Am {
+    /// An envelope detector for a channel at `rate`, as AM listens.
+    pub(crate) fn envelope(rate: f64) -> Self {
+        Self {
+            carrier: None,
+            follow: one_pole(rate, AM_CARRIER_HZ),
+        }
+    }
+
     /// The most the carrier is amplified, as a ratio.
     fn ceiling() -> f64 {
         10f64.powf(AM_MAX_GAIN_DB / 20.0)
@@ -199,7 +207,7 @@ impl Am {
     }
 
     /// One sample of the channel, detected on its envelope.
-    fn sample(&mut self, z: Complex<f32>) -> f64 {
+    pub(crate) fn sample(&mut self, z: Complex<f32>) -> f64 {
         let envelope = z.norm() as f64;
         let carrier = self.carrier.get_or_insert(envelope);
         *carrier += self.follow * (envelope - *carrier);

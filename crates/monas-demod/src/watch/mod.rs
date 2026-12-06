@@ -12,6 +12,7 @@
 
 pub mod band;
 pub mod follow;
+pub mod lanes;
 pub mod track;
 
 pub use band::{
@@ -19,4 +20,5 @@ pub use band::{
     CARRIER_HZ, DC_CLEARANCE_HZ, USABLE_SPAN,
 };
 pub use follow::{next_channel, FollowMode, REPLY_HOLD_S};
+pub use lanes::{LaneCutter, LANE_AUDIO_HZ};
 pub use track::{Call, Over, Tracker, CLOSE_BELOW_DB, CONVERSATION_GAP_S, MAX_CALLS};

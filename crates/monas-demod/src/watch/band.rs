@@ -211,6 +211,19 @@ impl BandWatch {
         self.rate_hz
     }
 
+    /// The band as the last [`BandWatch::push`] slowed it, at
+    /// [`BandWatch::rate_hz`], centred on the band's middle: what the lanes
+    /// are cut from.
+    pub fn band_iq(&self) -> &[Complex<f32>] {
+        &self.narrow
+    }
+
+    /// Each channel's offset from the band's middle, Hz; None where the
+    /// radio's span does not hold it.
+    pub fn offsets(&self) -> &[Option<f64>] {
+        &self.offsets
+    }
+
     /// The width of one bin of the band's spectrum, Hz.
     pub fn bin_hz(&self) -> f64 {
         self.rate_hz / self.bins as f64
@@ -463,6 +476,36 @@ mod tests {
             let expected = (2.0 / every).floor() as usize;
             assert!(levels.abs_diff(expected) <= 1, "{levels} of {expected}");
         }
+    }
+
+    /// What the watch slows the band to is what the lanes are cut from:
+    /// channel three's station comes out of lane three, and only there.
+    #[test]
+    fn the_band_stream_feeds_the_lanes() {
+        let centre = 445_600_000.0;
+        let mut w = BandWatch::new(pmr(), centre, RATE);
+        let x = stations(RATE, centre, &[(446_031_250.0, 40.0, 1_000.0, 0.8)], 2.0);
+        let mut lanes = crate::watch::LaneCutter::new(w.offsets(), w.rate_hz(), 5_000.0);
+        let mut out = vec![Vec::new(); 16];
+        let mut sound = vec![Vec::new(); 16];
+        for block in x.chunks(65_536) {
+            w.push(block);
+            assert!(!w.band_iq().is_empty());
+            lanes.push(w.band_iq(), &mut out);
+            for (s, o) in sound.iter_mut().zip(&out) {
+                s.extend_from_slice(o);
+            }
+        }
+        let rms = |v: &[f32]| {
+            let tail = &v[v.len() / 2..];
+            (tail.iter().map(|&a| (a as f64).powi(2)).sum::<f64>() / tail.len() as f64).sqrt()
+        };
+        // 0.8 of full scale as a sine.
+        assert!(
+            (rms(&sound[2]) - 0.8 / 2f64.sqrt()).abs() < 0.08,
+            "{}",
+            rms(&sound[2])
+        );
     }
 
     #[test]

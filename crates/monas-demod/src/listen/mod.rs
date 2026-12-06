@@ -12,6 +12,7 @@ mod rate;
 mod squelch;
 
 pub use channel::{centre_for, Channel, Level, ListenMode, CW_PITCH_HZ, SSB_LOW_EDGE_HZ};
+pub(crate) use demod::Am;
 pub use demod::{Deemphasis, Demodulator, Sound, SyncLock};
 pub use heard::Spectrogram;
 pub use rate::RateConverter;
