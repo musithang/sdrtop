@@ -190,7 +190,13 @@ impl Lanes {
                     let before = &self.before[ch];
                     let skip = before.len().saturating_sub(n);
                     let sound: Vec<f32> = before.iter().skip(skip).copied().collect();
-                    let id = overs.begin(desk, ch, hz_of[ch].unwrap_or(0), from, &sound);
+                    let id = overs.begin(
+                        desk,
+                        ch,
+                        hz_of[ch].unwrap_or(0),
+                        unix_s() - (at_s - from),
+                        &sound,
+                    );
                     self.keeping[ch] = Some(Keeping {
                         id,
                         over_start_s: start,
@@ -202,7 +208,7 @@ impl Lanes {
                         let o = last_over(tracker, ch);
                         overs.end(
                             k.id,
-                            o.and_then(|o| o.end_s).unwrap_or(at_s),
+                            unix_s() - o.and_then(|o| o.end_s).map_or(0.0, |e| at_s - e),
                             o.map_or(0.0, |o| o.peak_db),
                             o.is_some_and(|o| o.heard),
                             o.is_some_and(|o| o.gap),
@@ -217,14 +223,14 @@ impl Lanes {
 
     /// A break, or the radio moved: every over being kept ends there,
     /// marked, and the lanes start afresh.
-    fn break_off(&mut self, tracker: Option<&Tracker>, at_s: f64, overs: &OverStore) {
+    fn break_off(&mut self, tracker: Option<&Tracker>, overs: &OverStore) {
         for (ch, keeping) in self.keeping.iter_mut().enumerate() {
             if let Some(k) = keeping.take() {
                 if k.after_left.is_none() {
                     let o = tracker.and_then(|t| last_over(t, ch));
                     overs.end(
                         k.id,
-                        at_s,
+                        unix_s(),
                         o.map_or(0.0, |o| o.peak_db),
                         o.is_some_and(|o| o.heard),
                         true,
@@ -235,6 +241,13 @@ impl Lanes {
         self.before.iter_mut().for_each(|b| b.clear());
         self.cutter.reset();
     }
+}
+
+/// Now, seconds since the Unix epoch: what an over is dated by.
+fn unix_s() -> f64 {
+    SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64())
 }
 
 /// The log's last over on a channel.
@@ -291,7 +304,7 @@ impl Session {
     /// The desk's lanes go: every over being kept ends here, marked.
     fn end_lanes(&mut self, overs: &OverStore) {
         if let Some(mut lanes) = self.lanes.take() {
-            lanes.break_off(self.log.as_ref().map(|(_, t)| t), self.clock_s, overs);
+            lanes.break_off(self.log.as_ref().map(|(_, t)| t), overs);
             self.break_s = self.clock_s;
         }
     }
@@ -377,11 +390,7 @@ impl Session {
                 w.reset();
             }
             if let Some(lanes) = &mut self.lanes {
-                lanes.break_off(
-                    self.log.as_ref().map(|(_, t)| t),
-                    self.clock_s,
-                    &asked.overs,
-                );
+                lanes.break_off(self.log.as_ref().map(|(_, t)| t), &asked.overs);
                 self.break_s = self.clock_s;
             }
             self.broken = true;

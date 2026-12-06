@@ -63,6 +63,7 @@ dB here, a header that could not be read.
 | `GET /v1/listen` | What is listened to and what was heard: the listening frequency and the radio's centre apart, the channel's level over its own noise, the squelch and why, and where the sound stands on its way out. | group of [`Listen`](#listen) |
 | `GET /v1/listen/watch` | A band watched whole: every channel's level over the band's floor, the conversations heard with their codes where the listener measured them, the band's spectrum and its last minute, and how the listener follows. | group of [`Watch`](#watch) |
 | `GET /v1/listen/shortwave` | The shortwave screen: the broadcasting bands where the listener is, the stations of the band watched (each carrier heard, and what the schedule has on it, kept apart), the listened station's card, and the clock with the schedule's season. | group of [`Shortwave`](#shortwave) |
+| `GET /v1/listen/airband` | The airband screen: the airports near the station, the watched desk's frequencies each with its level or why it has none, the radio's window, every over kept this session, the one playing back, and who is heard. | group of [`Airband`](#airband) |
 | `POST /v1/listen/recording` | Record what is listened to into the recordings folder: a WAV of the sound before the volume, and a journal of every tuning and loss in it, answered as a command is. | Response |
 | `POST /v1/listen/recording/stop` | Stop the sound recording, writing what was taken: answered as a command is. | Response |
 | `GET /v1/net/band` | The 2.4 GHz band's occupancy, one megahertz to a cell: the occupancy export's account, unobserved cells unobserved rather than zero. | group of [`Band`](#band) or absent |
@@ -315,6 +316,25 @@ The shortwave screen's readings.
 | `stations` | list of [`StationRow`](#stationrow) | The band's raster frequencies heard, scheduled or listened to, by frequency. |
 | `now` | [`NowCard`](#nowcard) or absent | The station listened to. |
 | `clock` | [`ClockReading`](#clockreading) | The time, and the schedule's season. |
+
+### Airband
+
+The airband screen.
+
+| Field | Type | |
+|---|---|---|
+| `airport` | [`AirportName`](#airportname) or absent | The airport watched; absent while the airband is watched whole. |
+| `airports` | list of [`NearAirport`](#nearairport) or absent | The airports near the station, nearest first. |
+| `desk` | list of [`DeskLine`](#deskline) | The desk's frequencies in its order. |
+| `window` | [`AirWindow`](#airwindow) or absent | What the radio hears clear of its filter's slopes. |
+| `outside_window` | string or null | Why none of the desk is heard, when the radio's window holds none of it, and how to bring it back. |
+| `overs` | list of [`AirOver`](#airover) | Every over kept, newest first. |
+| `remembered_since_unix_ms` | integer or null | When the oldest over kept began, milliseconds since the Unix epoch, once the ceiling has let any go; null while the whole session is kept. |
+| `playback` | [`AirPlayback`](#airplayback) or absent | The over playing back in place of live; absent, "live", while none. |
+| `listening` | [`AirListening`](#airlistening) or absent | Who is heard now. |
+| `follow` | [`FollowMode`](#followmode) | Whether the listener follows whoever talks. |
+| `hold_left_s` | number or null | How much longer the channel just heard is held for its reply, seconds; null when nothing is held. |
+| `source` | [`AirSource`](#airsource) | Where the airports and their frequencies come from. |
 
 ### Band
 
@@ -1002,6 +1022,110 @@ The time, in UTC and where the listener is, and the schedule's season.
 | `now_season` | string | The season now. |
 | `in_season` | boolean | Whether the schedule is the season now's. |
 
+### AirportName
+
+The airport watched.
+
+| Field | Type | |
+|---|---|---|
+| `ident` | string | Its ICAO ident, or OurAirports' own where it has none. |
+| `name` | string | Its name as OurAirports gives it. |
+
+### NearAirport
+
+An airport near the station.
+
+| Field | Type | |
+|---|---|---|
+| `ident` | string | Its ICAO ident, or OurAirports' own where it has none. |
+| `name` | string | Its name as OurAirports gives it. |
+| `km` | number | How far from the station, km. |
+| `bearing_deg` | number | Which way from the station, degrees from true north. |
+| `watched` | boolean | Whether it is the airport watched. |
+
+### DeskLine
+
+One frequency of the desk.
+
+| Field | Type | |
+|---|---|---|
+| `kind` | string | Its role as OurAirports types it ("TWR", "ATIS"). |
+| `description` | string | What OurAirports says of it ("WIEN TURM"). |
+| `listed_mhz` | number | As OurAirports lists it, MHz. |
+| `channel` | [`ChannelName`](#channelname) or absent | Its channel; absent for a frequency off the raster. |
+| `inside` | boolean | Whether the radio's window holds it. |
+| `snr_db` | number or absent | What is on it over the band's floor, dB. |
+| `open` | boolean | Whether an over is on it now. |
+| `listened` | boolean | Whether it is listened to. |
+| `passed_by` | string or null | Why the follower passes it by, when it does. |
+| `weight` | integer | Its weight when two open at once: the heavier is followed. |
+| `last_heard_s` | number or absent | How long ago its last over ended, seconds; 0 while one lasts. |
+
+### AirWindow
+
+The radio's usable window.
+
+| Field | Type | |
+|---|---|---|
+| `lo_hz` | number | The low edge of what the radio hears clear of its own filter's slopes, Hz. |
+| `hi_hz` | number | Its high edge, Hz. |
+| `centre_hz` | integer | The radio's centre, Hz. |
+
+### AirOver
+
+One over kept this session.
+
+| Field | Type | |
+|---|---|---|
+| `id` | integer | What the play_over command plays it by. |
+| `desk` | string | The airport it was heard at, by ident. |
+| `channel` | integer | Its frequency's index on that desk. |
+| `kind` | string | Its role there; empty for a desk no longer watched. |
+| `hz` | integer | Its channel, Hz. |
+| `began_unix_ms` | integer | When it began, milliseconds since the Unix epoch. |
+| `began_ago_s` | number | How long ago it began, seconds. |
+| `ended_ago_s` | number or null | How long ago it ended, seconds; null while it lasts. |
+| `length_s` | number | How long it lasted, or has lasted so far, seconds. |
+| `peak_db` | number | Its strongest level over the band's floor, dB. |
+| `heard` | boolean | Whether it was heard live. |
+| `gap` | boolean | Whether the feed broke, or the radio moved, while it lasted. |
+| `sound_s` | number | The sound kept of it, seconds. |
+| `playing` | boolean | Whether it is the one playing back. |
+
+### AirPlayback
+
+The over playing back.
+
+| Field | Type | |
+|---|---|---|
+| `id` | integer | The over's id, as in `overs`. |
+| `back` | integer | Which over back it is, 1 the newest, when it was asked for. |
+| `played_s` | number | How much of it has been played, seconds. |
+| `length_s` | number | How long it is, seconds. |
+| `missed_s` | number | How long the live channel was heard meanwhile, seconds. |
+| `hz` | integer | Its channel, Hz. |
+| `kind` | string | Its role on the desk; empty for a desk no longer watched. |
+
+### AirListening
+
+Who is heard now.
+
+| Field | Type | |
+|---|---|---|
+| `hz` | integer | The frequency listened to, Hz. |
+| `kind` | string or absent | Its role on the desk. |
+| `talking_for_s` | number or absent | How long the over on it has lasted, seconds. |
+| `snr_db` | number or absent | Its level over its own noise, dB. |
+
+### AirSource
+
+Where the airports and their frequencies come from.
+
+| Field | Type | |
+|---|---|---|
+| `name` | string | The source and its terms. |
+| `fetched` | string | The day the embedded copy was fetched. |
+
 ### Cell
 
 One megahertz of the band.
@@ -1486,6 +1610,15 @@ One broadcast, as the schedule gives it: what should be on the air, not what was
 | `end_utc_min` | integer | When it ends, minutes after 00:00 UTC; 1440 is midnight. |
 | `left_s` | number | How long until it ends, seconds. |
 | `site` | [`SiteReading`](#sitereading) or absent | Where it is sent from. |
+
+### ChannelName
+
+A frequency's channel, by its name on the raster.
+
+| Field | Type | |
+|---|---|---|
+| `name` | string | As a pilot dials it ("118.035"). |
+| `hz` | integer | Where it is, Hz. |
 
 ### Sigma
 

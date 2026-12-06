@@ -135,6 +135,7 @@ pub fn router(access: Access) -> Router {
         .route("/v1/listen", get(listen))
         .route("/v1/listen/watch", get(watch))
         .route("/v1/listen/shortwave", get(shortwave))
+        .route("/v1/listen/airband", get(airband))
         .route("/v1/listen/recording", post(sound_start))
         .route("/v1/listen/recording/stop", post(sound_stop))
         .route("/v1/net/band", get(net_band))
@@ -376,6 +377,19 @@ async fn shortwave(
 ) -> Json<crate::engine::view::Group<crate::engine::view::shortwave::Shortwave>> {
     let state = access.engine.snapshot();
     Json(crate::engine::view::shortwave::shortwave(
+        &state,
+        crate::engine::view::Clock::now(),
+    ))
+}
+
+/// The airband screen: the airports near the station, the watched desk's
+/// frequencies each with its level or why it has none, the radio's window,
+/// every over kept this session, the one playing back, and who is heard.
+async fn airband(
+    State(access): State<Access>,
+) -> Json<crate::engine::view::Group<crate::engine::view::airband::Airband>> {
+    let state = access.engine.snapshot();
+    Json(crate::engine::view::airband::airband(
         &state,
         crate::engine::view::Clock::now(),
     ))
@@ -1003,6 +1017,38 @@ mod tests {
         let (_, json) = ask(app, get("/v1/listen/shortwave")).await;
         assert_eq!(json["band"]["value"], "41 m", "{json}");
         assert_eq!(json["now"]["value"]["khz"], 7200.0, "{json}");
+    }
+
+    /// The airband route answers before any airport is watched, saying how
+    /// to start, and with the desk once one is.
+    #[tokio::test]
+    async fn the_airband_route_answers() {
+        let (engine, _) = engine_on(Bench::new());
+        let app = router(Access::loopback(engine.clone()));
+        let (status, json) = ask(app.clone(), get("/v1/listen/airband")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            json["testimony"]["absent"]
+                .as_str()
+                .is_some_and(|w| w.contains("airport command")),
+            "{json}"
+        );
+        assert!(json["source"]["fetched"].is_string(), "{json}");
+        let reply = engine.apply(
+            serde_json::from_value(serde_json::json!({"command": "airport", "ident": "LOWW"}))
+                .unwrap(),
+        );
+        assert!(
+            matches!(reply, crate::engine::command::Reply::Applied { .. }),
+            "{reply:?}"
+        );
+        let (_, json) = ask(app, get("/v1/listen/airband")).await;
+        assert_eq!(json["airport"]["value"]["ident"], "LOWW", "{json}");
+        assert!(
+            json["desk"].as_array().is_some_and(|d| d.len() > 3),
+            "{json}"
+        );
+        assert_eq!(json["playback"]["absent"], "live", "{json}");
     }
 
     #[tokio::test]

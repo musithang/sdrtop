@@ -17,6 +17,7 @@
 //! scalar would be inventing it. What each reading carries alone is whether
 //! it is there, and if not, why.
 
+pub mod airband;
 pub mod ble;
 pub mod bt;
 pub mod demod;

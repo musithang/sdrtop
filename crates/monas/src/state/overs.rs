@@ -31,8 +31,8 @@ pub struct OverMeta {
     pub channel: usize,
     /// Its channel, Hz.
     pub hz: u64,
-    /// When it began and ended, seconds of the watch's stream; no end while
-    /// it lasts.
+    /// When it began and ended, seconds since the Unix epoch, so overs of
+    /// one desk and the next stand on one clock; no end while it lasts.
     pub start_s: f64,
     pub end_s: Option<f64>,
     /// Its strongest level over the band's floor, dB.
