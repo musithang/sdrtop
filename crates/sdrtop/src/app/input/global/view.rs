@@ -79,6 +79,13 @@ pub(in crate::app::input) const NO_POSITION: &[&str] = &[
     // The band has nothing to point at; the calls' row is picked by click.
     "watch_band",
     "watch_calls",
+    // The airband screen's keys walk the desk and the overs, which are
+    // what is listened to and played, not a cursor left behind.
+    "air_now",
+    "air_desk",
+    "air_talk",
+    "air_overs",
+    "air_band",
     // The shortwave screen's keys come with the stations' cursor.
     "sw_now",
     "sw_stations",

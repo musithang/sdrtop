@@ -260,6 +260,18 @@ columns. `sw_stations`, the band's frequencies heard or on the schedule,
 a row each, `◆` where a broadcast is aimed at you. `sw_band`, the band's
 spectrum with its waterfall and the kilohertz every 50; it gives way under
 120 columns.
+`air_now`, the airband frequency you hear, in big digits: whose it is,
+the airport and how far, who has been talking and for how long, FOLLOW or
+LOCK, and during a playback which over it is, how far in, and what live
+said meanwhile. `air_desk`, the nearest airports, the watched one lit, and
+a lamp for each of its frequencies: `●` talking lately, `○` quiet, `≋` a
+broadcast loop, `·` out of hearing. `air_talk`, every watched frequency on
+one timeline of the last two minutes, so a call and its reply sit one above
+the other; what the radio cannot hear is named on a row of its own, never
+drawn as quiet. `air_overs`, every over of the session, newest first, with
+`♪` on the ones you heard; it gives its column up under 125 columns.
+`air_band`, 118 to 137 MHz with the radio's window bracketed and the desk's
+frequencies marked on it.
 `pager_face`, a POCSAG pager as one looks: the page on its
 dot-matrix display, its address and what it took repairing, the buttons
 with their keys, and the link along the bottom. `pager_inbox`, every page

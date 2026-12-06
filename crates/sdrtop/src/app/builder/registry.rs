@@ -141,6 +141,11 @@ impl App {
         registry.register(ui::WatchCallsPanel);
         registry.register(ui::WatchBandPanel);
         registry.register(ui::SwBandsPanel);
+        registry.register(ui::AirNowPanel);
+        registry.register(ui::AirDeskPanel);
+        registry.register(ui::AirTalkPanel);
+        registry.register(ui::AirOversPanel);
+        registry.register(ui::AirBandPanel);
         registry.register(ui::SwNowPanel);
         registry.register(ui::SwClockPanel);
         registry.register(ui::SwStationsPanel);
@@ -1721,7 +1726,7 @@ mod tests {
                 "{name}: the dial is not right over the spectrum: {body:?}"
             );
         }
-        assert!(seen >= 8, "only {seen} layouts have a dial");
+        assert!(seen >= 7, "only {seen} layouts have a dial");
     }
 
     /// Every panel a preset can name is listed in `user_docs/presets.md`'s

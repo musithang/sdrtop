@@ -93,6 +93,21 @@ pub struct AirWindow {
     pub centre_hz: u64,
 }
 
+/// The live spectrum over the desk's watched frequencies.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct AirSpectrum {
+    /// Its low and high edges: the lowest and highest frequency the
+    /// window holds, Hz.
+    pub lo_hz: f64,
+    /// Its high edge, Hz.
+    pub hi_hz: f64,
+    /// From the low edge to the high, dB under full scale.
+    pub dbfs: Vec<f32>,
+    /// What one channel's width holds with nothing on it, dB under full
+    /// scale.
+    pub floor_dbfs: f64,
+}
+
 /// One over kept this session.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct AirOver {
@@ -178,6 +193,8 @@ pub struct Airband {
     pub desk: Vec<DeskLine>,
     /// What the radio hears clear of its filter's slopes.
     pub window: Reading<AirWindow>,
+    /// The live spectrum over the watched frequencies.
+    pub spectrum: Reading<AirSpectrum>,
     /// Why none of the desk is heard, when the radio's window holds none
     /// of it, and how to bring it back.
     pub outside_window: Option<String>,
@@ -344,6 +361,37 @@ pub fn airband(m: &SdrMetrics, clock: Clock) -> Group<Airband> {
             .collect(),
     };
 
+    // The band's spectrum spans the frequencies the window holds, or all
+    // of them when it holds none, as the watch measures it.
+    let spectrum = match (desk.filter(|_| watched), levels) {
+        (None, _) => Reading::Absent(NOT_WATCHING.to_string()),
+        (Some(_), None) => Reading::Absent(NOT_MEASURED.to_string()),
+        (Some(_), Some(_)) if outside_window.is_some() => {
+            Reading::Absent(outside_window.clone().unwrap_or_default())
+        }
+        (Some(d), Some(l)) => {
+            let held_hz: Vec<f64> = d
+                .freqs
+                .iter()
+                .zip(&held)
+                .filter(|(_, h)| **h)
+                .filter_map(|(f, _)| f.hz.map(|h| h as f64))
+                .collect();
+            let lo_hz = held_hz.iter().copied().fold(f64::INFINITY, f64::min);
+            let hi_hz = held_hz.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            if lo_hz.is_finite() && hi_hz > lo_hz {
+                Reading::Value(AirSpectrum {
+                    lo_hz,
+                    hi_hz,
+                    dbfs: l.spectrum_dbfs.clone(),
+                    floor_dbfs: l.floor_dbfs,
+                })
+            } else {
+                Reading::Absent("one frequency is no span to draw".to_string())
+            }
+        }
+    };
+
     let kind_at = |ident: &str, ch: usize| {
         desk.filter(|d| d.ident == ident)
             .and_then(|d| d.freqs.get(ch))
@@ -419,6 +467,7 @@ pub fn airband(m: &SdrMetrics, clock: Clock) -> Group<Airband> {
             airports,
             desk: desk_lines,
             window,
+            spectrum,
             outside_window,
             overs,
             remembered_since_unix_ms: m.overs.remembered_from().map(|s| (s * 1e3) as u64),
@@ -632,6 +681,32 @@ mod tests {
         let l = a.listening.value().expect("listening");
         assert_eq!(l.kind.value().map(String::as_str), Some("TWR"));
         assert!(l.talking_for_s.absent().is_some());
+    }
+
+    #[test]
+    fn the_spectrum_spans_the_frequencies_the_window_holds() {
+        let mut m = on_loww();
+        let a = airband(&m, clock()).readings;
+        assert_eq!(a.spectrum.absent(), Some("not measured yet"));
+        m.watch.levels = Some((
+            Instant::now(),
+            crate::signal::watch::Levels {
+                channels: Vec::new(),
+                spectrum_dbfs: vec![-100.0; 50],
+                floor_dbfs: -100.0,
+            },
+        ));
+        let a = airband(&m, clock()).readings;
+        let s = a.spectrum.value().expect("measured");
+        let held: Vec<u64> = a
+            .desk
+            .iter()
+            .filter(|l| l.inside)
+            .filter_map(|l| l.channel.value().map(|c| c.hz))
+            .collect();
+        assert_eq!(s.lo_hz, *held.iter().min().unwrap() as f64);
+        assert_eq!(s.hi_hz, *held.iter().max().unwrap() as f64);
+        assert_eq!(s.dbfs.len(), 50);
     }
 
     #[test]

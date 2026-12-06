@@ -67,6 +67,9 @@ pub use panels::lab::ft8::sensitivity::Ft8SensitivityPanel;
 pub use panels::lab::ft8::skip::Ft8SkipPanel;
 pub use panels::lab::ft8::slots::Ft8SlotsPanel;
 pub use panels::lab::ft8::track::Ft8TrackPanel;
+pub use panels::radio::airband::{
+    AirBandPanel, AirDeskPanel, AirNowPanel, AirOversPanel, AirTalkPanel,
+};
 pub use panels::radio::ft8::band::Ft8BandPanel;
 pub use panels::radio::ft8::card::Ft8CardPanel;
 pub use panels::radio::ft8::cycles::Ft8CyclesPanel;

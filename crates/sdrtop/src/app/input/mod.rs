@@ -346,6 +346,11 @@ fn handle_normal(key: KeyEvent, ctx: &mut InputCtx<'_>) -> KeyAction {
         Some("watch_activity") => global::handle(key, ctx),
         Some("watch_calls") => global::handle(key, ctx),
         Some("watch_band") => global::handle(key, ctx),
+        Some("air_now") => global::handle(key, ctx),
+        Some("air_desk") => global::handle(key, ctx),
+        Some("air_talk") => global::handle(key, ctx),
+        Some("air_overs") => global::handle(key, ctx),
+        Some("air_band") => global::handle(key, ctx),
         Some("sw_now") => global::handle(key, ctx),
         Some("sw_stations") => global::handle(key, ctx),
         Some("sw_band") => global::handle(key, ctx),
@@ -473,7 +478,10 @@ mod mouse_tests {
             layout.set_preset(&name);
             assert_eq!(
                 layout.wants_mouse(),
-                name == "command_rail" || name == "listen" || name.starts_with("listen_"),
+                // The airband screen's panels do not take the mouse yet.
+                name == "command_rail"
+                    || name == "listen"
+                    || (name.starts_with("listen_") && name != "listen_air"),
                 "{name}"
             );
         }

@@ -327,6 +327,7 @@ The airband screen.
 | `airports` | list of [`NearAirport`](#nearairport) or absent | The airports near the station, nearest first. |
 | `desk` | list of [`DeskLine`](#deskline) | The desk's frequencies in its order. |
 | `window` | [`AirWindow`](#airwindow) or absent | What the radio hears clear of its filter's slopes. |
+| `spectrum` | [`AirSpectrum`](#airspectrum) or absent | The live spectrum over the watched frequencies. |
 | `outside_window` | string or null | Why none of the desk is heard, when the radio's window holds none of it, and how to bring it back. |
 | `overs` | list of [`AirOver`](#airover) | Every over kept, newest first. |
 | `remembered_since_unix_ms` | integer or null | When the oldest over kept began, milliseconds since the Unix epoch, once the ceiling has let any go; null while the whole session is kept. |
@@ -1070,6 +1071,17 @@ The radio's usable window.
 | `lo_hz` | number | The low edge of what the radio hears clear of its own filter's slopes, Hz. |
 | `hi_hz` | number | Its high edge, Hz. |
 | `centre_hz` | integer | The radio's centre, Hz. |
+
+### AirSpectrum
+
+The live spectrum over the desk's watched frequencies.
+
+| Field | Type | |
+|---|---|---|
+| `lo_hz` | number | Its low and high edges: the lowest and highest frequency the window holds, Hz. |
+| `hi_hz` | number | Its high edge, Hz. |
+| `dbfs` | list of number | From the low edge to the high, dB under full scale. |
+| `floor_dbfs` | number | What one channel's width holds with nothing on it, dB under full scale. |
 
 ### AirOver
 
