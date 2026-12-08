@@ -99,6 +99,14 @@
   .actions { margin-top: 26px; display: flex; gap: 10px; flex-wrap: wrap; }
   .chip.play { color: var(--foszfor); border-color: var(--foszfor); }
   .chip.play::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--vivo); margin-right: 10px; vertical-align: 1px; }
+  .film-row { display: flex; align-items: center; gap: 22px; margin-top: 18px; flex-wrap: wrap; animation: rise .7s cubic-bezier(.2,.7,.2,1) both; }
+  .film-row[hidden] { display: none; }
+  .cta { font: inherit; font-size: 17px; letter-spacing: 0.02em; color: var(--ejfel); background: var(--foszfor); cursor: pointer;
+         border: 1px solid var(--foszfor); border-radius: 999px; padding: 13px 28px 13px 22px; display: inline-flex; align-items: center; gap: 14px;
+         box-shadow: 0 0 0 0 rgba(230,226,214,0.0); transition: box-shadow .25s, transform .25s; }
+  .cta::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--vivo); box-shadow: 0 0 0 0 rgba(255,181,71,.6); animation: beacon 1.8s ease-out infinite; }
+  .cta:hover { box-shadow: 0 0 34px 2px rgba(230,226,214,0.22); transform: translateY(-1px); }
+  @keyframes beacon { 70%, 100% { box-shadow: 0 0 0 12px rgba(255,181,71,0); } }
   section:not([hidden]) { animation: rise .7s cubic-bezier(.2,.7,.2,1) both; }
   @keyframes rise { from { opacity: 0; transform: translateY(14px); } }
 
@@ -163,6 +171,8 @@
         <button class="chip" data-range="near" id="range-near" disabled>near the file's own time</button>
       </div>
       <div class="status" id="status"></div>
+      <div class="film-row" id="film-row" hidden><button class="cta" id="present-top">Play the film</button>
+        <span class="note">Fifty seconds of how the hum gave the time away. Space pauses, F goes full screen, Esc comes back here.</span></div>
       <div class="player" id="player" hidden><div id="media-box"></div><dl class="facts" id="facts"></dl></div>
     </div>
   </div>
@@ -216,7 +226,7 @@
       <p>The start of the recording's sound on the reference's clock, and every rule it had to pass. When one fails, there is no estimate.</p></div>
     <div class="body">
       <div class="verdict"><div id="verdict"></div><table class="checks" id="checks"></table></div>
-      <div class="actions"><button class="chip play" id="present">Play it as a film</button><button class="chip" id="save-trace">Save the trace (CSV)</button><button class="chip" id="save-report">Save the report (JSON)</button></div>
+      <div class="actions"><button class="chip play" id="present">Play the film</button><button class="chip" id="save-trace">Save the trace (CSV)</button><button class="chip" id="save-report">Save the report (JSON)</button></div>
     </div>
   </div>
 </section>
@@ -808,7 +818,7 @@ const NEAR_S = 120;         // "near the file's own time": starts this far eithe
 
 const state = { name: null, samples: null, duration: 0, reference: null, refName: null, nominal: 50, range: "all",
   hint: null, demoTruth: null, sources: [], selected: new Set(), combined: [], report: null, media: null, busy: 0,
-  video: false, present: false };
+  video: false };
 
 // ---- Small things ----
 const pad2 = n => String(n).padStart(2, "0");
@@ -914,7 +924,7 @@ async function loadMedia(file) {
     $("media-box").appendChild(el);
     el.addEventListener("play", () => requestAnimationFrame(follow));
     el.addEventListener("seeked", drawPlayheads);
-    Object.assign(state, { name: file.name, samples, duration: audio.duration, hint, demoTruth: null, video, present: PRESENT });
+    Object.assign(state, { name: file.name, samples, duration: audio.duration, hint, demoTruth: null, video });
     $("media-name").textContent = file.name; $("drop-media").classList.add("done");
     $("media-note").textContent = `${mmss(audio.duration)} of sound, ${samples.length} channel${samples.length > 1 ? "s" : ""}`;
     suggestDay(hint.best);
@@ -953,7 +963,7 @@ async function demo() {
     const made = ENF.synthDemo(reference, 917, 300, RATE, 7);
     if (state.media) { URL.revokeObjectURL(state.media); state.media = null; }
     $("media-box").innerHTML = "";
-    Object.assign(state, { name: "demo", samples: [made.samples], duration: 300, hint: null, demoTruth: made.truth, video: false, present: PRESENT,
+    Object.assign(state, { name: "demo", samples: [made.samples], duration: 300, hint: null, demoTruth: made.truth, video: false,
       reference, refName: "Freiburg, 9 Nov 2026, 19:00 to 20:00 UTC" });
     $("media-name").textContent = "The demo room"; $("drop-media").classList.add("done");
     $("media-note").textContent = "5:00 of made-up sound, 1 channel. Where it starts is hidden in it.";
@@ -966,8 +976,6 @@ async function demo() {
 // Only when the page is served by server.py, which passes a date and a
 // region to Energy-Charts and nothing else.
 const SERVED = /^https?:$/.test(location.protocol);
-// ?still keeps the page from playing the film by itself after a recording.
-const PRESENT = !new URLSearchParams(location.search).has("still");
 function suggestDay(unix) {
   if (unix && !$("grid-day").dataset.chosen) $("grid-day").value = day(unix);
 }
@@ -1039,7 +1047,7 @@ async function search() {
   const trace = state.combined.map(w => [w.t, w.hz]);
   if (!state.reference || !state.samples) { status(state.samples ? "Now the grid's reference, to search it." : ""); return; }
   if (!trace.some(([, hz]) => hz !== null)) {
-    state.report = null; status("None of the chosen strips holds a grid line, so there is nothing to search for.");
+    state.report = null; $("film-row").hidden = true; status("None of the chosen strips holds a grid line, so there is nothing to search for.");
     for (const id of ["s-search", "s-fit", "s-verdict"]) $(id).hidden = true;
     return;
   }
@@ -1055,9 +1063,7 @@ async function search() {
     status(state.report.status === "candidate" ? "Done." : "Done, without an estimate. Step 07 says why.");
     for (const id of ["s-search", "s-fit", "s-verdict"]) $(id).hidden = false;
     drawSearch(); drawFit(); drawVerdict();
-    // A fresh recording plays as a film once it has an answer; changing the
-    // strips or the range afterwards does not.
-    if (state.present) { state.present = false; Show.open(); }
+    $("film-row").hidden = false;
   } finally { state.busy--; }
 }
 
@@ -1453,6 +1459,7 @@ $("grid-day").value = day(Date.now() / 1000);
 $("grid-day").addEventListener("change", () => { $("grid-day").dataset.chosen = "1"; });
 $("grid-fetch").addEventListener("click", () => !state.busy && fetchGrid());
 $("present").addEventListener("click", () => Show.open());
+$("present-top").addEventListener("click", () => Show.open());
 if (!SERVED) {
   $("grid-fetch").disabled = true;
   $("grid-note").innerHTML = "Fetching needs the page served: run <b>python3 -I server.py</b> in this folder.";
@@ -1543,6 +1550,45 @@ const Show = (() => {
     ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); ctx.restore();
   }
   function glow(on, blur = 14, a = 0.5) { ctx.shadowColor = on ? rgba(PHc, a) : "transparent"; ctx.shadowBlur = on ? blur : 0; }
+  function rounded(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, r) : ctx.rect(x, y, w, h); }
+  /** Letters that sharpen out of a blur one after another, from t0. */
+  function reveal(s, x, y, size, color, t, t0, o = {}) {
+    ctx.font = `${o.weight || 400} ${size}px ${FONT}`;
+    const cw = ctx.measureText("M").width, step = o.step ?? 0.028, dur = o.dur ?? 0.45;
+    let x0 = o.align === "center" ? x - cw * s.length / 2 : x;
+    for (let i = 0; i < s.length; i++) {
+      if (s[i] === " ") continue;
+      const a = eo(seg(t, t0 + i * step, t0 + i * step + dur));
+      if (a <= 0) continue;
+      const yy = y + (1 - a) * (o.rise ?? 16), al = a * (o.alpha ?? 1);
+      if (a < 1) {
+        // A blur that costs only the glyph: its shadow, cast from far off
+        // the canvas back onto the letter's place.
+        ctx.save(); ctx.globalAlpha *= al; ctx.font = `${o.weight || 400} ${size}px ${FONT}`; ctx.textAlign = "left";
+        ctx.fillStyle = color; ctx.shadowColor = color; ctx.shadowBlur = (1 - a) * (o.blur ?? 10); ctx.shadowOffsetX = 4000;
+        ctx.fillText(s[i], x0 + i * cw - 4000, yy);
+        ctx.restore();
+      } else txt(s[i], x0 + i * cw, yy, size, color, { weight: o.weight, alpha: al, glow: o.glow || 0 });
+    }
+    return cw * s.length;
+  }
+  /** The room every scene stands in: a soft light, a faint graticule like an
+   *  oscilloscope's, and dark corners. Drawn once. */
+  let backdrop = null;
+  function makeBackdrop() {
+    const c = document.createElement("canvas"); c.width = W; c.height = H;
+    const g = c.getContext("2d");
+    const bg = g.createRadialGradient(W / 2, H * 0.42, 60, W / 2, H / 2, W * 0.72);
+    bg.addColorStop(0, "#141614"); bg.addColorStop(0.55, "#0E100E"); bg.addColorStop(1, "#070807");
+    g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    for (let y = 24; y < H; y += 48) for (let x = 24; x < W; x += 48) {
+      const r = Math.hypot((x - W / 2) / W, (y - H / 2) / H);
+      g.fillStyle = `rgba(230,226,214,${(0.06 * (1 - r * 1.3)).toFixed(3)})`;
+      g.fillRect(x - 1, y - 1, 2, 2);
+    }
+    return c;
+  }
+
   /** Pixel columns of a long series: the highest value in each, NaN for none. */
   function columns(values, n) {
     const out = new Float32Array(n).fill(NaN);
@@ -1631,7 +1677,7 @@ const Show = (() => {
 
   // ---- Scenes ----
   const scenes = [
-    { title: null, dur: 4.1, draw: sceneIntro, intro: true },
+    { title: null, dur: 4.4, draw: sceneIntro, intro: true },
     { title: "What the file says", dur: 5.5, draw: sceneFile },
     { title: "Listening for the grid", dur: 6, draw: sceneSpectrum },
     { title: "Following one line", dur: 6, draw: sceneStrip },
@@ -1669,7 +1715,8 @@ const Show = (() => {
   }
   function caption(s, t, at = 0.7) {
     const a = eo(seg(t, at, at + 0.6));
-    rich(s, L, 952 + (1 - a) * 12, 33, CW, 46, a);
+    const n = rich(s, L, 952 + (1 - a) * 12, 33, CW, 46, a);
+    ctx.fillStyle = rgba(PHc, 0.8 * a); ctx.fillRect(L - 30, 925, 3, ((n - 1) * 46 + 36) * eo(seg(t, at, at + 0.8)));
   }
   function chartAxes(box, x0, x1, y0, y1, a, o = {}) {
     const X = v => box.l + (v - x0) / (x1 - x0) * box.w, Y = v => box.t + (1 - (v - y0) / (y1 - y0)) * box.h;
@@ -1692,39 +1739,78 @@ const Show = (() => {
   // The opening: the question, and the hum that answers it. The wave ends
   // as the faint hum under every later scene, in the same place and phase.
   function sceneIntro(t) {
-    const k = eio(seg(t, 3.3, 4.1)), cy = 640 + (1018 - 640) * k, amp = 64 + (10 - 64) * k;
-    ctx.save();
-    ctx.strokeStyle = rgba(PHc, 1 + (0.035 - 1) * k ** 3); ctx.lineWidth = 3 - k; ctx.lineJoin = "round";
-    glow(true, 26 * (1 - k ** 2), 0.7);
-    const reveal = eo(seg(t, 0, 0.9)) * W;
-    ctx.beginPath();
-    for (let x = 0; x <= reveal; x += 4) {
-      const y = cy - amp * Math.sin(x / 38 - T * 3.2) * (0.6 + 0.4 * Math.sin(x / 400 + T * 0.4));
-      x ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    const k = eio(seg(t, 3.4, 4.3)), cy = 640 + (1018 - 640) * k;
+    const out = 1 - seg(t, 3.45, 4.0), lift = 20 * seg(t, 3.45, 4.0);
+    // A soft light behind the question.
+    const halo = ctx.createRadialGradient(W / 2, 420, 0, W / 2, 420, 860);
+    halo.addColorStop(0, rgba(PHc, 0.075 * (1 - k) * eo(seg(t, 0, 1)))); halo.addColorStop(1, rgba(PHc, 0));
+    ctx.fillStyle = halo; ctx.fillRect(0, 0, W, H);
+    // The hum and two of its harmonics, drawn in from the left. The harmonics
+    // fade and the fundamental settles as the faint hum under every scene.
+    const env = x => 0.6 + 0.4 * Math.sin(x / 400 + T * 0.4);
+    const layers = [
+      { h: 3, amp: 20 * (1 - k), alpha: 0.14 * (1 - k), lw: 1.5, ph: 1.9, delay: 0.25 },
+      { h: 2, amp: 34 * (1 - k), alpha: 0.3 * (1 - k), lw: 2, ph: 0.7, delay: 0.12 },
+      { h: 1, amp: 66 + (10 - 66) * k, alpha: 1 + (0.035 - 1) * k ** 3, lw: 3 - k, ph: 0, delay: 0 },
+    ];
+    let head = null;
+    for (const ly of layers) {
+      if (ly.alpha <= 0.002) continue;
+      const rv = eio(seg(t, ly.delay, ly.delay + 1.0)) * W;
+      ctx.save();
+      ctx.strokeStyle = rgba(PHc, ly.alpha); ctx.lineWidth = ly.lw; ctx.lineJoin = "round";
+      if (ly.h === 1) glow(true, 26 * (1 - k * k), 0.7);
+      ctx.beginPath();
+      for (let x = 0; x <= rv; x += 4) {
+        const y = cy - ly.amp * Math.sin(ly.h * (x / 38 - T * 3.2) + ly.ph) * env(x);
+        x ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+        if (ly.h === 1) head = [x, y];
+      }
+      ctx.stroke(); ctx.restore();
     }
-    ctx.stroke(); ctx.restore();
-    const out = 1 - seg(t, 3.4, 3.95), lift = 18 * seg(t, 3.4, 3.95);
-    // The question, a word at a time.
-    const words = `When was this ${state.video ? "video" : "recording"} made?`.split(" ");
-    ctx.font = `500 100px ${FONT}`;
-    const space = ctx.measureText(" ").width, widths = words.map(w => ctx.measureText(w).width);
-    let x = W / 2 - (widths.reduce((a, b) => a + b, 0) + space * (words.length - 1)) / 2;
-    words.forEach((w, i) => {
-      const a = eo(seg(t, 0.2 + i * 0.13, 0.55 + i * 0.13));
-      txt(w, x, 400 + (1 - a) * 26 - lift, 100, COL.ph, { weight: 500, alpha: a * out, glow: 22 * a, spacing: -2 });
-      x += widths[i] + space;
-    });
-    const b = eo(seg(t, 1.3, 1.8));
-    rich("The hum of the *power grid* knows, to about a second.", W / 2, 488 + (1 - b) * 14 - lift, 44, W, 56, b * out, { align: "center" });
-    // The grid's own frequency, from its log, ticking past.
-    const c = seg(t, 0.8, 1.2) * out;
+    // A spark at the tip while the wave is being drawn.
+    if (head && t < 1.05) { ctx.save(); glow(true, 30, 1); circle(head[0], head[1], 5, COL.ph); ctx.restore(); }
+
+    // The question, letter by letter out of a blur.
+    const q = `When was this ${state.video ? "video" : "recording"} made?`;
+    reveal(q, W / 2, 400 - lift, 100, COL.ph, t, 0.2, { weight: 500, align: "center", step: 0.026, dur: 0.5, blur: 16, rise: 22, glow: 24, alpha: out });
+    // The promise, with the grid underlined.
+    const b = eo(seg(t, 1.45, 1.95)), size = 44, y2 = 492 + (1 - b) * 14 - lift;
+    ctx.font = `400 ${size}px ${FONT}`;
+    const p1 = "The hum of the ", p2 = "power grid", p3 = " knows, to about a second.";
+    const w1 = ctx.measureText(p1).width, w2 = ctx.measureText(p2).width, w3 = ctx.measureText(p3).width;
+    let x = W / 2 - (w1 + w2 + w3) / 2;
+    txt(p1, x, y2, size, rgba(DIc, b * out), {});
+    txt(p2, x + w1, y2, size, rgba(PHc, b * out), { glow: 12 * b });
+    txt(p3, x + w1 + w2, y2, size, rgba(DIc, b * out), {});
+    const ul = eio(seg(t, 1.9, 2.5));
+    if (ul > 0) { ctx.fillStyle = rgba(PHc, 0.85 * out); ctx.fillRect(x + w1, y2 + 14, w2 * ul, 2); }
+
+    // The grid's own frequency, from its log: a readout and the wander behind it.
+    const c = eo(seg(t, 0.9, 1.4)) * out;
     if (c > 0 && d.rv.length) {
-      const at = Math.max(0, Math.min(d.rv.length - 1, Math.round((d.best ?? d.r0) - d.r0) + Math.floor(t * 14)));
-      let v = d.rv[at]; if (v !== v) v = 0;
-      const s = `${(d.nominal + v / 1000).toFixed(4)} Hz`;
-      ctx.save(); ctx.globalAlpha *= c; circle(W / 2 - 150, 828, 7, COL.vi); ctx.restore();
-      txt(s, W / 2 - 126, 840, 34, COL.ph, { alpha: c });
-      txt("THE GRID, FROM ITS LOG", W / 2, 884, 17, COL.ha, { align: "center", spacing: 3, alpha: c });
+      const base = Math.round((d.best ?? d.r0) - d.r0), span = 300, from = base - 120;
+      const val = i => { const v = d.rv[Math.max(0, Math.min(d.rv.length - 1, i))]; return v === v ? v : 0; };
+      const cur = Math.min(span - 1, 120 + Math.floor(t * 14)), v = val(from + cur);
+      const gx = W / 2 - 300, gy = 836, sw = 300, sh = 60, sx = gx + 300;
+      ctx.save(); ctx.globalAlpha *= c;
+      pulse(gx + 7, gy - 12, t, 1.0, VIc, 7, 18);
+      circle(gx + 7, gy - 12, 7, COL.vi);
+      ctx.restore();
+      txt(`${(d.nominal + v / 1000).toFixed(4)} Hz`, gx + 40, gy, 36, COL.ph, { alpha: c });
+      let lo = Infinity, hi = -Infinity;
+      for (let i = 0; i < span; i++) { const u = val(from + i); lo = Math.min(lo, u); hi = Math.max(hi, u); }
+      const SY = u => gy + 10 - (u - lo) / Math.max(1, hi - lo) * sh, drawn = Math.floor(span * eio(seg(t, 1.0, 2.4)));
+      ctx.save(); ctx.globalAlpha *= c; ctx.strokeStyle = rgba(DIc, 0.9); ctx.lineWidth = 1.6; ctx.lineJoin = "round"; ctx.beginPath();
+      for (let i = 0; i < drawn; i++) { const px = sx + i / (span - 1) * sw, py = SY(val(from + i)); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }
+      ctx.stroke();
+      if (drawn > cur) {
+        const px = sx + cur / (span - 1) * sw;
+        ctx.strokeStyle = rgba(PHc, 0.25); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(px, gy + 14); ctx.lineTo(px, gy - sh - 2); ctx.stroke();
+        glow(true, 12, 0.9); circle(px, SY(v), 4.5, COL.ph);
+      }
+      ctx.restore();
+      txt("THE GRID'S FREQUENCY, FROM ITS LOG", W / 2, gy + 62, 17, COL.ha, { align: "center", spacing: 3, alpha: c });
     }
   }
 
@@ -1734,7 +1820,9 @@ const Show = (() => {
     ctx.save(); ctx.globalAlpha *= a;
     const sc = 0.96 + 0.04 * a;
     ctx.translate(box.x + box.w / 2, box.y + box.h / 2); ctx.scale(sc, sc); ctx.translate(-box.x - box.w / 2, -box.y - box.h / 2);
-    ctx.fillStyle = "#050605"; ctx.fillRect(box.x, box.y, box.w, box.h);
+    ctx.save(); ctx.shadowColor = "rgba(0,0,0,0.6)"; ctx.shadowBlur = 40; ctx.shadowOffsetY = 14;
+    rounded(box.x, box.y, box.w, box.h, 14); ctx.fillStyle = "#050605"; ctx.fill(); ctx.restore();
+    ctx.save(); rounded(box.x, box.y, box.w, box.h, 14); ctx.clip();
     if (video && video.readyState >= 2 && video.videoWidth) {
       const k = Math.min(box.w / video.videoWidth, box.h / video.videoHeight), w = video.videoWidth * k, h = video.videoHeight * k;
       ctx.drawImage(video, box.x + (box.w - w) / 2, box.y + (box.h - h) / 2, w, h);
@@ -1748,7 +1836,8 @@ const Show = (() => {
       }
       txt(d.demo ? "a room that never existed" : "sound only", box.x + 30, box.y + 44, 20, COL.ha, { spacing: 2 });
     }
-    ctx.strokeStyle = COL.ra; ctx.lineWidth = 2; ctx.strokeRect(box.x, box.y, box.w, box.h);
+    ctx.restore();
+    rounded(box.x, box.y, box.w, box.h, 14); ctx.strokeStyle = rgba(PHc, 0.14); ctx.lineWidth = 1.5; ctx.stroke();
     ctx.restore();
     // The envelope under it, swept once.
     const ey = 800, p = eio(seg(t, 0.4, 3.0));
@@ -1786,10 +1875,14 @@ const Show = (() => {
     });
     txt("Hz", box.l + box.w, box.t + box.h + 62, 17, COL.ha, { align: "right", alpha: seg(t, 0.5, 1) });
     const p = eio(seg(t, 0.5, 3.0)), upto = Math.floor(p * CW);
+    const sg = ctx.createLinearGradient(0, box.t, 0, box.t + box.h); sg.addColorStop(0, rgba(PHc, 0.22)); sg.addColorStop(1, rgba(PHc, 0));
+    ctx.fillStyle = sg; ctx.beginPath(); ctx.moveTo(L, box.t + box.h);
+    for (let c = 0; c < upto; c++) if (s.mx[c] > -Infinity) ctx.lineTo(L + c, Y(s.mx[c] - s.top));
+    ctx.lineTo(L + upto, box.t + box.h); ctx.closePath(); ctx.fill();
     ctx.save(); glow(true, 10, 0.45); ctx.strokeStyle = COL.ph; ctx.lineWidth = 1.4; ctx.beginPath();
     for (let c = 0; c < upto; c++) if (s.mx[c] > -Infinity) { ctx.moveTo(L + c + 0.5, Y(s.mn[c] - s.top)); ctx.lineTo(L + c + 0.5, Y(s.mx[c] - s.top) - 1); }
     ctx.stroke(); ctx.restore();
-    if (p > 0 && p < 1) { const gx = ctx.createLinearGradient(L + upto - 80, 0, L + upto, 0); gx.addColorStop(0, rgba(PHc, 0)); gx.addColorStop(1, rgba(PHc, 0.12)); ctx.fillStyle = gx; ctx.fillRect(L + upto - 80, box.t, 80, box.h); line(L + upto, box.t, L + upto, box.t + box.h, COL.ph, 2); }
+    if (p > 0 && p < 1) { const g0 = Math.max(L, L + upto - 80), gx = ctx.createLinearGradient(L + upto - 80, 0, L + upto, 0); gx.addColorStop(0, rgba(PHc, 0)); gx.addColorStop(1, rgba(PHc, 0.12)); ctx.fillStyle = gx; ctx.fillRect(g0, box.t, L + upto - g0, box.h); line(L + upto, box.t, L + upto, box.t + box.h, COL.ph, 2); }
     d.lines.forEach((ln, i) => {
       const t0 = 3.0 + i * 0.18, a = seg(t, t0, t0 + 0.4), x = X(ln.f), y = Math.max(box.t + 10, Y(ln.db - s.top));
       if (a <= 0) return;
@@ -1815,8 +1908,8 @@ const Show = (() => {
     d.strips.forEach(({ s, img }, i) => {
       const a = eo(seg(t, 0.05 * i, 0.4 + 0.05 * i)), x = L + i * (tw + gap), y = 236;
       ctx.save(); ctx.globalAlpha *= a; ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(img, x, y, tw, 56);
-      ctx.strokeStyle = i === 0 ? COL.ph : COL.ra; ctx.lineWidth = i === 0 ? 2 : 1; ctx.strokeRect(x, y, tw, 56);
+      ctx.save(); rounded(x, y, tw, 56, 8); ctx.clip(); ctx.drawImage(img, x, y, tw, 56); ctx.restore();
+      rounded(x, y, tw, 56, 8); ctx.strokeStyle = i === 0 ? COL.ph : COL.ra; ctx.lineWidth = i === 0 ? 2 : 1; ctx.stroke();
       ctx.restore();
       txt(`${d.nominal * s.harmonic} Hz${state.samples.length > 1 ? " · ch " + s.channel : ""}`, x, y + 82, 16, i === 0 ? COL.ph : COL.ha, { alpha: a });
     });
@@ -1870,6 +1963,11 @@ const Show = (() => {
     }
     const p = eio(seg(t, 0.9, 3.5)), upto = p * d.D;
     ctx.save(); ctx.beginPath(); ctx.rect(box.l, box.t, box.w, box.h); ctx.clip();
+    const tg = ctx.createLinearGradient(0, box.t, 0, box.t + box.h); tg.addColorStop(0, rgba(PHc, 0.16)); tg.addColorStop(1, rgba(PHc, 0));
+    ctx.fillStyle = tg; ctx.beginPath(); ctx.moveTo(X(0), box.t + box.h);
+    let lastX = X(0);
+    for (const [tt, v] of d.trace) { if (tt > upto) break; lastX = X(tt); ctx.lineTo(lastX, Y(v)); }
+    ctx.lineTo(lastX, box.t + box.h); ctx.closePath(); ctx.fill();
     glow(true, 14, 0.55); ctx.strokeStyle = COL.ph; ctx.lineWidth = 2.6; ctx.lineJoin = "round"; ctx.beginPath();
     let prev = null, tip = null;
     for (const [tt, v] of d.trace) {
@@ -1938,7 +2036,8 @@ const Show = (() => {
     txt("0.85", ob.l + ob.w + 10, OY(0.85) + 6, 16, COL.ha);
     line(ob.l, OY(-0.25), ob.l + ob.w, OY(-0.25), COL.ra, 1);
     const cols = Math.floor((scanned - first) / (lastS + 1 - first) * CW);
-    ctx.fillStyle = rgba(DIc, 0.6);
+    const lg = ctx.createLinearGradient(0, OY(1), 0, OY(-0.25)); lg.addColorStop(0, rgba(PHc, 0.85)); lg.addColorStop(0.5, rgba(DIc, 0.45)); lg.addColorStop(1, rgba(HAc, 0.08));
+    ctx.fillStyle = lg;
     for (let c = 0; c < cols && c < CW; c++) { const v = d.land[c]; if (v === v && v > -0.25) ctx.fillRect(ob.l + c, OY(v), 1, OY(-0.25) - OY(v)); }
     const xs = niceStep(lastS - first, 8);
     for (let u = Math.ceil(first / xs) * xs; u <= lastS; u += xs) txt(d.utc ? clock(u, false).slice(0, 5) : u.toFixed(0), OX(u), ob.t + ob.h + 30, 17, COL.ha, { align: "center" });
@@ -1977,10 +2076,11 @@ const Show = (() => {
     const { X, Y } = chartAxes(box, 0, d.D, -f.lim, f.lim, eo(seg(t, 0, 0.5)), { yLabel: "mHz, EACH FROM ITS OWN MEAN", xFormat: v => v.toFixed(0), xTicks: 10, yTicks: 6 });
     const p = eio(seg(t, 0.2, 1.8));
     ctx.save(); ctx.beginPath(); ctx.rect(box.l, box.t - 10, box.w * p, box.h + 20); ctx.clip();
-    ctx.strokeStyle = COL.ha; ctx.lineWidth = 4; ctx.lineJoin = "round"; ctx.beginPath();
+    ctx.lineJoin = "round"; ctx.beginPath();
     let on = false;
     for (const [tt, v] of f.curve) { if (v === null) { on = false; continue; } on ? ctx.lineTo(X(tt), Y(v)) : ctx.moveTo(X(tt), Y(v)); on = true; }
-    ctx.stroke(); ctx.restore();
+    ctx.strokeStyle = rgba(PHc, 0.06); ctx.lineWidth = 18; ctx.stroke();
+    ctx.strokeStyle = COL.ha; ctx.lineWidth = 4; ctx.stroke(); ctx.restore();
     const n = f.pts.length;
     f.pts.forEach((pt, i) => {
       const t0 = 1.4 + 1.8 * i / Math.max(1, n - 1), u = eo(seg(t, t0, t0 + 0.6));
@@ -2104,9 +2204,8 @@ const Show = (() => {
 
   // ---- The frame around every scene ----
   function frame(i, t) {
-    const bg = ctx.createRadialGradient(W / 2, H * 0.45, 100, W / 2, H / 2, W * 0.7);
-    bg.addColorStop(0, "#121412"); bg.addColorStop(1, COL.ej);
-    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+    if (!backdrop) backdrop = makeBackdrop();
+    ctx.drawImage(backdrop, 0, 0);
     if (scenes[i].intro) return;
     // The hum itself, faint, under everything.
     ctx.save(); ctx.strokeStyle = rgba(PHc, 0.035); ctx.lineWidth = 2; ctx.beginPath();
@@ -2114,7 +2213,10 @@ const Show = (() => {
     ctx.stroke(); ctx.restore();
     const a = eo(seg(t, 0, 0.5));
     txt(`${pad2(i)} / ${pad2(scenes.length - 1)}`, L, 112, 19, COL.ha, { spacing: 4, alpha: a });
-    txt(scenes[i].title, L + (1 - a) * 24, 172, 56, COL.ph, { weight: 500, alpha: a, spacing: -1 });
+    reveal(scenes[i].title, L, 172, 56, COL.ph, t, 0.05, { weight: 500, step: 0.022, blur: 12 });
+    const rw = eio(seg(t, 0.15, 1.1));
+    const rg = ctx.createLinearGradient(L, 0, R, 0); rg.addColorStop(0, rgba(PHc, 0.35)); rg.addColorStop(1, rgba(PHc, 0.04));
+    ctx.fillStyle = rg; ctx.fillRect(L, 198, CW * rw, 1);
     if (mark.complete && mark.naturalWidth) ctx.drawImage(mark, R - 136, 84, 40, 40);
     txt("monas", R, 113, 26, COL.ph, { align: "right", weight: 500 });
     // The file's claim stays in view while the grid works.
@@ -2140,7 +2242,14 @@ const Show = (() => {
     const t = T - starts[i];
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H);
     frame(i, t);
-    ctx.save(); ctx.globalAlpha = eo(seg(t, 0, 0.45));
+    // The scene before melts away while this one arrives.
+    if (i > 0 && t < 0.5 && !scenes[i - 1].intro) {
+      const u = eo(t / 0.5);
+      ctx.save(); ctx.globalAlpha = 1 - u; ctx.translate(0, -14 * u);
+      scenes[i - 1].draw(scenes[i - 1].dur);
+      ctx.restore();
+    }
+    ctx.save(); ctx.globalAlpha = eo(seg(t, 0.1, 0.6)); ctx.translate(0, 12 * (1 - eo(seg(t, 0.1, 0.6))));
     scenes[i].draw(t);
     ctx.restore();
     if (recorder && T > total + 1.5) stopRecording();

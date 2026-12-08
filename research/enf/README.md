@@ -59,15 +59,14 @@ when the room never existed.
 
 ## The film
 
-Once a recording has an answer, the page plays it back as a film of
-about fifty seconds: what the file claims, the hum in the spectrum, the line
-followed four seconds at a time, the trace, the search sliding it along the
-whole day, the fit, and the verdict with the file's own times set beside it.
-Every number in it is the page's own, it just takes them one at a time.
-Space pauses, the arrows skip scenes, F goes full screen, Esc goes back to
-the page, and **Record 1080p** saves the film itself as a video, so nobody
-has to watch my mouse pointer. Add `?still` to the address if you'd rather
-it waited for **Play it as a film**.
+Once a recording has an answer, **Play the film** turns up under it and
+plays the whole thing back in under a minute: the question first, then what
+the file claims, the hum in the spectrum, the line followed four seconds at a
+time, the trace, the search sliding it along the whole day, the fit, and the
+verdict with the file's own times set beside it. Every number in it is the
+page's own, it just takes them one at a time. Space pauses, the arrows skip
+scenes, F goes full screen, Esc goes back to the page, and **Record 1080p**
+saves the film itself as a video, so nobody has to watch my mouse pointer.
 
 ## Your own recording
 
