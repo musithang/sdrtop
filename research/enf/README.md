@@ -57,6 +57,18 @@ bit slow, hides it somewhere in a real hour of the Freiburg log, and goes
 looking. It lands 0.07 s from where it was hidden. Admittedly that is easy
 when the room never existed.
 
+## The film
+
+Once a recording has an answer, the page plays it back as a film of
+about fifty seconds: what the file claims, the hum in the spectrum, the line
+followed four seconds at a time, the trace, the search sliding it along the
+whole day, the fit, and the verdict with the file's own times set beside it.
+Every number in it is the page's own, it just takes them one at a time.
+Space pauses, the arrows skip scenes, F goes full screen, Esc goes back to
+the page, and **Record 1080p** saves the film itself as a video, so nobody
+has to watch my mouse pointer. Add `?still` to the address if you'd rather
+it waited for **Play it as a film**.
+
 ## Your own recording
 
 1. **Record five to ten minutes** next to something that hums: a phone
