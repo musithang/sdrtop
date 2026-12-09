@@ -28,6 +28,9 @@
 //! **The airports are a neighbour, not a schedule**: [`airports`] holds
 //! OurAirports' airports and their airband frequencies, generated the same
 //! way by `packaging/update-ourairports.sh`.
+//!
+//! **The beacons are a rotation, not a list**: [`ncdxf`] says which of the
+//! NCDXF/IARU beacons sends on which frequency at a given second.
 
 use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -35,6 +38,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::export::provenance::civil_from_days;
 
 pub mod airports;
+pub mod ncdxf;
 mod season;
 
 #[cfg(test)]

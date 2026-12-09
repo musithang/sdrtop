@@ -81,6 +81,11 @@ a pull request and your name belongs here too.
   `crates/monas/src/geo/bandplan.rs`. A band plan is the amateurs'
   recommendation to themselves; the Ham voice screen shows it as the plan's
   word.
+- **The NCDXF/IARU International Beacon Project** (the Northern California
+  DX Foundation and the IARU): the eighteen beacons, their rotation over
+  14.100, 18.110, 21.150, 24.930 and 28.200 MHz and the four dashes of each
+  turn, in `crates/monas/src/sked/ncdxf.rs` and
+  `crates/monas-demod/src/watch/beacon.rs`.
 - **NOAA's General Solar Position Calculations** (Global Monitoring
   Division): the declination and equation-of-time series behind the map's
   day, twilight and night, in `crates/monas/src/geo/sun.rs`.
