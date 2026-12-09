@@ -18,6 +18,8 @@
 //!   anywhere, so the map can show day, twilight and night.
 //! - [`land`]: Natural Earth's land at 1:110m, embedded, and whether a point
 //!   is on it.
+//! - [`bandplan`]: where amateurs talk on each SSB band, by the IARU band
+//!   plan of the listener's Region.
 //! - [`itu`]: which ITU Region a point is in, and whether it is in the
 //!   Tropical Zone, for what a radio may hear broadcast there.
 //!
@@ -26,6 +28,7 @@
 //! cannot show and a map of radio paths does not need; the card says "about"
 //! nowhere it would matter.
 
+pub mod bandplan;
 pub mod itu;
 pub mod land;
 pub mod maidenhead;

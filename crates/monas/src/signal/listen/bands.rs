@@ -75,6 +75,30 @@ macro_rules! shortwave_band {
     };
 }
 
+/// An amateur band's voice segment, heard in single sideband: the lower
+/// below 10 MHz, the upper from 10 MHz up and on 60 m, as every Region's band
+/// plan has it. Amateurs talk anywhere in the segment, so its grid is only
+/// the whole kilohertz across every Region's segment together, the steps
+/// the arrows take where no voice is heard; where the listener's own segment
+/// lies is the band plan's, by Region ([`crate::geo::bandplan`]). It opens on
+/// Region 1's calling frequency, or the segment's low edge where there is
+/// none.
+macro_rules! ssb_band {
+    ($id:literal, $title:literal, $mode:ident, $start_hz:expr) => {
+        Band {
+            id: $id,
+            title: $title,
+            mode: Demodulation::$mode,
+            bandwidth_hz: 2_700.0,
+            step_hz: 1_000,
+            start_hz: $start_hz,
+            names_on_dial: false,
+            source: "the IARU band plans of Regions 1, 2 and 3",
+            grid: || ssb_grid($id),
+        }
+    };
+}
+
 /// Every band, in the menu's order.
 pub const BANDS: &[Band] = &[
     Band {
@@ -179,6 +203,17 @@ pub const BANDS: &[Band] = &[
     shortwave_band!("sw_15", "15 m", 18_900_000),
     shortwave_band!("sw_13", "13 m", 21_450_000),
     shortwave_band!("sw_11", "11 m", 25_670_000),
+    ssb_band!("ssb_160", "160 m", Lsb, 1_843_000),
+    ssb_band!("ssb_80", "80 m", Lsb, 3_600_000),
+    ssb_band!("ssb_60", "60 m", Usb, 5_354_000),
+    ssb_band!("ssb_40", "40 m", Lsb, 7_060_000),
+    ssb_band!("ssb_20", "20 m", Usb, 14_125_000),
+    ssb_band!("ssb_17", "17 m", Usb, 18_120_000),
+    ssb_band!("ssb_15", "15 m", Usb, 21_151_000),
+    ssb_band!("ssb_12", "12 m", Usb, 24_940_000),
+    ssb_band!("ssb_10", "10 m", Usb, 28_320_000),
+    ssb_band!("ssb_2", "2 m", Usb, 144_300_000),
+    ssb_band!("ssb_70", "70 cm", Usb, 432_200_000),
 ];
 
 /// The band named `id`.
@@ -253,6 +288,17 @@ pub fn allocation(band: &Band, at: Option<(f64, f64)>) -> Option<Allocation> {
 /// The shortwave broadcasting bands, lowest first.
 pub fn shortwave() -> impl Iterator<Item = &'static Band> {
     BANDS.iter().filter(|b| !pieces(b).is_empty())
+}
+
+/// The whole kilohertz across an SSB band's widest segment.
+fn ssb_grid(id: &str) -> Vec<Channel> {
+    let w = crate::geo::bandplan::widest(id).expect("an SSB band is in the band plan");
+    raster(w.lo_hz, 1_000, (w.hi_hz - w.lo_hz) / 1_000 + 1, |_| None)
+}
+
+/// The amateur SSB bands, lowest first.
+pub fn ssb() -> impl Iterator<Item = &'static Band> {
+    BANDS.iter().filter(|b| b.id.starts_with("ssb_"))
 }
 
 /// The grids, built once each on first use.
@@ -824,5 +870,35 @@ mod tests {
         // 5000 kHz is the standard frequency, between 60 m's two pieces.
         assert!(sw("sw_60").at(5_000_000).is_none());
         assert!(sw("sw_60").at(4_995_000).is_some() && sw("sw_60").at(5_005_000).is_some());
+    }
+
+    #[test]
+    fn the_sideband_follows_the_convention() {
+        let mode = |id| band(id).expect(id).mode;
+        assert_eq!(mode("ssb_160"), Demodulation::Lsb);
+        assert_eq!(mode("ssb_80"), Demodulation::Lsb);
+        assert_eq!(mode("ssb_40"), Demodulation::Lsb);
+        for id in ["ssb_60", "ssb_20", "ssb_17", "ssb_10", "ssb_2", "ssb_70"] {
+            assert_eq!(mode(id), Demodulation::Usb, "{id}");
+        }
+    }
+
+    #[test]
+    fn ssb_bands_come_in_frequency_order() {
+        let ids: Vec<&str> = ssb().map(|b| b.id).collect();
+        let plan: Vec<&str> = crate::geo::bandplan::band_ids().collect();
+        assert_eq!(ids, plan);
+        let starts: Vec<u64> = ssb().map(|b| b.start_hz).collect();
+        assert!(starts.windows(2).all(|w| w[0] < w[1]), "{starts:?}");
+        for b in ssb() {
+            let s = crate::geo::bandplan::phone(b.id, Region::One).unwrap();
+            assert!((s.lo_hz..=s.hi_hz).contains(&b.start_hz), "{}", b.id);
+            assert_eq!(b.bandwidth_hz, 2_700.0);
+            let w = crate::geo::bandplan::widest(b.id).unwrap();
+            let c = b.channels();
+            assert_eq!((c[0].hz, c[c.len() - 1].hz), (w.lo_hz, w.hi_hz), "{}", b.id);
+            assert!(c.windows(2).all(|p| p[1].hz - p[0].hz == 1_000));
+            assert!(pieces(b).is_empty());
+        }
     }
 }

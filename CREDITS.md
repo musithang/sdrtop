@@ -74,6 +74,13 @@ a pull request and your name belongs here too.
 - **The ITU Radio Regulations**, Article 5: the three Regions, the Tropical
   Zone and the broadcasting bands each Region allocates, in
   `crates/monas/src/geo/itu.rs` and `crates/monas/src/signal/listen/bands.rs`.
+- **The IARU band plans** of Region 1 (HF, effective 1 June 2016; VHF and
+  UHF, effective December 2020), Region 2 (September 2020) and Region 3
+  (R3-004 Rev. 2, November 2024): where amateurs talk in single sideband on
+  each band, and the frequencies the plans name, in
+  `crates/monas/src/geo/bandplan.rs`. A band plan is the amateurs'
+  recommendation to themselves; the Ham voice screen shows it as the plan's
+  word.
 - **NOAA's General Solar Position Calculations** (Global Monitoring
   Division): the declination and equation-of-time series behind the map's
   day, twilight and night, in `crates/monas/src/geo/sun.rs`.
