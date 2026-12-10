@@ -533,6 +533,7 @@ impl App {
         };
         let line = match core.apply(Command::Watch {
             band: band.map(|b| b.id.to_string()),
+            at_hz: None,
         }) {
             Reply::Applied { detail } => format!("Watch: {detail}"),
             Reply::Refused { reason } => format!("Watch refused: {reason}"),

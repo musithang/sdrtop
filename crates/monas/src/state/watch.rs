@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::{Instant, SystemTime};
 
 use crate::signal::listen::bands::Band;
-use crate::signal::watch::{FollowMode, Levels, Tracker};
+use crate::signal::watch::{FollowMode, Levels, Signal, Tracker};
 use crate::sked::airports::Desk;
 use crate::state::PagerFeed;
 
@@ -21,6 +21,8 @@ pub const HISTORY_S: f64 = 60.0;
 pub const CARRIER_HEARD_DB: f64 = 10.0;
 /// The listened carrier's level kept, seconds.
 pub const MINUTE_S: f64 = 60.0;
+/// The listened channel's level kept on an amateur band, seconds.
+pub const TWO_MINUTES_S: f64 = 120.0;
 
 /// What one raster frequency of a shortwave band is, by the last level.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,13 +49,34 @@ pub struct Visit {
 /// stream, and the last [`MINUTE_S`] before it; a time before the last kept
 /// is a stream begun again, and what came before goes.
 pub fn keep_minute(minute: &mut VecDeque<(f64, f64)>, at_s: f64, snr_db: f64) {
-    if minute.back().is_some_and(|&(t, _)| at_s < t) {
-        minute.clear();
+    keep_last(minute, at_s, snr_db, MINUTE_S);
+}
+
+/// Keep `value` at `at_s` seconds of the stream, and the last `span_s`
+/// before it; a time before the last kept is a stream begun again, and what
+/// came before goes.
+pub fn keep_last(kept: &mut VecDeque<(f64, f64)>, at_s: f64, value: f64, span_s: f64) {
+    if kept.back().is_some_and(|&(t, _)| at_s < t) {
+        kept.clear();
     }
-    minute.push_back((at_s, snr_db));
-    while minute.front().is_some_and(|&(t, _)| at_s - t > MINUTE_S) {
-        minute.pop_front();
+    kept.push_back((at_s, value));
+    while kept.front().is_some_and(|&(t, _)| at_s - t > span_s) {
+        kept.pop_front();
     }
+}
+
+/// A beacon frequency as it was heard: each beacon's last turn on it, and
+/// how far the host's clock is from the air's.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BeaconHeard {
+    pub freq_hz: u64,
+    /// By the beacon's place in the rotation: when its last turn began
+    /// (Unix seconds, by the host's clock) and which of its four dashes were
+    /// heard in it.
+    pub slots: BTreeMap<usize, (i64, [bool; 4])>,
+    /// The median of when the keying began in the last turns heard, seconds
+    /// after the host's clock said the turn began; None until one is heard.
+    pub clock_off_s: Option<f64>,
 }
 
 /// The band's spectrum as it was measured, a row each level, oldest first;
@@ -107,6 +130,19 @@ pub struct WatchState {
     /// Each raster frequency of a shortwave band, by the last level; empty
     /// until one is in, and on any other band.
     pub carriers: Vec<Carrier>,
+    /// The signals found in an amateur band's voice segment, lowest first.
+    pub signals: Arc<Vec<Signal>>,
+    /// The floor under each bin of the history's rows, dB under full scale;
+    /// empty but on an amateur band.
+    pub floor: Arc<Vec<f32>>,
+    /// The listened channel's level over the last [`TWO_MINUTES_S`] on an
+    /// amateur band: seconds of the stream, dB over the floor.
+    pub listened_two: VecDeque<(f64, f64)>,
+    /// The band's beacon frequency, when the radio holds it.
+    pub beacon: Option<BeaconHeard>,
+    /// The part of an amateur band's voice segment inside the radio's
+    /// usable span, Hz; None until measured, and on any other band.
+    pub window: Option<(f64, f64)>,
     /// The feed's account.
     pub feed: PagerFeed,
 }
@@ -132,6 +168,11 @@ impl Default for WatchState {
             listened_minute: VecDeque::new(),
             land: false,
             carriers: Vec::new(),
+            signals: Arc::default(),
+            floor: Arc::default(),
+            listened_two: VecDeque::new(),
+            beacon: None,
+            window: None,
             feed: PagerFeed::default(),
         }
     }
@@ -148,6 +189,11 @@ impl WatchState {
             self.history = None;
             self.carriers.clear();
             self.hold_left_s = None;
+            self.signals = Arc::default();
+            self.floor = Arc::default();
+            self.listened_two.clear();
+            self.beacon = None;
+            self.window = None;
             return;
         }
         *self = Self {

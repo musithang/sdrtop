@@ -170,6 +170,7 @@ pub(super) fn handle(key: KeyEvent, ctx: &mut InputCtx<'_>) -> bool {
                     core,
                     Command::Watch {
                         band: Some(b.id.to_string()),
+                        at_hz: None,
                     },
                 );
             }

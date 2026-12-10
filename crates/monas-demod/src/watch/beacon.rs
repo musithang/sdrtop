@@ -61,10 +61,7 @@ fn sampling_s(levels_db: &[(f64, f64)]) -> f64 {
 pub fn dashes(levels_db: &[(f64, f64)]) -> [bool; 4] {
     let mut n = 0usize;
     for (_, len) in runs(levels_db) {
-        let k = (len / DASH_S).round();
-        if k >= 1.0 && (len - k * DASH_S).abs() <= DASH_SLACK_S * k {
-            n += k as usize;
-        }
+        n += dash_count(len).unwrap_or(0);
     }
     let mut out = [false; 4];
     for heard in out.iter_mut().take(n.min(4)) {
@@ -73,12 +70,37 @@ pub fn dashes(levels_db: &[(f64, f64)]) -> [bool; 4] {
     out
 }
 
-/// When the keying was first heard, seconds into the turn; None if never.
+/// How many dashes a run of `len` seconds is; None for a run no whole
+/// number of dashes long.
+fn dash_count(len: f64) -> Option<usize> {
+    let k = (len / DASH_S).round();
+    (k >= 1.0 && (len - k * DASH_S).abs() <= DASH_SLACK_S * k).then_some(k as usize)
+}
+
+/// The quiet a call begins after, seconds: longer than the gap between
+/// two words of Morse at the beacons' 22 words a minute.
+const QUIET_BEFORE_S: f64 = 0.5;
+
+/// When the call's keying began, seconds into the turn; None if it was not
+/// heard beginning. A call begins after quiet: the turn's first run, unless
+/// it was already on at the turn's first level (it began in the turn
+/// before, the host's clock early), or a run after [`QUIET_BEFORE_S`] with
+/// nothing keyed. A run one or two dashes long is a dash of the turn before
+/// run over into this one (the host's clock late), never the call.
 pub fn keying_start(levels_db: &[(f64, f64)]) -> Option<f64> {
-    levels_db
-        .iter()
-        .find(|(_, db)| *db >= BEACON_HEARD_DB)
-        .map(|&(t, _)| t)
+    let first = levels_db.first()?.0;
+    let mut quiet_since = None::<f64>;
+    for (t, len) in runs(levels_db) {
+        let after_quiet = match quiet_since {
+            None => t > first,
+            Some(end) => t - end >= QUIET_BEFORE_S,
+        };
+        if after_quiet && !matches!(dash_count(len), Some(1 | 2)) {
+            return Some(t);
+        }
+        quiet_since = Some(t + len);
+    }
+    None
 }
 
 #[cfg(test)]
@@ -154,6 +176,30 @@ mod tests {
         assert!((on_time - 0.05).abs() <= 0.1, "{on_time}");
         let late = keying_start(&turn(2.4, [30.0, 20.0, 10.0, 0.0])).unwrap();
         assert!((late - 2.4).abs() <= 0.1, "{late}");
+    }
+
+    /// The host's clock 2.4 s late: the last turn's fourth dash runs into
+    /// this one, and is not taken for the keying.
+    #[test]
+    fn a_dash_run_over_from_the_last_turn_is_not_the_keying() {
+        let levels: Vec<(f64, f64)> = turn(2.4, [30.0, 20.0, 10.0, 0.0])
+            .into_iter()
+            .map(|(t, db)| (t, if (0.1..1.1).contains(&t) { 25.0 } else { db }))
+            .collect();
+        let k = keying_start(&levels).unwrap();
+        assert!((k - 2.4).abs() <= 0.1, "{k}");
+    }
+
+    /// The host's clock 2 s early: the call began in the last turn, and this
+    /// one shows only its end and the dashes, so it says nothing of when.
+    #[test]
+    fn a_call_begun_in_the_last_turn_is_not_this_ones() {
+        let levels: Vec<(f64, f64)> = turn(0.0, [30.0, 20.0, 10.0, 0.0])
+            .into_iter()
+            .map(|(t, db)| (t - 2.0, db))
+            .filter(|(t, _)| *t >= 0.0)
+            .collect();
+        assert_eq!(keying_start(&levels), None);
     }
 
     #[test]

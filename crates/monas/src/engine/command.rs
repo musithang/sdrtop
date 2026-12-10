@@ -95,8 +95,14 @@ pub enum Command {
     },
     /// Watch a band whole, by its id ("pmr446"), or stop watching (left
     /// out). The radio moves to hold the band clear of DC, and the listener
-    /// goes to its first channel.
-    Watch { band: Option<String> },
+    /// goes to its first channel. An amateur band ("ssb_20") is watched over
+    /// its voice segment for the station's Region, the listener put on
+    /// `at_hz` when given, else on the strongest voice once one is found.
+    Watch {
+        band: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at_hz: Option<u64>,
+    },
     /// Whether the listener follows whoever talks on the watched band, or
     /// stays locked where it is.
     Follow {
@@ -413,9 +419,12 @@ pub fn plan(m: &SdrMetrics, command: &Command) -> Result<Planned, String> {
             }
         }
         Command::ListenOff => Ok(Planned::as_asked(command)),
-        Command::Watch { band: None } => Ok(Planned::as_asked(command)),
-        Command::Watch { band: Some(id) } => {
-            watch_plan(m, id)?;
+        Command::Watch { band: None, .. } => Ok(Planned::as_asked(command)),
+        Command::Watch {
+            band: Some(id),
+            at_hz,
+        } => {
+            watch_plan(m, id, *at_hz)?;
             Ok(Planned::as_asked(command))
         }
         Command::Airport { ident } => {
@@ -482,11 +491,21 @@ struct WatchPlan {
     band: &'static crate::signal::listen::bands::Band,
     centre_hz: u64,
     tuning: crate::state::listen::ListenTuning,
+    /// For an amateur band, where the listener goes.
+    ssb: Option<SsbLanding>,
+}
+
+/// Where an amateur band's watch puts the listener: whether it stays where
+/// it is (already on the segment), and whether it lands on the strongest
+/// voice once one is found.
+struct SsbLanding {
+    stays: bool,
+    lands: bool,
 }
 
 /// Decide a watch command against the state: refused for a band nobody
 /// knows, a radio with no samples, a centre it does not tune.
-fn watch_plan(m: &SdrMetrics, id: &str) -> Result<WatchPlan, String> {
+fn watch_plan(m: &SdrMetrics, id: &str, at_hz: Option<u64>) -> Result<WatchPlan, String> {
     let band = crate::signal::listen::bands::band(id)
         .ok_or_else(|| format!("there is no band called {id}"))?;
     if m.caps.acquisition != crate::hardware::AcquisitionKind::IqSamples {
@@ -495,6 +514,9 @@ fn watch_plan(m: &SdrMetrics, id: &str) -> Result<WatchPlan, String> {
         );
     }
     let rate = m.radio.config_sample_rate;
+    if crate::signal::watch::worker::is_ssb(band) {
+        return ssb_watch_plan(m, band, at_hz);
+    }
     let first = band
         .channels()
         .first()
@@ -519,6 +541,72 @@ fn watch_plan(m: &SdrMetrics, id: &str) -> Result<WatchPlan, String> {
         band,
         centre_hz,
         tuning: setting.resolve(rate)?,
+        ssb: None,
+    })
+}
+
+/// Decide the watch of an amateur band: the radio holding its voice segment
+/// for the station's Region (every Region's with no position) and its
+/// beacon frequency, clear of DC; the listener on `at_hz` when given, where
+/// it is when already on the segment, else on the plan's calling frequency
+/// or the band's opening one, to land on the strongest voice.
+fn ssb_watch_plan(
+    m: &SdrMetrics,
+    band: &'static crate::signal::listen::bands::Band,
+    at_hz: Option<u64>,
+) -> Result<WatchPlan, String> {
+    use crate::signal::watch::worker::{ssb_centre_hz, ssb_watched};
+    let rate = m.radio.config_sample_rate;
+    let watched = ssb_watched(band, m.home.position())
+        .ok_or_else(|| format!("{} is in no band plan", band.title))?;
+    let centre_hz = ssb_centre_hz(watched.lo_hz, watched.hi_hz, rate).round() as u64;
+    for (what, hz) in [
+        ("the low edge", watched.segment.lo_hz),
+        ("the high edge", watched.segment.hi_hz),
+    ] {
+        if !m.caps.tunes(hz) {
+            return Err(format!(
+                "{} is out of this radio's reach: its voice segment's {what}, {:.3} MHz, is not a frequency it tunes",
+                band.title,
+                hz as f64 / 1e6
+            ));
+        }
+    }
+    if !m.caps.tunes(centre_hz) {
+        return Err(format!(
+            "{} is watched with the radio at {:.6} MHz, which it does not tune",
+            band.title,
+            centre_hz as f64 / 1e6
+        ));
+    }
+    let on_segment = |hz: u64| (watched.segment.lo_hz..=watched.segment.hi_hz).contains(&hz);
+    let listened = m.listen.tuning.filter(|t| on_segment(t.hz));
+    let calling = watched
+        .marks
+        .iter()
+        .find(|k| k.kind == crate::geo::bandplan::MarkKind::Calling)
+        .map(|k| k.hz);
+    let opening = if on_segment(band.start_hz) {
+        band.start_hz
+    } else {
+        watched.segment.lo_hz
+    };
+    let (hz, stays, lands) = match (at_hz, listened) {
+        (Some(hz), _) => (hz, false, false),
+        (None, Some(t)) => (t.hz, true, false),
+        (None, None) => (calling.unwrap_or(opening), false, true),
+    };
+    let setting = crate::signal::listen::settings::ListenSetting {
+        mode: band.mode,
+        hz,
+        bandwidth_hz: Some(band.bandwidth_hz),
+        deemphasis_us: None,
+    };
+    Ok(WatchPlan {
+        band,
+        centre_hz,
+        tuning: setting.resolve(rate)?,
+        ssb: Some(SsbLanding { stays, lands }),
     })
 }
 
@@ -1083,14 +1171,17 @@ impl Engine {
                     ),
                 }
             }
-            Command::Watch { band: None } => {
+            Command::Watch { band: None, .. } => {
                 self.lock().watch.watch(None);
                 Reply::Applied {
                     detail: "watching no band".to_string(),
                 }
             }
-            Command::Watch { band: Some(id) } => {
-                let decided = match watch_plan(&self.lock(), &id) {
+            Command::Watch {
+                band: Some(id),
+                at_hz,
+            } => {
+                let decided = match watch_plan(&self.lock(), &id, at_hz) {
                     Ok(d) => d,
                     Err(reason) => return Reply::Refused { reason },
                 };
@@ -1101,7 +1192,16 @@ impl Engine {
                 let mut m = self.lock();
                 m.radio.frequency = tuned;
                 m.watch.watch(Some(decided.band));
-                if crate::signal::listen::bands::pieces(decided.band).is_empty() {
+                if let Some(ssb) = decided.ssb {
+                    // An amateur band is listened to where the listener
+                    // chose, never followed; one not on its segment lands
+                    // on the strongest voice once one is found.
+                    m.watch.follow = crate::signal::watch::FollowMode::Lock;
+                    if !ssb.stays {
+                        m.listen.tuning = Some(decided.tuning);
+                    }
+                    m.watch.land = ssb.lands;
+                } else if crate::signal::listen::bands::pieces(decided.band).is_empty() {
                     m.listen.tuning = Some(decided.tuning);
                 } else {
                     // A broadcast band is listened to station by station,
@@ -1825,6 +1925,7 @@ mod tests {
     fn watch(band: Option<&str>) -> Command {
         Command::Watch {
             band: band.map(str::to_string),
+            at_hz: None,
         }
     }
 
@@ -2236,6 +2337,87 @@ mod tests {
         let t = m.listen.tuning.expect("listening");
         assert_eq!(t.mode, crate::signal::listen::ListenMode::Am);
         assert_eq!((t.hz, t.bandwidth_hz), (7_200_000, 9_000.0));
+    }
+
+    /// The HF+ at 912 kS/s holds 20 m's voice segment and its beacon clear
+    /// of DC; the listener goes to the band's opening frequency in USB, to
+    /// land on the strongest voice.
+    #[test]
+    fn watching_twenty_metres_centres_the_segment() {
+        let (engine, bench) = on_hf();
+        engine.lock().caps = Arc::new(
+            crate::state::SdrMetrics::fixture()
+                .airspyhf()
+                .caps
+                .as_ref()
+                .clone(),
+        );
+        let Reply::Applied { detail } = engine.apply(watch(Some("ssb_20"))) else {
+            panic!("refused")
+        };
+        assert!(detail.contains("watching 20 m"), "{detail}");
+        let band = crate::signal::listen::bands::band("ssb_20").unwrap();
+        let m = engine.snapshot();
+        let span = crate::signal::watch::worker::ssb_watched(band, m.home.position()).unwrap();
+        let centre = *bench.tuned.lock().unwrap().last().unwrap() as f64;
+        let usable = crate::signal::watch::USABLE_SPAN * 912_000.0 / 2.0;
+        assert!(centre - usable <= span.lo_hz && span.hi_hz <= centre + usable);
+        assert!(
+            span.lo_hz - centre >= crate::signal::watch::DC_CLEARANCE_HZ,
+            "DC {centre} too near {}",
+            span.lo_hz
+        );
+        assert_eq!(m.watch.follow, crate::signal::watch::FollowMode::Lock);
+        assert!(m.watch.land);
+        let t = m.listen.tuning.expect("listening");
+        assert_eq!(t.mode, crate::signal::listen::ListenMode::Usb);
+        assert_eq!((t.hz, t.bandwidth_hz), (band.start_hz, 2_700.0));
+    }
+
+    #[test]
+    fn a_remembered_frequency_wins() {
+        let (engine, _) = on_hf();
+        let Reply::Applied { .. } = engine.apply(Command::Watch {
+            band: Some("ssb_20".to_string()),
+            at_hz: Some(14_222_000),
+        }) else {
+            panic!("refused")
+        };
+        let m = engine.snapshot();
+        assert_eq!(m.listen.tuning.unwrap().hz, 14_222_000);
+        assert!(!m.watch.land);
+    }
+
+    /// The Airspy R2 starts at 24 MHz: 40 m is refused, and says why.
+    #[test]
+    fn a_band_beyond_the_radio_is_refused_with_its_reason() {
+        let (engine, bench) = on_hf();
+        engine.lock().caps = Arc::new(crate::hardware::native::airspy::caps());
+        let Reply::Refused { reason } = engine.apply(watch(Some("ssb_40"))) else {
+            panic!("applied")
+        };
+        assert!(
+            reason.contains("40 m is out of this radio's reach"),
+            "{reason}"
+        );
+        assert!(bench.tuned.lock().unwrap().is_empty());
+        assert!(engine.snapshot().watch.band.is_none());
+    }
+
+    #[test]
+    fn the_watch_command_carries_a_remembered_frequency() {
+        let c: Command =
+            serde_json::from_str(r#"{"command":"watch","band":"ssb_20","at_hz":14222000}"#)
+                .unwrap();
+        assert_eq!(
+            c,
+            Command::Watch {
+                band: Some("ssb_20".to_string()),
+                at_hz: Some(14_222_000)
+            }
+        );
+        let c: Command = serde_json::from_str(r#"{"command":"watch","band":"pmr446"}"#).unwrap();
+        assert_eq!(c, watch(Some("pmr446")));
     }
 
     #[test]

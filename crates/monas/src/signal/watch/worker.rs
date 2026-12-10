@@ -20,6 +20,14 @@
 //! middle, and the radio's offset there is no station). Each level updates
 //! the band's visit and the listened carrier's last minute, and once, when
 //! the watch began, puts the listener on the band's best station.
+//!
+//! **An amateur band is voices.** It is watched over its voice segment for
+//! the station's Region (every Region's with no position) and its beacon
+//! frequency, at a bin fine enough to see a voice's edge. Each level is a
+//! row for the voice finder, the listened channel's level over two minutes,
+//! and on the beacon frequency the turn each beacon is sending by the
+//! host's clock; the listener is put on the strongest voice once one is
+//! found, when the watch began off the segment.
 
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
@@ -30,18 +38,24 @@ use num_complex::Complex;
 
 use super::LaneCutter;
 use super::{
-    heard, next_channel, watch_centre_hz, BandSpec, BandWatch, FollowMode, Measure, Tracker,
-    CARRIER_HZ, LANE_AUDIO_HZ, REPLY_HOLD_S,
+    dashes, heard, keying_start, next_channel, watch_centre_hz, BandSpec, BandWatch, FollowMode,
+    Measure, Sideband, Signal, SignalKind, Tracker, VoiceFinder, CARRIER_HZ, DC_CLEARANCE_HZ,
+    LANE_AUDIO_HZ, REPLY_HOLD_S, USABLE_SPAN,
 };
+use crate::geo::bandplan::{self, Mark, Segment};
+use crate::geo::itu::{self, Region};
 use crate::hardware::{SampleGeometry, StreamBlock};
 use crate::signal::listen::bands::{pieces, Band};
+use crate::signal::listen::ListenMode;
 use crate::signal::listen::SquelchKind;
 use crate::signal::stream::plan_block;
 use crate::sked::airports::{self, Desk};
+use crate::sked::ncdxf;
 use crate::sked::Broadcast;
 use crate::state::overs::OverStore;
 use crate::state::watch::{
-    keep_minute, BandHistory, Carrier, Visit, CARRIER_HEARD_DB, HISTORY_S, LIT_AT_DB,
+    keep_last, keep_minute, BandHistory, BeaconHeard, Carrier, Visit, CARRIER_HEARD_DB, HISTORY_S,
+    LIT_AT_DB, TWO_MINUTES_S,
 };
 use crate::state::SdrMetrics;
 
@@ -103,7 +117,17 @@ struct Session {
     /// The last break in the stream, seconds of it: an over the log carries
     /// across it is kept again from there.
     break_s: f64,
+    /// The middle of the band as the band watch was built for it, Hz.
+    spec_mid_hz: f64,
+    /// An amateur band's voices, listened channel and beacon.
+    ssb: Option<SsbWatch>,
+    /// The levels summed so far for the history's next row, and how many,
+    /// on a band whose rows each average several.
+    averaging: Option<(Vec<f64>, usize)>,
 }
+
+/// The most the band's history holds, bytes.
+const HISTORY_BYTES: f64 = 32e6;
 
 /// The sound kept before and after an over, seconds.
 const MARGIN_S: f64 = 0.3;
@@ -278,6 +302,7 @@ struct Asked {
     open_db: f64,
     lit_at_default: bool,
     listened_hz: Option<u64>,
+    listened_mode: Option<ListenMode>,
     tone_hz: Option<f32>,
     land: bool,
     position: Option<(f64, f64)>,
@@ -301,6 +326,9 @@ impl Session {
             minute_of: None,
             lanes: None,
             break_s: 0.0,
+            spec_mid_hz: 0.0,
+            ssb: None,
+            averaging: None,
         }
     }
 
@@ -338,6 +366,7 @@ impl Session {
                 open_db,
                 lit_at_default,
                 listened_hz: m.listen.tuning.map(|t| t.hz),
+                listened_mode: m.listen.tuning.map(|t| t.mode),
                 tone_hz: m.listen.heard.as_ref().and_then(|h| h.tone_hz),
                 land: m.watch.land,
                 position: m.home.position(),
@@ -361,8 +390,12 @@ impl Session {
 
         // A desk's frequencies are its channels; None is a frequency that
         // is no channel, never watched.
+        // An amateur band has no channels: its voices are found where they
+        // are.
+        let ssb = is_ssb(asked.band);
         let hz_of: Vec<Option<u64>> = match &asked.desk {
             Some(d) => d.freqs.iter().map(|f| f.hz).collect(),
+            None if ssb => Vec::new(),
             None => asked.band.channels().iter().map(|c| Some(c.hz)).collect(),
         };
         let watched = (asked.band.id, asked.since, hz_of.len());
@@ -372,16 +405,22 @@ impl Session {
             self.band = None;
             self.clock_s = 0.0;
             self.history = BandHistory::default();
+            self.ssb = None;
         }
         let key = (asked.band.id, b.centre_hz, b.rate_hz.to_bits(), hz_of.len());
         if self.band.as_ref().map(|(k, _)| *k) != Some(key) {
             let spec = match &asked.desk {
                 Some(d) => spec_of_desk(d, b.centre_hz as f64, b.rate_hz),
+                None if ssb => {
+                    spec_of_ssb(asked.band, asked.position, b.centre_hz as f64, b.rate_hz)
+                }
                 None => spec_of(asked.band),
             };
             let Some(spec) = spec else {
                 return;
             };
+            self.spec_mid_hz = (spec.lo_hz + spec.hi_hz) / 2.0;
+            self.ssb = None;
             self.end_lanes(&asked.overs);
             let width_hz = spec.channel_width_hz;
             let watch = BandWatch::new(spec, b.centre_hz as f64, b.rate_hz);
@@ -466,6 +505,11 @@ impl Session {
             .filter(|left| *left > 0.0);
         let shortwave = (!pieces(asked.band).is_empty())
             .then(|| self.carriers(&asked, &levels, b.centre_hz, bin_hz, listened, at_s));
+        let voices = if ssb {
+            self.voices(&asked, &levels, b.centre_hz as f64, b.rate_hz, bin_hz, at_s)
+        } else {
+            None
+        };
         let published = Arc::new(
             self.log
                 .as_ref()
@@ -497,6 +541,22 @@ impl Session {
                 if let Some(ch) = sw.land {
                     if m.listen.tuning.map(|t| t.hz) == asked.listened_hz {
                         let _ = crate::engine::command::retune_within_span(&mut m, channels[ch].hz);
+                    }
+                }
+            }
+        }
+        if let Some(v) = voices {
+            m.watch.visits.insert(asked.band.id, v.visit);
+            m.watch.signals = Arc::new(v.signals);
+            m.watch.floor = Arc::new(v.floor);
+            m.watch.listened_two = v.listened_two;
+            m.watch.beacon = v.beacon;
+            m.watch.window = Some(v.window);
+            if asked.land && m.watch.land && (v.land.is_some() || v.land_given_up) {
+                m.watch.land = false;
+                if let Some(hz) = v.land {
+                    if m.listen.tuning.map(|t| t.hz) == asked.listened_hz {
+                        let _ = crate::engine::command::retune_within_span(&mut m, hz);
                     }
                 }
             }
@@ -576,22 +636,281 @@ impl Session {
         }
     }
 
-    /// Keep a level's spectrum as the history's newest row, `row_s` of the
-    /// stream long. Rows of another width or length (the radio's rate
-    /// changed) start the history again.
+    /// Keep a level's spectrum, `row_s` of the stream long, in the
+    /// history's newest row. A band too wide for [`HISTORY_BYTES`] at a row
+    /// a level has its levels averaged a few to a row, so the history keeps
+    /// its bin and its length and gives up time detail. Rows of another
+    /// width or length (the radio's rate changed) start the history again.
     fn keep(&mut self, spectrum: &[f32], row_s: f64) {
+        let levels_kept = HISTORY_S / row_s;
+        let bytes = levels_kept * std::mem::size_of_val(spectrum) as f64;
+        let per_row = ((bytes / HISTORY_BYTES).ceil() as usize).max(1);
+        let row_s = row_s * per_row as f64;
         let h = &mut self.history;
         if h.row_s != row_s || h.rows.front().is_some_and(|r| r.len() != spectrum.len()) {
             *h = BandHistory {
                 row_s,
                 rows: Arc::default(),
             };
+            self.averaging = None;
         }
+        let row = if per_row == 1 {
+            spectrum.to_vec()
+        } else {
+            let (sum, n) = self
+                .averaging
+                .get_or_insert_with(|| (vec![0.0; spectrum.len()], 0));
+            for (s, &v) in sum.iter_mut().zip(spectrum) {
+                *s += 10f64.powf(f64::from(v) / 10.0);
+            }
+            *n += 1;
+            if *n < per_row {
+                return;
+            }
+            let (sum, n) = self.averaging.take().unwrap_or_default();
+            sum.iter()
+                .map(|p| (10.0 * (p / n.max(1) as f64).max(1e-20).log10()) as f32)
+                .collect()
+        };
         // A copy only while the state still holds the last one.
         let rows = Arc::make_mut(&mut h.rows);
-        rows.push_back(spectrum.to_vec());
+        rows.push_back(row);
         while rows.len() as f64 * row_s > HISTORY_S {
             rows.pop_front();
+        }
+    }
+}
+
+/// What an amateur band's watch carries from one level to the next.
+struct SsbWatch {
+    finder: VoiceFinder,
+    row_len: usize,
+    beacon: Option<BeaconTrack>,
+    listened_two: std::collections::VecDeque<(f64, f64)>,
+    listened_of: Option<u64>,
+    /// The host's clock when the stream's clock was at nought, Unix
+    /// seconds: what a level is dated by against the beacons' rotation.
+    wall0_s: Option<f64>,
+}
+
+/// What an amateur band's level comes to, worked out with no lock held.
+struct Voices {
+    signals: Vec<Signal>,
+    floor: Vec<f32>,
+    listened_two: std::collections::VecDeque<(f64, f64)>,
+    beacon: Option<BeaconHeard>,
+    window: (f64, f64),
+    visit: Visit,
+    /// The strongest voice, to land on.
+    land: Option<u64>,
+    /// No voice was found in time to land on.
+    land_given_up: bool,
+}
+
+/// The sideband a listener in `mode` hears voices in; None for any other
+/// mode.
+fn sideband_of(mode: ListenMode) -> Option<Sideband> {
+    match mode {
+        ListenMode::Lsb => Some(Sideband::Lower),
+        ListenMode::Usb => Some(Sideband::Upper),
+        _ => None,
+    }
+}
+
+impl Session {
+    /// The voices of an amateur band's level, the listened channel, the
+    /// beacon, the visit, and where to land.
+    fn voices(
+        &mut self,
+        asked: &Asked,
+        levels: &super::Levels,
+        centre_hz: f64,
+        rate_hz: f64,
+        bin_hz: f64,
+        at_s: f64,
+    ) -> Option<Voices> {
+        let span = ssb_watched(asked.band, asked.position)?;
+        let (lo, hi) = usable_span(centre_hz, rate_hz);
+        let window = (
+            (span.segment.lo_hz as f64).max(lo),
+            (span.segment.hi_hz as f64).min(hi),
+        );
+        let row = &levels.spectrum_dbfs;
+        let n = row.len();
+        if n == 0 {
+            return None;
+        }
+        let row_lo_hz = self.spec_mid_hz - ((n - 1) / 2) as f64 * bin_hz;
+        let sideband = asked
+            .listened_mode
+            .and_then(sideband_of)
+            .unwrap_or(match asked.band.mode {
+                crate::signal::listen::settings::Demodulation::Lsb => Sideband::Lower,
+                _ => Sideband::Upper,
+            });
+        let st = match &mut self.ssb {
+            Some(st) if st.row_len == n => st,
+            slot => slot.insert(SsbWatch {
+                finder: VoiceFinder::new(row_lo_hz, bin_hz, n, sideband),
+                row_len: n,
+                beacon: None,
+                listened_two: std::collections::VecDeque::new(),
+                listened_of: None,
+                wall0_s: None,
+            }),
+        };
+        st.finder.set_sideband(sideband);
+        st.finder.push(row, at_s);
+        let floor = st.finder.floor();
+        let bin_of = |hz: f64| ((hz - row_lo_hz) / bin_hz).round();
+        // dB over the floor, averaged over the bins from `a` to `b` Hz.
+        let over = |a: f64, b: f64| -> Option<f64> {
+            let (i, j) = (bin_of(a).max(0.0) as usize, bin_of(b).min(n as f64 - 1.0));
+            if j < 0.0 || (i as f64) > j {
+                return None;
+            }
+            let k = (i..=j as usize)
+                .map(|i| 10f64.powf(f64::from(row[i] - floor[i]) / 10.0))
+                .collect::<Vec<_>>();
+            Some(10.0 * (k.iter().sum::<f64>() / k.len() as f64).log10())
+        };
+
+        let listened = asked
+            .listened_hz
+            .filter(|&hz| (window.0..=window.1).contains(&(hz as f64)));
+        if listened != st.listened_of {
+            st.listened_two.clear();
+            st.listened_of = listened;
+        }
+        if let Some(hz) = listened {
+            let hz = hz as f64;
+            let (a, b) = match sideband {
+                Sideband::Upper => (hz + VOICE_LO_HZ, hz + VOICE_HI_HZ),
+                Sideband::Lower => (hz - VOICE_HI_HZ, hz - VOICE_LO_HZ),
+            };
+            if let Some(db) = over(a, b) {
+                keep_last(&mut st.listened_two, at_s, db, TWO_MINUTES_S);
+            }
+        }
+
+        let held = span
+            .beacon_hz
+            .filter(|&b| (lo..=hi).contains(&(b as f64)) && bin_of(b as f64) >= 0.0);
+        match held {
+            Some(freq) => {
+                let wall0 = *st.wall0_s.get_or_insert_with(|| unix_s() - at_s);
+                let f = freq as f64;
+                let i = bin_of(f - BEACON_READ_HZ).max(0.0) as usize;
+                let j = (bin_of(f + BEACON_READ_HZ) as usize).min(n - 1);
+                let db = (i..=j)
+                    .map(|i| f64::from(row[i] - floor[i]))
+                    .fold(f64::MIN, f64::max);
+                let track = st.beacon.get_or_insert_with(|| BeaconTrack::new(freq));
+                track.push(wall0 + at_s, db);
+            }
+            None => st.beacon = None,
+        }
+
+        let signals: Vec<Signal> = st
+            .finder
+            .signals()
+            .iter()
+            .filter(|s| (window.0..=window.1).contains(&s.carrier_hz))
+            .copied()
+            .collect();
+        let voices = signals.iter().filter(|s| s.kind == SignalKind::Voice);
+        let land = (asked.land && at_s >= LAND_FROM_S)
+            .then(|| {
+                voices
+                    .clone()
+                    .max_by(|a, b| a.snr_db.total_cmp(&b.snr_db))
+                    .map(|v| v.carrier_hz.round() as u64)
+            })
+            .flatten();
+        Some(Voices {
+            visit: Visit {
+                heard: voices.count(),
+                at: SystemTime::now(),
+            },
+            land,
+            land_given_up: at_s >= LAND_WAIT_S,
+            floor: floor.to_vec(),
+            listened_two: st.listened_two.clone(),
+            beacon: st.beacon.as_ref().map(|b| b.heard.clone()),
+            window,
+            signals,
+        })
+    }
+}
+
+/// How many of the last turns heard the clock is read from.
+const STARTS_KEPT: usize = 9;
+
+/// A beacon frequency followed turn by turn.
+struct BeaconTrack {
+    /// The turn being heard: the beacon and when it began, by the host.
+    turn: Option<(usize, i64)>,
+    /// Its levels: seconds into it, dB over the floor.
+    levels: Vec<(f64, f64)>,
+    /// When the keying began in the last turns heard, seconds off the
+    /// host's clock.
+    starts: std::collections::VecDeque<f64>,
+    heard: BeaconHeard,
+}
+
+impl BeaconTrack {
+    fn new(freq_hz: u64) -> Self {
+        Self {
+            turn: None,
+            levels: Vec::new(),
+            starts: std::collections::VecDeque::new(),
+            heard: BeaconHeard {
+                freq_hz,
+                ..BeaconHeard::default()
+            },
+        }
+    }
+
+    /// The level `db` over the floor at `utc_s`, Unix seconds by the host.
+    fn push(&mut self, utc_s: f64, db: f64) {
+        let Some(turn) = ncdxf::sending(self.heard.freq_hz, utc_s.floor() as i64) else {
+            return;
+        };
+        if self.turn != Some(turn) {
+            self.close();
+            self.turn = Some(turn);
+        }
+        self.levels.push((utc_s - turn.1 as f64, db));
+    }
+
+    /// The turn is over: when its call began and the dashes after it. A
+    /// turn heard only in part says neither; one whose call was not heard
+    /// beginning has no dash of its own.
+    fn close(&mut self) {
+        let Some((beacon, start)) = self.turn.take() else {
+            return;
+        };
+        let levels = std::mem::take(&mut self.levels);
+        let slot = ncdxf::SLOT_S as f64;
+        let whole = levels.first().is_some_and(|l| l.0 <= 1.0)
+            && levels.last().is_some_and(|l| l.0 >= slot - 1.0);
+        if !whole {
+            return;
+        }
+        let call = keying_start(&levels);
+        let own = call.map_or(&levels[..0], |k| {
+            &levels[levels.iter().position(|l| l.0 >= k).unwrap_or(levels.len())..]
+        });
+        self.heard.slots.insert(beacon, (start, dashes(own)));
+        if let Some(k) = call {
+            let off = if k > slot / 2.0 { k - slot } else { k };
+            self.starts.push_back(off);
+            while self.starts.len() > STARTS_KEPT {
+                self.starts.pop_front();
+            }
+            let mut sorted: Vec<f64> = self.starts.iter().copied().collect();
+            sorted.sort_by(f64::total_cmp);
+            self.heard.clock_off_s = Some(sorted[sorted.len() / 2]);
         }
     }
 }
@@ -700,6 +1019,110 @@ fn spec_of_desk(desk: &Desk, centre_hz: f64, rate_hz: f64) -> Option<BandSpec> {
 pub fn centre_for_band(band: &'static Band, rate_hz: f64) -> Option<f64> {
     let (lo, hi) = band.edges()?;
     Some(watch_centre_hz(lo, hi, rate_hz))
+}
+
+/// An amateur band's bin, Hz: fine enough to place a voice's edge to
+/// 100 Hz and to see a beacon's dashes on their own.
+const SSB_BIN_HZ: f64 = 50.0;
+/// How far either side of the beacon frequency is watched, Hz.
+const BEACON_SPAN_HZ: f64 = 500.0;
+/// How near the beacon frequency its keying is read, Hz.
+const BEACON_READ_HZ: f64 = 50.0;
+/// When the watch lands on the strongest voice, seconds of the stream:
+/// not before the finder has had the time to list every voice on the air
+/// (its floor settled and each standing a second), and not after the
+/// listener has waited long enough on where the command put it.
+const LAND_FROM_S: f64 = 4.0;
+const LAND_WAIT_S: f64 = 10.0;
+/// Where a single sideband voice sits from its suppressed carrier, Hz.
+const VOICE_LO_HZ: f64 = 300.0;
+const VOICE_HI_HZ: f64 = 2_700.0;
+
+/// Whether `band` is one of the amateur SSB bands.
+pub fn is_ssb(band: &Band) -> bool {
+    bandplan::phone(band.id, Region::One).is_some()
+}
+
+/// What an amateur band's watch covers.
+#[derive(Clone, Copy, Debug)]
+pub struct SsbSpan {
+    /// The voice segment: the Region's, or every Region's with none known.
+    pub segment: Segment,
+    /// The Region's marks; none with no Region known.
+    pub marks: &'static [Mark],
+    /// The band's beacon frequency, when it has one.
+    pub beacon_hz: Option<u64>,
+    /// From the lower of the segment and the beacon to the higher, Hz.
+    pub lo_hz: f64,
+    pub hi_hz: f64,
+}
+
+/// What watching `band` covers for a station at `position`.
+pub fn ssb_watched(band: &Band, position: Option<(f64, f64)>) -> Option<SsbSpan> {
+    let region = position.map(|(lat, lon)| itu::region(lat, lon));
+    let segment = match region {
+        Some(r) => bandplan::phone(band.id, r)?,
+        None => bandplan::widest(band.id)?,
+    };
+    let marks = region.map_or(&[][..], |r| bandplan::marks(band.id, r));
+    let (band_lo, band_hi) = bandplan::band_edges(band.id, region.unwrap_or(Region::One))?;
+    let beacon_hz = ncdxf::FREQS_HZ
+        .iter()
+        .copied()
+        .find(|f| (band_lo..=band_hi).contains(f));
+    let (mut lo_hz, mut hi_hz) = (segment.lo_hz as f64, segment.hi_hz as f64);
+    if let Some(b) = beacon_hz {
+        lo_hz = lo_hz.min(b as f64 - BEACON_SPAN_HZ);
+        hi_hz = hi_hz.max(b as f64 + BEACON_SPAN_HZ);
+    }
+    Some(SsbSpan {
+        segment,
+        marks,
+        beacon_hz,
+        lo_hz,
+        hi_hz,
+    })
+}
+
+/// Where the radio sits to watch `lo_hz` to `hi_hz` at `rate_hz`: clear of
+/// DC, and when that leaves too little room, over the low part of it, where
+/// the beacon and the long-distance calls are.
+pub fn ssb_centre_hz(lo_hz: f64, hi_hz: f64, rate_hz: f64) -> f64 {
+    let usable = USABLE_SPAN * rate_hz / 2.0;
+    let room = usable - DC_CLEARANCE_HZ;
+    let hi = if room > 0.0 {
+        hi_hz.min(lo_hz + room)
+    } else {
+        hi_hz.min(lo_hz + 2.0 * usable)
+    };
+    watch_centre_hz(lo_hz, hi, rate_hz)
+}
+
+/// The radio's usable span around `centre_hz`, Hz.
+fn usable_span(centre_hz: f64, rate_hz: f64) -> (f64, f64) {
+    let usable = USABLE_SPAN * rate_hz / 2.0;
+    (centre_hz - usable, centre_hz + usable)
+}
+
+/// An amateur band as the band watch takes it: what it covers, as far as
+/// the radio's usable span holds it, with no channels.
+fn spec_of_ssb(
+    band: &'static Band,
+    position: Option<(f64, f64)>,
+    centre_hz: f64,
+    rate_hz: f64,
+) -> Option<BandSpec> {
+    let span = ssb_watched(band, position)?;
+    let (lo, hi) = usable_span(centre_hz, rate_hz);
+    let (lo_hz, hi_hz) = (span.lo_hz.max(lo), span.hi_hz.min(hi));
+    (hi_hz > lo_hz).then(|| BandSpec {
+        lo_hz,
+        hi_hz,
+        channels_hz: Vec::new(),
+        channel_width_hz: band.bandwidth_hz,
+        bin_hz: SSB_BIN_HZ,
+        measure: Measure::Channel,
+    })
 }
 
 #[cfg(test)]
@@ -838,6 +1261,224 @@ mod tests {
             }
         }
         iq
+    }
+
+    /// An amateur band watched with the radio at `centre`, the listener
+    /// put on 14 125 kHz in USB and to land.
+    fn on_ssb(id: &str, centre: u64) -> SdrMetrics {
+        let mut m = SdrMetrics::fixture();
+        m.radio.frequency = centre;
+        m.radio.config_sample_rate = RATE;
+        m.watch.watch(crate::signal::listen::bands::band(id));
+        m.watch.follow = FollowMode::Lock;
+        m.watch.land = true;
+        m.listen.tuning = Some(ListenTuning {
+            mode: ListenMode::Usb,
+            hz: 14_125_000,
+            bandwidth_hz: 2_700.0,
+            deemphasis: Deemphasis::Us50,
+        });
+        m
+    }
+
+    /// Noise; upper sideband voices at (suppressed carrier Hz, dB over the
+    /// floor of 100 Hz), each a tone every 100 Hz from 300 to 2700 Hz over
+    /// it, keyed on and off at about a syllable's rate; and steady carriers
+    /// at (Hz, the same dB).
+    fn ssb_air(
+        centre: u64,
+        voices: &[(f64, f64)],
+        carriers: &[(f64, f64)],
+        secs: f64,
+    ) -> Vec<Complex<f32>> {
+        let n = (secs * RATE) as usize;
+        let mut rng = crate::signal::dsp::testkit::Rng::new(11);
+        let mut iq = rng.noise(n, 1e-6);
+        // The noise in 100 Hz, and the amplitude a tone needs to stand
+        // `db` over it.
+        let amp = |db: f64| (1e-6 * 100.0 / RATE * 10f64.powf(db / 10.0)).sqrt();
+        let mut tones: Vec<(f64, f64, Option<f64>)> = Vec::new();
+        for (v, &(hz, db)) in voices.iter().enumerate() {
+            for k in 0..25 {
+                tones.push((hz + 300.0 + 100.0 * k as f64, amp(db), Some(v as f64 * 1.7)));
+            }
+        }
+        for &(hz, db) in carriers {
+            tones.push((hz, amp(db), None));
+        }
+        for (k, &(hz, a, keyed)) in tones.iter().enumerate() {
+            let step = Complex::from_polar(1.0, TAU * (hz - centre as f64) / RATE);
+            let mut z = Complex::from_polar(a, k as f64 * 2.4);
+            for (i, s) in iq.iter_mut().enumerate() {
+                let on = keyed.is_none_or(|seed| {
+                    let t = i as f64 / RATE;
+                    (TAU * 1.25 * t + seed).sin() > -0.3
+                });
+                if on {
+                    *s += Complex::new(z.re as f32, z.im as f32);
+                }
+                z *= step;
+            }
+        }
+        iq
+    }
+
+    #[test]
+    fn the_listener_lands_on_the_strongest_voice() {
+        let centre = 14_000_000;
+        let iq = ssb_air(
+            centre,
+            &[(14_195_000.0, 30.0), (14_240_000.0, 25.0)],
+            &[],
+            5.0,
+        );
+        let m = run(on_ssb("ssb_20", centre), &blocks(&iq, centre));
+        let voices: Vec<_> = m
+            .watch
+            .signals
+            .iter()
+            .filter(|s| s.kind == SignalKind::Voice)
+            .collect();
+        assert_eq!(voices.len(), 2, "{:?}", m.watch.signals);
+        let landed = m.listen.tuning.unwrap().hz;
+        assert!(landed.abs_diff(14_195_000) <= 100, "{landed}");
+        assert!(!m.watch.land);
+        assert_eq!(m.watch.beacon.map(|b| b.freq_hz), Some(14_100_000));
+        assert!(!m.watch.floor.is_empty());
+    }
+
+    #[test]
+    fn a_carrier_is_never_a_landing() {
+        let centre = 14_000_000;
+        let iq = ssb_air(centre, &[], &[(14_200_000.0, 30.0)], 5.0);
+        let m = run(on_ssb("ssb_20", centre), &blocks(&iq, centre));
+        assert!(
+            m.watch
+                .signals
+                .iter()
+                .any(|s| s.kind == SignalKind::Carrier),
+            "{:?}",
+            m.watch.signals
+        );
+        assert_eq!(m.listen.tuning.unwrap().hz, 14_125_000);
+        assert!(m.watch.land, "still looking for a voice");
+    }
+
+    #[test]
+    fn the_visit_counts_voices_not_carriers() {
+        let centre = 14_000_000;
+        let iq = ssb_air(
+            centre,
+            &[(14_240_000.0, 25.0)],
+            &[(14_200_000.0, 30.0)],
+            4.0,
+        );
+        let m = run(on_ssb("ssb_20", centre), &blocks(&iq, centre));
+        assert_eq!(m.watch.visits.get("ssb_20").map(|v| v.heard), Some(1));
+        assert_eq!(m.watch.signals.len(), 2, "{:?}", m.watch.signals);
+    }
+
+    /// 10 m on a radio of 1 MS/s: the window ends where the usable span
+    /// does, a voice past it is not listed, one inside it is.
+    #[test]
+    fn ten_metres_on_a_narrow_radio_keeps_the_window() {
+        let band = crate::signal::listen::bands::band("ssb_10").unwrap();
+        let fixture = SdrMetrics::fixture();
+        let span = ssb_watched(band, fixture.home.position()).unwrap();
+        let centre = ssb_centre_hz(span.lo_hz, span.hi_hz, RATE).round() as u64;
+        let edge = centre as f64 + USABLE_SPAN * RATE / 2.0;
+        let iq = ssb_air(
+            centre,
+            &[(edge - 60_000.0, 25.0), (edge + 50_000.0, 25.0)],
+            &[],
+            4.0,
+        );
+        let m = run(on_ssb("ssb_10", centre), &blocks(&iq, centre));
+        let (lo, hi) = m.watch.window.expect("a window");
+        assert!(hi < 29_000_000.0 && (hi - edge).abs() < 1.0, "{lo}..{hi}");
+        assert!(
+            m.watch.signals.iter().all(|s| s.carrier_hz <= hi),
+            "{:?}",
+            m.watch.signals
+        );
+        assert_eq!(m.watch.signals.len(), 1, "{:?}", m.watch.signals);
+    }
+
+    /// The radio moved up so that 14 100 kHz is out of its span: no beacon,
+    /// and the window starts where the span does.
+    #[test]
+    fn the_beacon_is_absent_outside_the_window() {
+        let centre = 14_600_000;
+        let iq = ssb_air(centre, &[], &[], 1.0);
+        let m = run(on_ssb("ssb_20", centre), &blocks(&iq, centre));
+        assert_eq!(m.watch.beacon, None);
+        let (lo, _) = m.watch.window.expect("a window");
+        assert_eq!(lo, centre as f64 - USABLE_SPAN * RATE / 2.0);
+    }
+
+    /// 900 kHz of 10 m at 50 Hz would be 43 MB a minute: two levels are
+    /// averaged to a row, the bin kept, the history under its budget.
+    #[test]
+    fn a_wide_band_keeps_its_history_under_its_budget() {
+        let mut session = Session::new(geometry());
+        for i in 0..1300 {
+            let db = if i % 2 == 0 { -100.0 } else { -97.0 };
+            session.keep(&vec![db; 18_000], 0.1);
+        }
+        let h = &session.history;
+        assert!((h.row_s - 0.2).abs() < 1e-9, "{}", h.row_s);
+        assert_eq!(h.rows.front().map(Vec::len), Some(18_000));
+        assert!(h.rows.len() as f64 * 18_000.0 * 4.0 <= HISTORY_BYTES);
+        // The mean power of -100 and -97 dB.
+        let mean = 10.0 * ((1e-10 + 10f64.powf(-9.7)) / 2.0).log10();
+        assert!(
+            (f64::from(h.rows[0][0]) - mean).abs() < 0.01,
+            "{}",
+            h.rows[0][0]
+        );
+    }
+
+    /// Six turns on 14 100 kHz, every beacon heard, keyed 2.4 s after the
+    /// host's clock says each turn began, so each turn's last dash runs
+    /// into the next: the clock is measured, and each turn by the host's
+    /// clock holds only three dashes of its own (which is why a screen
+    /// stops naming them once the clock is off).
+    #[test]
+    fn a_clock_two_seconds_off_is_measured() {
+        // A whole number of three-minute cycles from 00:00 UTC.
+        let base: i64 = 180 * 10_000_000;
+        let mut keyed: Vec<(f64, f64)> = Vec::new();
+        for turn in 0..7 {
+            let mut t = (base + 10 * turn) as f64 + 2.4;
+            for k in 0..14 {
+                let len = if k % 3 == 0 { 0.165 } else { 0.055 };
+                keyed.push((t, t + len));
+                t += len + 0.11;
+            }
+            t += 0.4;
+            for _ in 0..4 {
+                keyed.push((t, t + 1.0));
+                t += 1.3;
+            }
+        }
+        let mut track = BeaconTrack::new(14_100_000);
+        for i in 0..650 {
+            let at = base as f64 + 0.05 + i as f64 * 0.1;
+            let on = keyed.iter().any(|(a, b)| at >= *a && at < *b);
+            track.push(at, if on { 25.0 } else { 0.0 });
+        }
+        let off = track.heard.clock_off_s.expect("measured");
+        assert!((off - 2.4).abs() <= 0.2, "{off}");
+        assert!(track.heard.slots.len() >= 5, "{:?}", track.heard.slots);
+        assert!(
+            track
+                .heard
+                .slots
+                .values()
+                .all(|s| s.1 == [true, true, true, false]),
+            "{:?}",
+            track.heard.slots
+        );
     }
 
     #[test]
