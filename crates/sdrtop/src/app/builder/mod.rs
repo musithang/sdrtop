@@ -209,6 +209,21 @@ impl App {
                 .as_deref()
                 .and_then(crate::signal::listen::bands::band)
                 .filter(|b| !crate::signal::listen::bands::pieces(b).is_empty());
+            // The amateur band last chosen, and where it listened on each,
+            // when they still are amateur bands.
+            let ssb = |id: &str| {
+                crate::signal::listen::bands::band(id)
+                    .filter(|b| crate::signal::watch::worker::is_ssb(b))
+            };
+            ui.ham_choice = cfg.tui.ham.band.as_deref().and_then(ssb);
+            ui.ham_tunings = cfg
+                .tui
+                .ham
+                .bands
+                .iter()
+                .filter(|(id, _)| ssb(id).is_some())
+                .map(|(id, t)| (id.clone(), t.clone()))
+                .collect();
         }
 
         let core = device

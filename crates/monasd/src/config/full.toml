@@ -43,6 +43,14 @@ rays = false
 this_band = true
 window = "15 min"
 
+[ham]
+band = "ssb_40"
+
+[ham.bands.ssb_40]
+hz = 7145000
+sideband = "LSB"
+width = 2700.0
+
 [monasd]
 addresses = "masked"
 job = "occupancy"

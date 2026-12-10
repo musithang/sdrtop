@@ -32,7 +32,8 @@ const GUTTER: u16 = 6;
 const OVERVIEW_LINE_S: f64 = 0.5;
 const LOUPE_LINE_S: f64 = 0.25;
 /// The top of the colours, dB over the floor.
-pub(crate) const CONTRAST_TOP_DB: f32 = 30.0;
+#[cfg(test)]
+const CONTRAST_TOP_DB: f32 = 30.0;
 
 /// The rows of the panel's parts in an inner area `h` rows tall: the plan
 /// strip, the voices, the overview, its scale, the rule, the loupe and its
@@ -104,6 +105,8 @@ struct Source<'a> {
     first_hz: f64,
     bin_hz: f64,
     floor: &'a [f32],
+    /// How far over the floor the top colour is reached, dB.
+    top_db: f32,
 }
 
 impl Source<'_> {
@@ -266,7 +269,7 @@ fn falls(
     let dim = Style::default().fg(theme.stale);
     let depth = ColorDepth::detect();
     let lines = src.lines(line_s, rows as usize * 2);
-    let colour = |over: f32| magnitude_to_color_themed(over, 0.0, CONTRAST_TOP_DB, depth, theme);
+    let colour = |over: f32| magnitude_to_color_themed(over, 0.0, src.top_db, depth, theme);
     let (have_lo, have_hi) = src.span();
     for r in 0..rows {
         let ry = y + r;
@@ -411,6 +414,7 @@ impl Panel for HamWaterfallPanel {
                 first_hz,
                 bin_hz,
                 floor: &state.watch.floor,
+                top_db: state.ui.ham_contrast_db,
             },
             _ => {
                 say(buf, "not measured yet");
@@ -662,6 +666,7 @@ mod tests {
             first_hz: m.watch.grid.unwrap().0,
             bin_hz: m.watch.grid.unwrap().1,
             floor: &m.watch.floor,
+            top_db: CONTRAST_TOP_DB,
         };
         let newest = &src.lines(LOUPE_LINE_S, 1)[0];
         let lo = loupe.lo_hz + f64::from(quiet - loupe.x0) * loupe.hz_per_cell();

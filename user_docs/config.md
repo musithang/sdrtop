@@ -79,6 +79,14 @@ band = "sw_31"             # the band the shortwave screen was last on
 [airband]
 airport = "LOWW"           # the airport the airband screen was last on
 
+[ham]
+band = "ssb_40"            # the band the ham voice screen was last on
+
+[ham.bands.ssb_40]         # where it listened on 40 m
+hz       = 7145000
+sideband = "LSB"
+width    = 2700.0
+
 [record]
 max_seconds = 60.0         # an IQ recording stops at whichever limit comes first
 max_gb      = 4.0          # see recording.md
@@ -132,6 +140,13 @@ its default; the rest of the block still counts.
 the arrows or a click. A band your region doesn't have still opens, since
 the id is all sdrtop keeps; an id that isn't a shortwave band at all is
 ignored and the screen opens on 41 m.
+
+**`[ham]`** is the band the ham voice screen was last on, by its id
+(`ssb_160`, `ssb_80`, `ssb_40` and so on up to `ssb_2` and `ssb_70`), and under
+`[ham.bands.<id>]` where it listened on each band it has been on: the
+frequency in Hz, `LSB` or `USB`, and the width in Hz. They are written as
+you go; an id that isn't an amateur band is ignored, and without a band the
+screen opens on 20 m, or on the first band your radio can tune.
 
 **`[airband]`** is the airport the airband screen was last on, by its
 ident as OurAirports lists it (`LHBP`, `LOWW`), written once you have
@@ -321,7 +336,7 @@ added by hand, or one a newer version wrote, survives either of them.
 | Blocks | Whose | Written by |
 |---|---|---|
 | `[radio]`, `[sweep]`, `[net]`, `[record]`, `[pager]`, `[station]`, `[ft8]`, `[tinysa]`, `[airspy]`, `[airspyhf]`, `[sdrplay]`, `[plutosky]` | the engine's: the radio and what it measures with | sdrtop on `q`, monasd when it stops |
-| `[display]`, `[theme]`, `[shortwave]`, `[airband]`, `[presets.*]` | the terminal's: how it shows things | sdrtop on `q` |
+| `[display]`, `[theme]`, `[shortwave]`, `[airband]`, `[ham]`, `[presets.*]` | the terminal's: how it shows things | sdrtop on `q` |
 | `[monasd]` | yours | nobody; you edit it |
 
 So a monasd that ran all week in the attic can't reset your layout, and an

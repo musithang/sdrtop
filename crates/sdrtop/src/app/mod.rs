@@ -541,6 +541,37 @@ impl App {
         self.note(line);
     }
 
+    /// On amateur band `band`, listen where the screen last did: the
+    /// frequency, the sideband and the width kept for it.
+    fn listen_as_kept(
+        &self,
+        band: &'static crate::signal::listen::bands::Band,
+        kept: &crate::config::HamBandConfig,
+    ) {
+        use crate::engine::command::{Command, Reply};
+        use crate::signal::listen::settings::{Demodulation, ListenSetting};
+        let Some(core) = self.core.as_ref() else {
+            return;
+        };
+        let mode = if kept.sideband == "LSB" {
+            Demodulation::Lsb
+        } else {
+            Demodulation::Usb
+        };
+        let line = match core.apply(Command::Listen {
+            setting: ListenSetting {
+                mode,
+                hz: kept.hz,
+                bandwidth_hz: Some(kept.width),
+                deemphasis_us: None,
+            },
+        }) {
+            Reply::Applied { detail } => format!("Listen: {}: {detail}", band.title),
+            Reply::Refused { reason } => format!("Listen refused: {reason}"),
+        };
+        self.note(line);
+    }
+
     /// Ask the engine to watch airport `ident`, or the nearest.
     fn watch_airport(&self, ident: Option<&'static str>) {
         use crate::engine::command::{Command, Reply};
@@ -650,7 +681,15 @@ impl App {
         let chooser = if shortwave {
             Some(ui.shortwave_choice)
         } else if ham {
-            Some(ui.ham_choice)
+            // The band chosen; else the layout's, while the radio can tune
+            // it; else the first band it can.
+            let reach = |b: &'static crate::signal::listen::bands::Band| {
+                crate::engine::command::ssb_reach(&m, b).is_ok()
+            };
+            Some(ui.ham_choice.or_else(|| match self.engine.band() {
+                Some(b) if reach(b) => None,
+                _ => crate::signal::listen::bands::ssb().find(|b| reach(b)),
+            }))
         } else {
             None
         };
@@ -661,7 +700,14 @@ impl App {
         );
         if watched.map(|b| b.id) != self.band_watched {
             self.band_watched = watched.map(|b| b.id);
+            // The ham screen goes back to where it last listened on the band.
+            let kept = watched
+                .filter(|_| ham)
+                .and_then(|b| ui.ham_tunings.get(b.id).cloned());
             self.watch_band(watched);
+            if let (Some(b), Some(kept)) = (watched, kept) {
+                self.listen_as_kept(b, &kept);
+            }
         }
         ui.watch_band = watched.filter(|_| self.engine.lists_panel("watch_now"));
         // The airband screen watches its airport the same way; leaving it
@@ -949,6 +995,27 @@ impl App {
             },
             airband: crate::config::AirbandConfig {
                 airport: self.screen.ui.borrow().airband_choice.map(str::to_string),
+            },
+            ham: {
+                let ui = self.screen.ui.borrow();
+                let mut bands = ui.ham_tunings.clone();
+                // Where the screen listens now, if it is on it.
+                let tuning = self
+                    .screen
+                    .m
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .listen
+                    .tuning;
+                if let (Some(b), Some(t)) = (ui.ham_band, tuning) {
+                    if let Some(kept) = crate::app::input::ham_tuning(b, t) {
+                        bands.insert(b.id.to_string(), kept);
+                    }
+                }
+                crate::config::HamConfig {
+                    band: ui.ham_choice.map(|b| b.id.to_string()),
+                    bands,
+                }
             },
             presets: self.user_presets.clone(),
         };

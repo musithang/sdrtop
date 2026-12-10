@@ -319,6 +319,12 @@ pub struct UiState {
     /// How far the ham screen's loupe reaches either side of the listened
     /// frequency, Hz: 5, 12 or 25 kHz.
     pub ham_loupe_hz: u32,
+    /// How far over the floor the ham screen's waterfall reaches its top
+    /// colour, dB: `{` and `}` set it, 30 by default.
+    pub ham_contrast_db: f32,
+    /// Where the ham screen last listened on each band it has been on, by
+    /// the band's id; kept in `[ham.bands]`.
+    pub ham_tunings: std::collections::BTreeMap<String, crate::config::HamBandConfig>,
     /// How far back the band watch's ACTIVITY reaches, seconds: 5, 15 or
     /// 60 minutes.
     pub watch_span_s: u32,
@@ -560,6 +566,8 @@ impl Default for UiState {
             ham_band: None,
             ham_choice: None,
             ham_loupe_hz: 5_000,
+            ham_contrast_db: 30.0,
+            ham_tunings: std::collections::BTreeMap::new(),
             watch_span_s: 900,
             airband_screen: false,
             airband_choice: None,

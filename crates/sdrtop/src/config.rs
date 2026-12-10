@@ -8,7 +8,7 @@
 pub use monas::config::*;
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 use crate::state::WaterfallPalette;
@@ -55,6 +55,32 @@ impl ShortwaveConfig {
     fn is_default(&self) -> bool {
         self.band.is_none()
     }
+}
+
+/// `[ham]`: the band the ham voice screen was last on, by its id
+/// (`ssb_40`), and under `[ham.bands.<id>]` where it listened on each band
+/// it has been on. Written only once one was chosen or listened on.
+#[derive(Deserialize, Serialize, Clone, Debug, Default, PartialEq)]
+pub struct HamConfig {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub band: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub bands: BTreeMap<String, HamBandConfig>,
+}
+
+impl HamConfig {
+    fn is_default(&self) -> bool {
+        self.band.is_none() && self.bands.is_empty()
+    }
+}
+
+/// Where the ham voice screen last listened on one band: the dial
+/// frequency, Hz, the sideband (`LSB` or `USB`) and the width, Hz.
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
+pub struct HamBandConfig {
+    pub hz: u64,
+    pub sideband: String,
+    pub width: f64,
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug)]
@@ -158,6 +184,8 @@ pub struct TuiConfig {
     pub shortwave: ShortwaveConfig,
     #[serde(default, skip_serializing_if = "AirbandConfig::is_default")]
     pub airband: AirbandConfig,
+    #[serde(default, skip_serializing_if = "HamConfig::is_default")]
+    pub ham: HamConfig,
     /// User-defined layout presets, merged into the built-in set at startup.
     /// A preset here with the same name as a built-in overrides it. Preserved
     /// verbatim across save so hand-written presets survive a quit.
@@ -259,7 +287,7 @@ impl SdrtopConfig {
 }
 
 /// The blocks the terminal writes: how it shows what is measured.
-pub const TUI_BLOCKS: &[&str] = &["display", "theme", "shortwave", "airband", "presets"];
+pub const TUI_BLOCKS: &[&str] = &["display", "theme", "shortwave", "airband", "ham", "presets"];
 
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "snake_case")]
@@ -1507,6 +1535,7 @@ panels = [{ name = "spectrum", position = "body" }]
             [
                 "airband",
                 "display",
+                "ham",
                 "monasd",
                 "net",
                 "presets",

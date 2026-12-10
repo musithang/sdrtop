@@ -16,10 +16,12 @@ field falls back to a default rather than refusing to start.
 
 - Radio › Aviation: the frequencies of the nearest airport with a controller from OurAirports watched at once, the sound following whoever talks, every frequency on one timeline, and every over of the session kept in memory to play again (`Shift+R`, `Esc` back to live). The airports within 250 km are offered towers first, closed fields never; the one chosen is kept in `[airband]`.
 - The airband screen's `f` adds a frequency of your own to the airport's, for when OurAirports is behind; `Shift+Del` takes it off.
+- Radio › Ham bands: one screen for sideband voice from 160 m to 10 m and the SSB segments of 2 m and 70 cm, with the band's voices found and listed, the beacons of the NCDXF network, the last two minutes kept to play back (`Shift+R`), a scan from voice to voice (`Shift+B`), and the band and where you listened on each kept in `[ham]`.
 - monasd: `GET /v1/listen/airband`; the `airport`, `custom`, `play_over`, `play_back` and `live` commands.
 
 ### Changed
 
+- The Ham bands screen replaces 2 m FM and 70 cm FM.
 - Radio › Aviation opens the airband screen in place of the Listen screen on the airband; the Listen screen still tunes anywhere on it with `f`.
 
 ## [0.8.3] - 2026-12-05

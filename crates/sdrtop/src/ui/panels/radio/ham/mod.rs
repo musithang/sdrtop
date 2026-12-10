@@ -33,7 +33,6 @@ use crate::engine::view::ham::Ham;
 use crate::engine::view::{Clock, Group};
 
 /// The menu section the ham voice screen is filed under.
-#[cfg(test)]
 pub(crate) const SECTION: &str = "listen_ham";
 /// The screen width from which VOICES stands at the right.
 pub(crate) const VOICES_FROM: u16 = 120;
@@ -41,6 +40,9 @@ pub(crate) const VOICES_FROM: u16 = 120;
 pub(crate) const BEACONS_FROM: (u16, u16) = (170, 38);
 /// The widths NOW offers and `W` walks, Hz.
 pub(crate) const WIDTHS_HZ: [f64; 3] = [2_400.0, 2_700.0, 3_000.0];
+/// The loupe's reach either side of the listened frequency that `z`
+/// walks, Hz.
+pub(crate) const LOUPES_HZ: [u32; 3] = [5_000, 12_000, 25_000];
 
 /// The engine's ham readings, now.
 pub(crate) fn readings(state: &crate::ui::View<'_>) -> Group<Ham> {

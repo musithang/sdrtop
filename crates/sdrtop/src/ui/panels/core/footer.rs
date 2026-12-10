@@ -165,6 +165,21 @@ fn section_group(m: &crate::ui::View<'_>) -> Group {
                 ),
                 // FT8's, the same way.
                 Some('z') if ft8 => format!("[{}] {label}={}", row.key, m.ft8.view.range.label()),
+                Some('z') if m.ui.ham_band.is_some() => {
+                    format!(
+                        "[{}] {label}=\u{b1}{} kHz",
+                        row.key,
+                        m.ui.ham_loupe_hz / 1000
+                    )
+                }
+                Some('u') if m.ui.ham_band.is_some() => {
+                    let side = match m.listen.tuning.map(|t| t.mode) {
+                        Some(crate::signal::listen::ListenMode::Lsb) => "LSB",
+                        Some(crate::signal::listen::ListenMode::Usb) => "USB",
+                        _ => "-",
+                    };
+                    format!("[{}] {label}={side}", row.key)
+                }
                 Some('z') if m.ui.airband_screen => {
                     format!("[{}] {label}={} min", row.key, m.ui.airband_span_s / 60)
                 }
@@ -311,7 +326,10 @@ fn normal_groups(m: &crate::ui::View<'_>, available_width: u16) -> Vec<Group> {
     // one key, one meaning on screen.
     // A stage picked with `,` `.` takes them back, and then they are shown.
     // The shortwave screen's arrows walk the bands the same way.
-    if (m.ui.is_ft8_section() || m.ui.shortwave_band.is_some() || m.ui.airband_screen)
+    if (m.ui.is_ft8_section()
+        || m.ui.shortwave_band.is_some()
+        || m.ui.ham_band.is_some()
+        || m.ui.airband_screen)
         && m.ui.gain_stage.is_none()
     {
         radio.retain(|item| !item.starts_with("[\u{2191}\u{2193}]"));
@@ -1207,6 +1225,41 @@ mod tests {
         ui.section = "listen_air".to_string();
         let groups = normal_groups(&crate::ui::View::new(&m, &ui), 200);
         assert!(!groups.iter().flatten().any(|i| i.contains("station")));
+    }
+
+    /// **The ham footer names its keys**, with the loupe's reach beside
+    /// `Z`, and the gain gives up the arrows there as on shortwave.
+    #[test]
+    fn the_ham_footer_names_its_keys() {
+        let m = SdrMetrics::fixture();
+        let ui = crate::ui::UiState {
+            active_preset: "listen_ham".to_string(),
+            section: "listen_ham".to_string(),
+            ham_band: crate::signal::listen::bands::band("ssb_20"),
+            ..crate::ui::UiState::default()
+        };
+        let groups = normal_groups(&crate::ui::View::new(&m, &ui), 200);
+        assert_eq!(
+            groups[1],
+            vec![
+                "[\u{2190} \u{2192}] voice",
+                "[\u{21e7}\u{2190} \u{2192}] 10 Hz",
+                "[\u{2191} \u{2193}] band",
+                "[U] sideband=-",
+                "[\u{21e7}W] width",
+                "[Z] loupe=\u{b1}5 kHz",
+                "[{ }] contrast",
+                "[\u{21e7}R] play back",
+                "[\u{21e7}B] scan",
+                "[Esc] live"
+            ]
+        );
+        assert!(
+            !groups[0]
+                .iter()
+                .any(|i| i.starts_with("[\u{2191}\u{2193}]")),
+            "{groups:?}"
+        );
     }
 
     /// **The airband footer names its keys**, and the gain gives up the

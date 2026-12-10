@@ -451,6 +451,71 @@ pub const GLOBAL: &[(&str, &[Binding])] = &[
         ],
     ),
     (
+        "The ham voice screen",
+        &[
+            f(
+                "\u{2190} \u{2192}",
+                None,
+                "on the ham bands: the next voice down or up in VOICES; none that way, 1 kHz",
+                Footer::Section(&[crate::ui::panels::radio::ham::SECTION], "voice"),
+            ),
+            f(
+                "\u{21e7}\u{2190} \u{2192}",
+                None,
+                "on the ham bands: 10 Hz down or up; the wheel the same, with Shift 1 kHz",
+                Footer::Section(&[crate::ui::panels::radio::ham::SECTION], "10 Hz"),
+            ),
+            f(
+                "\u{2191} \u{2193}",
+                None,
+                "on the ham bands: the next band up or down the radio can tune; with a gain stage picked (, .) the gain",
+                Footer::Section(&[crate::ui::panels::radio::ham::SECTION], "band"),
+            ),
+            f(
+                "U",
+                Some('u'),
+                "on the ham bands: LSB or USB, kept for the band",
+                Footer::Section(&[crate::ui::panels::radio::ham::SECTION], "sideband"),
+            ),
+            f(
+                "\u{21e7}W",
+                None,
+                "on the ham bands: the width, 2.4, 2.7 or 3.0 kHz",
+                Footer::Section(&[crate::ui::panels::radio::ham::SECTION], "width"),
+            ),
+            f(
+                "Z",
+                Some('z'),
+                "on the ham bands: the loupe, 5, 12 or 25 kHz either side",
+                Footer::Section(&[crate::ui::panels::radio::ham::SECTION], "loupe"),
+            ),
+            f(
+                "{ }",
+                None,
+                "on the ham bands: the waterfall's contrast, 10 to 50 dB over the floor",
+                Footer::Section(&[crate::ui::panels::radio::ham::SECTION], "contrast"),
+            ),
+            f(
+                "\u{21e7}R",
+                None,
+                "on the ham bands: play the last 15 s back, again 30 s; a plain R still resets",
+                Footer::Section(&[crate::ui::panels::radio::ham::SECTION], "play back"),
+            ),
+            f(
+                "\u{21e7}B",
+                None,
+                "on the ham bands: scan the band from voice to voice, the sound along",
+                Footer::Section(&[crate::ui::panels::radio::ham::SECTION], "scan"),
+            ),
+            f(
+                "Esc",
+                None,
+                "on the ham bands, playing back or scanning: back to live (Space too, playing back); otherwise the menu as ever",
+                Footer::Section(&[crate::ui::panels::radio::ham::SECTION], "live"),
+            ),
+        ],
+    ),
+    (
         "The FT8 views",
         &[
             f(
@@ -810,6 +875,7 @@ mod tests {
             include_str!("../../app/input/ft8.rs"),
             include_str!("../../app/input/watch.rs"),
             include_str!("../../app/input/airband.rs"),
+            include_str!("../../app/input/ham.rs"),
         ]
         .concat();
         for (group, bindings) in GLOBAL {
