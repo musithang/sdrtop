@@ -135,6 +135,7 @@ pub fn router(access: Access) -> Router {
         .route("/v1/listen", get(listen))
         .route("/v1/listen/watch", get(watch))
         .route("/v1/listen/shortwave", get(shortwave))
+        .route("/v1/listen/ham", get(ham))
         .route("/v1/listen/airband", get(airband))
         .route("/v1/listen/recording", post(sound_start))
         .route("/v1/listen/recording/stop", post(sound_stop))
@@ -377,6 +378,21 @@ async fn shortwave(
 ) -> Json<crate::engine::view::Group<crate::engine::view::shortwave::Shortwave>> {
     let state = access.engine.snapshot();
     Json(crate::engine::view::shortwave::shortwave(
+        &state,
+        crate::engine::view::Clock::now(),
+    ))
+}
+
+/// The ham voice screen: the amateur bands and the voices found on each,
+/// the watched band's voice segment by the plan of the station's Region,
+/// each signal in it (a voice, or a carrier or data, which are not), the
+/// listened frequency's last two minutes and its overs, the beacons on a
+/// clock checked against the air, and the light where the station is.
+async fn ham(
+    State(access): State<Access>,
+) -> Json<crate::engine::view::Group<crate::engine::view::ham::Ham>> {
+    let state = access.engine.snapshot();
+    Json(crate::engine::view::ham::ham(
         &state,
         crate::engine::view::Clock::now(),
     ))
@@ -1017,6 +1033,38 @@ mod tests {
         let (_, json) = ask(app, get("/v1/listen/shortwave")).await;
         assert_eq!(json["band"]["value"], "41 m", "{json}");
         assert_eq!(json["now"]["value"]["khz"], 7200.0, "{json}");
+    }
+
+    /// The ham route answers before any band is watched, saying how to
+    /// start, with every band; and with the segment once one is.
+    #[tokio::test]
+    async fn the_ham_route_answers() {
+        let (engine, _) = engine_on(Bench::new());
+        let app = router(Access::loopback(engine.clone()));
+        let (status, json) = ask(app.clone(), get("/v1/listen/ham")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            json["testimony"]["absent"]
+                .as_str()
+                .is_some_and(|w| w.contains("no amateur band")),
+            "{json}"
+        );
+        assert_eq!(json["bands"].as_array().map(Vec::len), Some(11), "{json}");
+        let reply = engine.apply(
+            serde_json::from_value(
+                serde_json::json!({"command": "watch", "band": "ssb_20", "at_hz": 14195000}),
+            )
+            .unwrap(),
+        );
+        assert!(
+            matches!(reply, crate::engine::command::Reply::Applied { .. }),
+            "{reply:?}"
+        );
+        let (_, json) = ask(app, get("/v1/listen/ham")).await;
+        assert_eq!(json["band"]["value"], "20 m", "{json}");
+        assert_eq!(json["now"]["value"]["hz"], 14_195_000, "{json}");
+        assert_eq!(json["now"]["value"]["sideband"], "USB", "{json}");
+        assert!(json["segment"]["value"]["lo_hz"].is_u64(), "{json}");
     }
 
     /// The airband route answers before any airport is watched, saying how

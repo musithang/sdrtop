@@ -278,6 +278,14 @@ fn apply_watch(
     }
 }
 
+/// Whether the radio can be put on `band` to watch it, or why not.
+pub(crate) fn ssb_reach(
+    m: &SdrMetrics,
+    band: &'static crate::signal::listen::bands::Band,
+) -> Result<(), String> {
+    ssb_watch_plan(m, band, None).map(|_| ())
+}
+
 /// The amateur bands a scan visits: every one this radio can be put on to
 /// watch, lowest first; refused when there is none.
 fn scan_plan(m: &SdrMetrics) -> Result<Vec<&'static str>, String> {

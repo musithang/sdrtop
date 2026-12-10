@@ -63,6 +63,7 @@ dB here, a header that could not be read.
 | `GET /v1/listen` | What is listened to and what was heard: the listening frequency and the radio's centre apart, the channel's level over its own noise, the squelch and why, and where the sound stands on its way out. | group of [`Listen`](#listen) |
 | `GET /v1/listen/watch` | A band watched whole: every channel's level over the band's floor, the conversations heard with their codes where the listener measured them, the band's spectrum and its last minute, and how the listener follows. | group of [`Watch`](#watch) |
 | `GET /v1/listen/shortwave` | The shortwave screen: the broadcasting bands where the listener is, the stations of the band watched (each carrier heard, and what the schedule has on it, kept apart), the listened station's card, and the clock with the schedule's season. | group of [`Shortwave`](#shortwave) |
+| `GET /v1/listen/ham` | The ham voice screen: the amateur bands and the voices found on each, the watched band's voice segment by the plan of the station's Region, each signal in it (a voice, or a carrier or data, which are not), the listened frequency's last two minutes and its overs, the beacons on a clock checked against the air, and the light where the station is. | group of [`Ham`](#ham) |
 | `GET /v1/listen/airband` | The airband screen: the airports near the station, the watched desk's frequencies each with its level or why it has none, the radio's window, every over kept this session, the one playing back, and who is heard. | group of [`Airband`](#airband) |
 | `POST /v1/listen/recording` | Record what is listened to into the recordings folder: a WAV of the sound before the volume, and a journal of every tuning and loss in it, answered as a command is. | Response |
 | `POST /v1/listen/recording/stop` | Stop the sound recording, writing what was taken: answered as a command is. | Response |
@@ -319,6 +320,21 @@ The shortwave screen's readings.
 | `stations` | list of [`StationRow`](#stationrow) | The band's raster frequencies heard, scheduled or listened to, by frequency. |
 | `now` | [`NowCard`](#nowcard) or absent | The station listened to. |
 | `clock` | [`ClockReading`](#clockreading) | The time, and the schedule's season. |
+
+### Ham
+
+The ham voice screen's readings.
+
+| Field | Type | |
+|---|---|---|
+| `band` | string or absent | The amateur band watched. |
+| `place` | [`HamPlace`](#hamplace) or absent | Where the listener is, and whose band plan is used. |
+| `bands` | list of [`HamTile`](#hamtile) | Every amateur band, lowest first. |
+| `segment` | [`SegmentReading`](#segmentreading) or absent | The watched band's voice segment. |
+| `now` | [`HamNow`](#hamnow) or absent | The frequency listened to. |
+| `voices` | list of [`SignalRow`](#signalrow) | The signals found in the segment, lowest first. |
+| `beacons` | [`BeaconBoard`](#beaconboard) or absent | The band's beacons. |
+| `clock` | [`HamClock`](#hamclock) | The time, and the light where the listener is. |
 
 ### Airband
 
@@ -1029,6 +1045,97 @@ The time, in UTC and where the listener is, and the schedule's season.
 | `now_season` | string | The season now. |
 | `in_season` | boolean | Whether the schedule is the season now's. |
 
+### HamPlace
+
+Where the listener is, by the position set under Options.
+
+| Field | Type | |
+|---|---|---|
+| `lat` | number | Degrees north. |
+| `lon` | number | Degrees east. |
+| `region` | integer | The ITU Region, 1 to 3, whose band plan is used. |
+| `plan` | string | The plan's document and edition. |
+
+### HamTile
+
+One amateur band.
+
+| Field | Type | |
+|---|---|---|
+| `id` | string | What the watch command names it by. |
+| `title` | string | Its name, `20 m`. |
+| `sideband` | string | The sideband its voices are in by convention, `LSB` or `USB`. |
+| `tunable` | boolean or absent | Whether the radio can be put on it to watch it, or why not. |
+| `visit` | [`HamVisit`](#hamvisit) or absent | When it was last watched, and how many voices were found. |
+| `current` | boolean | Whether it is the band watched. |
+| `scan` | [`ScanMark`](#scanmark) or null | Its place in the band scan, while one runs. |
+
+### SegmentReading
+
+The watched band's voice segment.
+
+| Field | Type | |
+|---|---|---|
+| `lo_hz` | integer | Its low edge, Hz. |
+| `hi_hz` | integer | Its high edge, Hz. |
+| `words` | string | What the plan calls it. |
+| `every_region` | boolean | Whether it is every Region's together, no position being set. |
+| `marks` | list of [`MarkReading`](#markreading) | The frequencies the Region's plan names on the band; none without a Region. |
+| `window` | [`HzSpan`](#hzspan) or absent | The part of it inside the radio's usable span; the rest is outside the radio's window, not quiet. |
+
+### HamNow
+
+The frequency listened to.
+
+| Field | Type | |
+|---|---|---|
+| `hz` | integer | The frequency listened to, Hz: a voice's suppressed carrier. |
+| `sideband` | string | `LSB`, `USB`, or the mode's name when it is neither. |
+| `width_hz` | number | The listening width, Hz. |
+| `snr_db` | number or absent | Its level now, dB over the floor, over the sideband's 300 to 2700 Hz. |
+| `two_minutes` | list of number | Its level over the last two minutes, oldest first, dB over the floor, a value each level of the watch. |
+| `level_every_s` | number | How much of the stream one of those covers, seconds. |
+| `on_air_s` | number or absent | How long the over on the air now has lasted, seconds. |
+| `overs` | list of [`OverReading`](#overreading) | The overs of the last two minutes: 6 dB over the floor for half a second or more, pauses under 0.8 s joined; oldest first. |
+| `playing` | [`HamPlaying`](#hamplaying) or absent | What is played back in place of live. |
+
+### SignalRow
+
+One signal found in the segment.
+
+| Field | Type | |
+|---|---|---|
+| `carrier_hz` | number | A voice's suppressed carrier, a carrier's own frequency, a steady signal's edge, Hz, to 100 Hz. |
+| `snr_db` | number | Its strongest of the last two seconds it was heard, dB over the floor. |
+| `kind` | string | `voice`; or `carrier` or `steady` (data), which are not voices. |
+| `on_air_s` | number | How long since it began, seconds. |
+| `last_ago_s` | number | How long since it was last heard, seconds. |
+| `new` | boolean | Whether it began in the last minute. |
+| `mark` | string or null | The plan's mark it sits on. |
+| `listened` | boolean | Whether it is the one listened to. |
+
+### BeaconBoard
+
+The band's beacon frequency.
+
+| Field | Type | |
+|---|---|---|
+| `freq_hz` | integer | The beacon frequency, Hz. |
+| `sending` | integer | The beacon sending now, by its place in the rotation. |
+| `left_s` | number | How long its turn has left, seconds. |
+| `clock_off_s` | number or absent | How late the host's clock is against the air, seconds; early is negative. |
+| `rows` | list of [`BeaconRow`](#beaconrow) | The eighteen, in the order they send. |
+
+### HamClock
+
+The time, and the light where the listener is.
+
+| Field | Type | |
+|---|---|---|
+| `utc_unix_s` | integer | Now, seconds since the Unix epoch. |
+| `sun_alt_deg` | number or absent | The sun's altitude at the listener, degrees. |
+| `day` | boolean or absent | Whether the sun is up at the listener. |
+
 ### AirportName
 
 The airport watched.
@@ -1628,6 +1735,77 @@ One broadcast, as the schedule gives it: what should be on the air, not what was
 | `end_utc_min` | integer | When it ends, minutes after 00:00 UTC; 1440 is midnight. |
 | `left_s` | number | How long until it ends, seconds. |
 | `site` | [`SiteReading`](#sitereading) or absent | Where it is sent from. |
+
+### HamVisit
+
+A band as it was when last watched.
+
+| Field | Type | |
+|---|---|---|
+| `voices` | integer | How many voices were found on it when it was left. |
+| `ago_s` | number | How long ago, seconds. |
+
+### ScanMark
+
+A band's place in a running band scan.
+
+| Field | Type | |
+|---|---|---|
+| `done` | boolean | Whether the scan has been and gone. |
+| `now` | boolean | Whether the scan is on it now. |
+| `voices` | integer or null | How many voices it found there, once it has been. |
+
+### MarkReading
+
+A frequency the plan names.
+
+| Field | Type | |
+|---|---|---|
+| `hz` | integer | Its frequency, Hz. |
+| `name` | string | What the plan calls it. |
+| `kind` | string | `beacons`, `dxpedition`, `sstv`, `qrp`, `emergency` or `calling`. |
+
+### HzSpan
+
+A stretch of frequency, Hz.
+
+| Field | Type | |
+|---|---|---|
+| `lo_hz` | number | Its low edge, Hz. |
+| `hi_hz` | number | Its high edge, Hz. |
+
+### OverReading
+
+One over on the listened frequency.
+
+| Field | Type | |
+|---|---|---|
+| `began_ago_s` | number | How long ago it began, seconds. |
+| `length_s` | number | How long it lasted, seconds. |
+| `peak_db` | number | Its strongest, dB over the floor. |
+
+### HamPlaying
+
+What is played back in place of live.
+
+| Field | Type | |
+|---|---|---|
+| `what` | string | `earlier` for the last two minutes, `over` for an over of the airband's desk. |
+| `from_ago_s` | number or null | How long ago what plays began, seconds, for the last two minutes. |
+| `length_s` | number | How long it is, seconds. |
+| `played_s` | number | How much of it has been played, seconds. |
+| `missed_s` | number | How long live was heard meanwhile, seconds. |
+
+### BeaconRow
+
+One beacon of the rotation.
+
+| Field | Type | |
+|---|---|---|
+| `call` | string | Its call. |
+| `place` | string | Where it stands. |
+| `dashes` | list of boolean or absent | Which of its four dashes (100 W, 10 W, 1 W, 0.1 W) were heard in its last turn. |
+| `sending` | boolean | Whether it is sending now. |
 
 ### ChannelName
 

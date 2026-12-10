@@ -119,6 +119,8 @@ Everything is under http://ADDR/v1, JSON in and out:
                          conversations, and whom the listener follows
   GET  /v1/listen/shortwave  the broadcasting bands where you are, each
                              carrier heard and what the schedule has on it
+  GET  /v1/listen/ham  the amateur bands, the voices found in the watched
+                       segment, the last two minutes and the beacons
   GET  /v1/listen/airband  the airports near you, the watched desk's
                            frequencies, every over kept and the one playing
   POST /v1/listen/recording       record the sound to a WAV, with a journal
