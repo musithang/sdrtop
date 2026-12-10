@@ -9,6 +9,9 @@
 //! - `track`: when each channel opened and closed, joined into
 //!   conversations, with whether the listener heard them and their tone.
 //! - `follow`: which channel the listener moves to, if any.
+//! - `voice`: the signals of an amateur band's voice segment told apart
+//!   (voices, carriers, data) from its spectrum, and the overs on one
+//!   frequency from its level.
 //! - `beacon`: what was heard of one turn of an International Beacon
 //!   Project beacon: its dashes, and when its keying began.
 
@@ -17,6 +20,7 @@ pub mod beacon;
 pub mod follow;
 pub mod lanes;
 pub mod track;
+pub mod voice;
 
 pub use band::{
     heard, watch_centre_hz, BandSpec, BandWatch, ChannelPower, Levels, Measure, BAND_RATE_HZ,
@@ -26,3 +30,4 @@ pub use beacon::{dashes, keying_start, BEACON_HEARD_DB};
 pub use follow::{next_channel, FollowMode, REPLY_HOLD_S};
 pub use lanes::{LaneCutter, LANE_AUDIO_HZ};
 pub use track::{Call, Over, Tracker, CLOSE_BELOW_DB, CONVERSATION_GAP_S, MAX_CALLS};
+pub use voice::{overs, OverSpan, Sideband, Signal, SignalKind, VoiceFinder};
