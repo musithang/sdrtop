@@ -4,6 +4,7 @@
 mod acc;
 mod demod;
 pub mod doppler;
+pub mod earlier;
 #[cfg(any(test, feature = "testing"))]
 pub mod fixture;
 pub mod floor;
@@ -168,6 +169,9 @@ pub struct SdrMetrics {
     /// Every over heard on a watched desk, with its sound, shared and never
     /// copied with the state. See [`overs::OverStore`].
     pub overs: std::sync::Arc<overs::OverStore>,
+    /// The listened frequency's last two minutes of sound, shared and never
+    /// copied with the state. See [`earlier::EarlierRing`].
+    pub earlier: std::sync::Arc<earlier::EarlierRing>,
     /// Where you listen from and your call. See [`Home`].
     pub home: Home,
     /// What the IQ recorder is doing. See [`RecordState`].

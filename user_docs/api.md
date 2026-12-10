@@ -117,6 +117,7 @@ dB here, a header that could not be read.
 | `"command": "custom"` | `hz`: integer or null | Add the listener's own frequency to the airport watched, Hz (an airband channel, or its 8.33 kHz name: 118035000), and listen there, locked; the radio moves to hold it first. Left out, the own frequency goes. Another airport drops it. |
 | `"command": "play_over"` | `id`: integer | Play an over of the session back in place of live, by its id. |
 | `"command": "play_back"` |  | Play back the over before the one last played, or the newest. |
+| `"command": "play_earlier"` | `back_s`: number<br>`for_s`: number or null | Play the listened frequency's sound again in place of live, from `back_s` seconds ago, for `for_s` seconds (left out, up to now). |
 | `"command": "live"` |  | Back to live, whatever is playing. |
 
 The reply:

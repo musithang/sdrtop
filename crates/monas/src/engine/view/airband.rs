@@ -412,7 +412,12 @@ pub fn airband(m: &SdrMetrics, clock: Clock) -> Group<Airband> {
             .and_then(|d| d.freqs.get(ch))
             .map_or_else(String::new, |f| f.kind.clone())
     };
-    let playing = m.listen.playback.map(|p| p.id);
+    // A clip of the listened frequency is no over of the desk.
+    let over_playing = m
+        .listen
+        .playback
+        .filter(|p| p.kind == crate::state::listen::PlayKind::Over);
+    let playing = over_playing.map(|p| p.id);
     let list = m.overs.list();
     let overs = list
         .iter()
@@ -434,7 +439,7 @@ pub fn airband(m: &SdrMetrics, clock: Clock) -> Group<Airband> {
         })
         .collect();
     let playback = Reading::of(
-        m.listen.playback.map(|p| {
+        over_playing.map(|p| {
             let o = list.iter().find(|o| o.id == p.id);
             AirPlayback {
                 id: p.id,
@@ -699,6 +704,7 @@ mod tests {
         let mut m = m;
         m.listen.playback = Some(crate::state::listen::Playback {
             id: a,
+            kind: crate::state::listen::PlayKind::Over,
             played_s: 0.5,
             length_s: 1.0,
             back: 2,

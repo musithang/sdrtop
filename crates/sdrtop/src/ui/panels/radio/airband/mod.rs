@@ -313,6 +313,7 @@ pub(crate) mod sample {
             .unwrap();
         m.listen.playback = Some(crate::state::listen::Playback {
             id: o.id,
+            kind: crate::state::listen::PlayKind::Over,
             played_s: 1.5,
             length_s: 3.0,
             back,

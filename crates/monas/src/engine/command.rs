@@ -126,8 +126,38 @@ pub enum Command {
     PlayOver { id: u64 },
     /// Play back the over before the one last played, or the newest.
     PlayBack,
+    /// Play the listened frequency's sound again in place of live, from
+    /// `back_s` seconds ago, for `for_s` seconds (left out, up to now).
+    PlayEarlier {
+        back_s: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        for_s: Option<f64>,
+    },
     /// Back to live, whatever is playing.
     Live,
+}
+
+/// The stretch of the last two minutes a play-earlier command plays, from
+/// and to seconds of the listen feed: refused with its reason when the ring
+/// does not reach that far back.
+fn earlier_plan(m: &SdrMetrics, back_s: f64, for_s: Option<f64>) -> Result<(f64, f64), String> {
+    if !(back_s.is_finite() && back_s > 0.0) || for_s.is_some_and(|f| !(f.is_finite() && f > 0.0)) {
+        return Err("a playback goes back, and lasts, a number of seconds over nought".to_string());
+    }
+    let (start, end) = m
+        .earlier
+        .span()
+        .ok_or_else(|| "nothing heard on this frequency yet".to_string())?;
+    // A press half a second past what is kept plays all of it.
+    if back_s > end - start + 0.5 {
+        return Err(format!(
+            "only {:.0} s back is kept on this frequency, not {back_s:.0} s",
+            end - start
+        ));
+    }
+    let from = (end - back_s).max(start);
+    let to = for_s.map_or(end, |f| (from + f).min(end));
+    Ok((from, to))
 }
 
 /// The over a playback command plays, and what the reply says of it: by
@@ -161,6 +191,7 @@ fn playback_plan(
     let o = &list[back];
     let p = crate::state::listen::Playback {
         id: o.id,
+        kind: crate::state::listen::PlayKind::Over,
         played_s: 0.0,
         length_s: o.sound_s,
         back: back + 1,
@@ -438,6 +469,10 @@ pub fn plan(m: &SdrMetrics, command: &Command) -> Result<Planned, String> {
         Command::Follow { .. } => Ok(Planned::as_asked(command)),
         Command::PlayOver { .. } | Command::PlayBack => {
             playback_plan(m, command)?;
+            Ok(Planned::as_asked(command))
+        }
+        Command::PlayEarlier { back_s, for_s } => {
+            earlier_plan(m, *back_s, *for_s)?;
             Ok(Planned::as_asked(command))
         }
         Command::Live => Ok(Planned::as_asked(command)),
@@ -1293,6 +1328,30 @@ impl Engine {
                 m.listen.last_played = Some(p.id);
                 Reply::Applied { detail: what }
             }
+            Command::PlayEarlier { back_s, for_s } => {
+                let mut m = self.lock();
+                let (from_s, to_s) = match earlier_plan(&m, back_s, for_s) {
+                    Ok(d) => d,
+                    Err(reason) => return Reply::Refused { reason },
+                };
+                let Some((id, audio)) = m.earlier.cut(from_s, to_s) else {
+                    return Reply::Refused {
+                        reason: "nothing heard on this frequency yet".to_string(),
+                    };
+                };
+                let length_s = audio.len() as f64 / crate::signal::watch::LANE_AUDIO_HZ;
+                m.listen.playback = Some(crate::state::listen::Playback {
+                    id,
+                    kind: crate::state::listen::PlayKind::Earlier { from_s, to_s },
+                    played_s: 0.0,
+                    length_s,
+                    back: 0,
+                    missed_s: 0.0,
+                });
+                Reply::Applied {
+                    detail: format!("playing back from {back_s:.0} s ago, {length_s:.1} s"),
+                }
+            }
             Command::Live => {
                 let mut m = self.lock();
                 m.listen.playback = None;
@@ -2082,6 +2141,78 @@ mod tests {
         assert_eq!(engine.snapshot().listen.playback.unwrap().id, ids[0]);
     }
 
+    /// An engine whose ring holds `secs` of the listened frequency, a tenth
+    /// of a second at a time.
+    fn heard_for(secs: f64) -> super::super::Engine {
+        let (engine, _) = on_airband();
+        {
+            let m = engine.lock();
+            let block = vec![0.25f32; 800];
+            for k in 1..=(secs * 10.0).round() as usize {
+                m.earlier.push(k as f64 * 0.1, 119_400_000, &block);
+            }
+        }
+        engine
+    }
+
+    fn earlier(back_s: f64, for_s: Option<f64>) -> Command {
+        Command::PlayEarlier { back_s, for_s }
+    }
+
+    fn played_stretch(engine: &super::super::Engine) -> (f64, f64, f64) {
+        let p = engine.snapshot().listen.playback.expect("playing");
+        let crate::state::listen::PlayKind::Earlier { from_s, to_s } = p.kind else {
+            panic!("{p:?}")
+        };
+        (from_s, to_s, p.length_s)
+    }
+
+    #[test]
+    fn fifteen_seconds_back_plays_fifteen_seconds() {
+        let engine = heard_for(60.0);
+        let Reply::Applied { detail } = engine.apply(earlier(15.0, None)) else {
+            panic!("refused")
+        };
+        assert_eq!(detail, "playing back from 15 s ago, 15.0 s");
+        let (from, to, len) = played_stretch(&engine);
+        assert!((from - 45.0).abs() < 1e-6 && (to - 60.0).abs() < 1e-6);
+        assert!((len - 15.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn pressing_again_goes_further_back() {
+        let engine = heard_for(60.0);
+        engine.apply(earlier(15.0, None));
+        engine.apply(earlier(30.0, None));
+        let (from, to, len) = played_stretch(&engine);
+        assert!((from - 30.0).abs() < 1e-6 && (to - 60.0).abs() < 1e-6);
+        assert!((len - 30.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_click_plays_from_there_for_its_length() {
+        let engine = heard_for(60.0);
+        engine.apply(earlier(40.0, Some(4.5)));
+        let (from, to, len) = played_stretch(&engine);
+        assert!((from - 20.0).abs() < 1e-6 && (to - 24.5).abs() < 1e-6);
+        assert!((len - 4.5).abs() < 1e-3);
+    }
+
+    #[test]
+    fn nothing_that_far_back_is_refused() {
+        let engine = heard_for(20.0);
+        let Reply::Refused { reason } = engine.apply(earlier(45.0, None)) else {
+            panic!("applied")
+        };
+        assert_eq!(reason, "only 20 s back is kept on this frequency, not 45 s");
+        assert_eq!(engine.snapshot().listen.playback, None);
+        let (empty, _) = on_airband();
+        let Reply::Refused { reason } = empty.apply(earlier(15.0, None)) else {
+            panic!("applied")
+        };
+        assert_eq!(reason, "nothing heard on this frequency yet");
+    }
+
     #[test]
     fn the_playback_commands_are_spelt_as_their_docs_say() {
         for (text, want) in [
@@ -2091,6 +2222,14 @@ mod tests {
             ),
             (r#"{"command":"play_back"}"#, Command::PlayBack),
             (r#"{"command":"live"}"#, Command::Live),
+            (
+                r#"{"command":"play_earlier","back_s":15}"#,
+                earlier(15.0, None),
+            ),
+            (
+                r#"{"command":"play_earlier","back_s":40,"for_s":4.5}"#,
+                earlier(40.0, Some(4.5)),
+            ),
         ] {
             assert_eq!(serde_json::from_str::<Command>(text).unwrap(), want);
         }

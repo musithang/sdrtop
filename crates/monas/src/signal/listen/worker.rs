@@ -33,7 +33,11 @@ use crate::signal::rds::RdsDecoder;
 use crate::signal::rds_demod::RdsDemod;
 use crate::signal::stream::plan_block;
 use crate::signal::watch::LANE_AUDIO_HZ;
-use crate::state::listen::{Heard, HeardSpectrum, ListenRds, ListenTuning, StationName, MAX_NAMES};
+use crate::state::earlier::EarlierRing;
+use crate::state::listen::{
+    Heard, HeardSpectrum, ListenRds, ListenTuning, PlayKind, StationName, MAX_NAMES,
+};
+use crate::state::overs::OverStore;
 use crate::state::SdrMetrics;
 
 /// How long a fade out of the sound, or into it, takes, seconds.
@@ -171,10 +175,26 @@ impl Fade {
     }
 }
 
-/// An over of the session being played in place of live: its sound, how
+/// Which playback a sound is: a clip of the last two minutes or not, and
+/// its id (an over's and a clip's are counted apart).
+type PlayKey = (bool, u64);
+
+fn play_key(id: u64, kind: PlayKind) -> PlayKey {
+    (matches!(kind, PlayKind::Earlier { .. }), id)
+}
+
+/// The sound a playback plays: the over's, or the clip's.
+fn play_audio(key: PlayKey, overs: &OverStore, earlier: &EarlierRing) -> Option<Arc<[i16]>> {
+    match key {
+        (true, id) => earlier.clip(id),
+        (false, id) => overs.audio(id),
+    }
+}
+
+/// Something heard before being played in place of live: its sound, how
 /// far it has been fed, and what the converter made of it not yet played.
 struct Playing {
-    id: u64,
+    key: PlayKey,
     audio: Arc<[i16]>,
     at: usize,
     flushed: bool,
@@ -186,9 +206,9 @@ struct Playing {
 }
 
 impl Playing {
-    fn new(id: u64, audio: Arc<[i16]>) -> Option<Self> {
+    fn new(key: PlayKey, audio: Arc<[i16]>) -> Option<Self> {
         Some(Self {
-            id,
+            key,
             audio,
             at: 0,
             flushed: false,
@@ -273,6 +293,14 @@ struct Session {
     mono: Vec<f32>,
     /// An over played back in place of live, while one is.
     playing: Option<Playing>,
+    /// Seconds of the feed since it began, lost pairs included: what the
+    /// last two minutes are dated by.
+    clock_s: f64,
+    /// What takes the sound heard to the last two minutes' rate, built for
+    /// the sound's rate, and its output.
+    to_earlier: Option<(f64, RateConverter)>,
+    earlier_sound: Vec<f32>,
+    earlier_spare: Vec<f32>,
 }
 
 impl Session {
@@ -301,11 +329,15 @@ impl Session {
             spectrogram: None,
             mono: Vec::new(),
             playing: None,
+            clock_s: 0.0,
+            to_earlier: None,
+            earlier_sound: Vec::new(),
+            earlier_spare: Vec::new(),
         }
     }
 
     fn block(&mut self, b: &StreamBlock, state: &Mutex<SdrMetrics>, ring: &SoundRing) {
-        let (tuning, squelch, volume, udp, tcp, playback, overs) = {
+        let (tuning, squelch, volume, udp, tcp, playback, overs, earlier) = {
             let m = state.lock().unwrap_or_else(|e| e.into_inner());
             let l = &m.listen;
             (
@@ -316,6 +348,7 @@ impl Session {
                 l.tcp,
                 l.playback,
                 m.overs.clone(),
+                m.earlier.clone(),
             )
         };
         // And the TCP server, the same way.
@@ -349,6 +382,9 @@ impl Session {
             _ => None,
         };
         self.next_pair = Some(b.first_pair + pairs);
+        if b.rate_hz.is_finite() && b.rate_hz > 0.0 {
+            self.clock_s += (lost_pairs.unwrap_or(0) + pairs) as f64 / b.rate_hz;
+        }
         let Some(tuning) = tuning else {
             self.built_for = None;
             self.chain = Err("nothing to listen to".into());
@@ -433,6 +469,26 @@ impl Session {
                 if let Some(g) = &mut self.spectrogram {
                     g.take(&self.mono);
                 }
+                // The last two minutes keep what the squelch let through,
+                // played back or not.
+                if self
+                    .to_earlier
+                    .as_ref()
+                    .is_none_or(|(r, _)| *r != s.rate_hz)
+                {
+                    self.to_earlier = RateConverter::new(s.rate_hz, LANE_AUDIO_HZ)
+                        .ok()
+                        .map(|c| (s.rate_hz, c));
+                }
+                if let Some((_, c)) = &mut self.to_earlier {
+                    c.process(
+                        &self.mono,
+                        &self.mono,
+                        &mut self.earlier_sound,
+                        &mut self.earlier_spare,
+                    );
+                    earlier.push(self.clock_s, tuning.hz, &self.earlier_sound);
+                }
                 let peak = s
                     .left
                     .iter()
@@ -476,8 +532,10 @@ impl Session {
         let mut played = None;
         match playback {
             Some(p) => {
-                if self.playing.as_ref().map(|q| q.id) != Some(p.id) {
-                    self.playing = overs.audio(p.id).and_then(|a| Playing::new(p.id, a));
+                let key = play_key(p.id, p.kind);
+                if self.playing.as_ref().map(|q| q.key) != Some(key) {
+                    self.playing =
+                        play_audio(key, &overs, &earlier).and_then(|a| Playing::new(key, a));
                     self.fade.gain = 0.0;
                 }
                 let ended = match &mut self.playing {
@@ -489,7 +547,7 @@ impl Session {
                     self.playing = None;
                     self.fade.gain = 0.0;
                 }
-                played = Some((p.id, self.playing.as_ref().map(Playing::played_s)));
+                played = Some((key, self.playing.as_ref().map(Playing::played_s)));
             }
             None => self.playing = None,
         }
@@ -565,10 +623,10 @@ impl Session {
             l.feed.last_loss = Some(now);
         }
         l.feed.load = self.load;
-        if let Some((id, played_s)) = played {
+        if let Some((key, played_s)) = played {
             // Only the playback this block was played for: another may have
             // been asked for meanwhile.
-            if l.playback.is_some_and(|p| p.id == id) {
+            if l.playback.is_some_and(|p| play_key(p.id, p.kind) == key) {
                 match played_s {
                     None => l.playback = None,
                     Some(s) => {
@@ -764,6 +822,7 @@ mod tests {
         m.overs.end(id, secs, 20.0, false, false);
         m.listen.playback = Some(crate::state::listen::Playback {
             id,
+            kind: crate::state::listen::PlayKind::Over,
             played_s: 0.0,
             length_s: secs,
             back: 1,
@@ -778,6 +837,112 @@ mod tests {
             .filter(|w| w[0] < 0.0 && w[1] >= 0.0)
             .count();
         n as f64 / (sound.len() as f64 / RATE_HZ)
+    }
+
+    /// A state listening as [`listening`] does, its last two minutes
+    /// holding `secs` of a `hz` tone at half scale, the whole of it cut
+    /// and playing.
+    fn playing_earlier(secs: f64, hz: f64) -> SdrMetrics {
+        let mut m = listening(CENTRE - 50_000);
+        let tone: Vec<f32> = (0..(secs * 8_000.0) as usize)
+            .map(|i| 0.5 * (std::f64::consts::TAU * hz * i as f64 / 8_000.0).sin() as f32)
+            .collect();
+        m.earlier.push(secs, CENTRE - 50_000, &tone);
+        let (id, audio) = m.earlier.cut(0.0, secs).unwrap();
+        m.listen.playback = Some(crate::state::listen::Playback {
+            id,
+            kind: PlayKind::Earlier {
+                from_s: 0.0,
+                to_s: secs,
+            },
+            played_s: 0.0,
+            length_s: audio.len() as f64 / 8_000.0,
+            back: 0,
+            missed_s: 0.0,
+        });
+        m
+    }
+
+    #[test]
+    fn what_is_heard_fills_the_last_two_minutes() {
+        let (_, m) = run(listening(CENTRE - 50_000), &blocks(&nfm(-50_000.0, 1.0)));
+        let (from, to) = m.earlier.span().expect("kept");
+        assert!(
+            (to - 1.0).abs() < 0.01 && (to - from - 1.0).abs() < 0.06,
+            "{from}..{to}"
+        );
+        let (_, clip) = m.earlier.cut(to - 0.5, to).unwrap();
+        let sound: Vec<f32> = clip.iter().map(|&v| f32::from(v) / 32767.0).collect();
+        let hz = sound
+            .windows(2)
+            .filter(|w| w[0] < 0.0 && w[1] >= 0.0)
+            .count() as f64
+            / 0.5;
+        assert!((hz - 1_000.0).abs() < 20.0, "{hz} Hz kept");
+    }
+
+    #[test]
+    fn a_played_clip_ends_and_live_returns() {
+        let (heard, m) = run(playing_earlier(0.4, 500.0), &blocks(&nfm(-50_000.0, 1.0)));
+        assert_eq!(m.listen.playback, None);
+        let s = RATE_HZ as usize;
+        let played = crossings_hz(&heard[s / 20..s * 3 / 10]);
+        assert!((played - 500.0).abs() < 20.0, "{played} Hz played back");
+        let live = crossings_hz(&heard[s * 6 / 10..]);
+        assert!((live - 1_000.0).abs() < 20.0, "{live} Hz live after");
+    }
+
+    /// A clip and an over of the same id are not the same sound.
+    #[test]
+    fn a_clip_is_not_taken_for_the_over_of_its_id() {
+        let m = playing_earlier(0.4, 500.0);
+        let tone: Vec<f32> = vec![0.0; 3_200];
+        let id = m.overs.begin("XXAA", 0, 119_400_000, 0.0, &tone);
+        m.overs.end(id, 0.4, 20.0, false, false);
+        assert_eq!(Some(id), m.listen.playback.map(|p| p.id));
+        let (heard, _) = run(m, &blocks(&nfm(-50_000.0, 0.5)));
+        let s = RATE_HZ as usize;
+        let played = crossings_hz(&heard[s / 20..s * 3 / 10]);
+        assert!((played - 500.0).abs() < 20.0, "{played} Hz played back");
+    }
+
+    #[test]
+    fn a_played_clip_survives_a_retune() {
+        let mut iq = nfm(-50_000.0, 0.5);
+        iq.extend(nfm(30_000.0, 0.5));
+        let state = Mutex::new(playing_earlier(0.6, 500.0));
+        let ring = SoundRing::new();
+        let mut session = Session::new(geometry());
+        for (n, b) in blocks(&iq).iter().enumerate() {
+            if n == 5 {
+                let mut m = state.lock().unwrap();
+                m.listen.tuning.as_mut().unwrap().hz = CENTRE + 30_000;
+            }
+            session.block(b, &state, &ring);
+            if n == 8 {
+                let p = state.lock().unwrap().listen.playback.expect("playing on");
+                assert!((p.played_s - 0.45).abs() < 0.06, "{} s", p.played_s);
+            }
+        }
+        let m = state.lock().unwrap();
+        assert_eq!(m.listen.playback, None);
+        let (from, _) = m.earlier.span().unwrap();
+        let retuned_s = 5.0 * PAIRS as f64 / RATE;
+        assert!(
+            from >= retuned_s - 0.01,
+            "the ring began again at the retune, {retuned_s} s: {from}"
+        );
+    }
+
+    /// The state is copied for every frame: the two minutes are shared,
+    /// never copied with it.
+    #[test]
+    fn the_ring_is_not_in_the_cloned_state() {
+        let m = listening(CENTRE);
+        m.earlier.push(120.0, CENTRE, &vec![0.5; 960_000]);
+        let copy = m.clone();
+        assert!(Arc::ptr_eq(&m.earlier, &copy.earlier));
+        assert_eq!(copy.earlier.bytes(), 1_920_000);
     }
 
     #[test]

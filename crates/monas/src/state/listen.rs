@@ -101,12 +101,23 @@ pub struct Output {
     pub overruns: u64,
 }
 
-/// The listening state.
-/// An over of the session being played back in place of live. See
-/// [`crate::state::overs`].
+/// What a playback plays.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum PlayKind {
+    /// An over of the session, by its id. See [`crate::state::overs`].
+    #[default]
+    Over,
+    /// A clip of the listened frequency's last two minutes, by its id, from
+    /// and to seconds of the listen feed. See [`crate::state::earlier`].
+    Earlier { from_s: f64, to_s: f64 },
+}
+
+/// Something heard before, played back in place of live.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Playback {
+    /// The over's id, or the clip's.
     pub id: u64,
+    pub kind: PlayKind,
     /// How much of it has been played, and how long it is, seconds.
     pub played_s: f64,
     pub length_s: f64,
@@ -117,6 +128,7 @@ pub struct Playback {
     pub missed_s: f64,
 }
 
+/// The listening state.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ListenState {
     /// What is to be heard; None while nothing is, and the feed is off.
