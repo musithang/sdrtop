@@ -11,6 +11,7 @@ use std::time::{Instant, SystemTime};
 use crate::signal::listen::bands::Band;
 use crate::signal::watch::{FollowMode, Levels, Signal, Tracker};
 use crate::sked::airports::Desk;
+use crate::state::listen::ListenTuning;
 use crate::state::PagerFeed;
 
 /// The margin a channel lights at when the squelch gives none, dB.
@@ -23,6 +24,19 @@ pub const CARRIER_HEARD_DB: f64 = 10.0;
 pub const MINUTE_S: f64 = 60.0;
 /// The listened channel's level kept on an amateur band, seconds.
 pub const TWO_MINUTES_S: f64 = 120.0;
+/// How long a band scan watches each band, seconds.
+pub const SCAN_HOLD_S: f64 = 6.0;
+
+/// A band scan: the amateur bands it visits, the one it is on and since
+/// when, and the band and tuning it began from (no band when none was
+/// watched), to return to.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Scan {
+    pub bands: Vec<&'static str>,
+    pub at: usize,
+    pub since: Instant,
+    pub from: (Option<&'static str>, Option<ListenTuning>),
+}
 
 /// What one raster frequency of a shortwave band is, by the last level.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -143,6 +157,8 @@ pub struct WatchState {
     /// The part of an amateur band's voice segment inside the radio's
     /// usable span, Hz; None until measured, and on any other band.
     pub window: Option<(f64, f64)>,
+    /// The band scan, while one runs.
+    pub scan: Option<Scan>,
     /// The feed's account.
     pub feed: PagerFeed,
 }
@@ -173,13 +189,15 @@ impl Default for WatchState {
             listened_two: VecDeque::new(),
             beacon: None,
             window: None,
+            scan: None,
             feed: PagerFeed::default(),
         }
     }
 }
 
 impl WatchState {
-    /// A new band, or none: everything measured and logged goes with the old.
+    /// A new band, or none: everything measured and logged goes with the old,
+    /// but the bands' visits and a band scan, which outlive any one band.
     /// The band already watched (the radio brought back over it) keeps its
     /// session, its calls, skips and mode; only what was measured at the old
     /// tuning goes.
@@ -200,6 +218,7 @@ impl WatchState {
             band,
             since: band.map(|_| SystemTime::now()),
             visits: std::mem::take(&mut self.visits),
+            scan: self.scan.take(),
             ..Self::default()
         };
     }

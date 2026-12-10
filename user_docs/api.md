@@ -119,6 +119,7 @@ dB here, a header that could not be read.
 | `"command": "play_back"` |  | Play back the over before the one last played, or the newest. |
 | `"command": "play_earlier"` | `back_s`: number<br>`for_s`: number or null | Play the listened frequency's sound again in place of live, from `back_s` seconds ago, for `for_s` seconds (left out, up to now). |
 | `"command": "live"` |  | Back to live, whatever is playing. |
+| `"command": "scan"` | `on`: boolean | Visit every amateur band the radio can watch, a few seconds each, the listener with it, then return to the band and the tuning it began from; off, return at once. A watch, a listen, an airport or a frequency asked for meanwhile ends it where it is. |
 
 The reply:
 

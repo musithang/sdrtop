@@ -14,6 +14,7 @@
 //! control::apply_rx_request       device call with no lock held
 //! control::track_gain             lock, drop, device call, lock
 //! control::advance_noise_sweep     lock, drop, device call, lock
+//! control::advance_scan            lock, drop, device call, lock
 //! ```
 //!
 //! Two lock blocks per poll, with every transcendental between them. The UI
@@ -220,6 +221,9 @@ pub fn spawn_rx_task(
             // would leave the radio at some intermediate step with nothing left
             // running to put it back.
             control::advance_noise_sweep(&state, &device);
+            // Outside the gate too: a scan of the ham bands goes back where it
+            // began whether or not blocks are arriving.
+            control::advance_scan(&state, &device);
 
             tokio::time::sleep(POLL_INTERVAL).await;
         }

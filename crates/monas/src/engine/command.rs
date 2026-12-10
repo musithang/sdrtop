@@ -135,6 +135,11 @@ pub enum Command {
     },
     /// Back to live, whatever is playing.
     Live,
+    /// Visit every amateur band the radio can watch, a few seconds each,
+    /// the listener with it, then return to the band and the tuning it
+    /// began from; off, return at once. A watch, a listen, an airport or a
+    /// frequency asked for meanwhile ends it where it is.
+    Scan { on: bool },
 }
 
 /// The stretch of the last two minutes a play-earlier command plays, from
@@ -213,6 +218,190 @@ fn playback_plan(
         o.sound_s
     );
     Ok((p, what))
+}
+
+/// Watch the band `id`, the radio moved to hold it: what a watch command
+/// does, and what a band scan does at each band. The device call is made
+/// with no lock held.
+fn apply_watch(
+    state: &std::sync::Mutex<SdrMetrics>,
+    device: &dyn crate::hardware::SdrDevice,
+    id: &str,
+    at_hz: Option<u64>,
+) -> Reply {
+    let lock = || state.lock().unwrap_or_else(|e| e.into_inner());
+    let decided = match watch_plan(&lock(), id, at_hz) {
+        Ok(d) => d,
+        Err(reason) => return Reply::Refused { reason },
+    };
+    let tuned = match device.set_frequency(decided.centre_hz) {
+        Ok(tuned) => tuned,
+        Err(e) => return refused(e),
+    };
+    let mut m = lock();
+    m.radio.frequency = tuned;
+    m.watch.watch(Some(decided.band));
+    if let Some(ssb) = decided.ssb {
+        // An amateur band is listened to where the listener
+        // chose, never followed; one not on its segment lands
+        // on the strongest voice once one is found.
+        m.watch.follow = crate::signal::watch::FollowMode::Lock;
+        if !ssb.stays {
+            m.listen.tuning = Some(decided.tuning);
+        }
+        m.watch.land = ssb.lands;
+    } else if crate::signal::listen::bands::pieces(decided.band).is_empty() {
+        m.listen.tuning = Some(decided.tuning);
+    } else {
+        // A broadcast band is listened to station by station,
+        // never followed; a listener already on it stays, any
+        // other lands on its best station once it is measured.
+        m.watch.follow = crate::signal::watch::FollowMode::Lock;
+        let (lo, hi) = decided.band.edges().unwrap_or((0.0, 0.0));
+        let on_band = m
+            .listen
+            .tuning
+            .is_some_and(|t| (lo..=hi).contains(&(t.hz as f64)));
+        if !on_band {
+            m.listen.tuning = Some(decided.tuning);
+        }
+        m.watch.land = !on_band;
+    }
+    let listened = m.listen.tuning.unwrap_or(decided.tuning);
+    Reply::Applied {
+        detail: format!(
+            "watching {}, the radio at {:.6} MHz; listening to {}",
+            decided.band.title,
+            tuned as f64 / 1e6,
+            listen_words(&listened)
+        ),
+    }
+}
+
+/// The amateur bands a scan visits: every one this radio can be put on to
+/// watch, lowest first; refused when there is none.
+fn scan_plan(m: &SdrMetrics) -> Result<Vec<&'static str>, String> {
+    if m.caps.acquisition != crate::hardware::AcquisitionKind::IqSamples {
+        return Err(
+            "this radio gives power traces, not samples: there are no bands to scan".to_string(),
+        );
+    }
+    let bands: Vec<&'static str> = crate::signal::listen::bands::ssb()
+        .filter(|b| ssb_watch_plan(m, b, None).is_ok())
+        .map(|b| b.id)
+        .collect();
+    if bands.is_empty() {
+        return Err("this radio reaches none of the amateur bands".to_string());
+    }
+    Ok(bands)
+}
+
+/// Begin a band scan on its first band; a scan already running starts
+/// over, and still returns where the first began.
+fn start_scan(
+    state: &std::sync::Mutex<SdrMetrics>,
+    device: &dyn crate::hardware::SdrDevice,
+) -> Reply {
+    let lock = || state.lock().unwrap_or_else(|e| e.into_inner());
+    let (bands, from) = {
+        let m = lock();
+        let bands = match scan_plan(&m) {
+            Ok(b) => b,
+            Err(reason) => return Reply::Refused { reason },
+        };
+        let from = m
+            .watch
+            .scan
+            .as_ref()
+            .map_or((m.watch.band.map(|b| b.id), m.listen.tuning), |s| s.from);
+        (bands, from)
+    };
+    let first = apply_watch(state, device, bands[0], None);
+    if let Reply::Refused { .. } = first {
+        return first;
+    }
+    let titles: Vec<&str> = bands
+        .iter()
+        .filter_map(|id| crate::signal::listen::bands::band(id).map(|b| b.title))
+        .collect();
+    let detail = format!(
+        "scanning {} bands, {:.0} s each: {}",
+        bands.len(),
+        crate::state::watch::SCAN_HOLD_S,
+        titles.join(", ")
+    );
+    lock().watch.scan = Some(crate::state::watch::Scan {
+        bands,
+        at: 0,
+        since: std::time::Instant::now(),
+        from,
+    });
+    Reply::Applied { detail }
+}
+
+/// End the scan, back on the band and the tuning it began from; None when
+/// there was no scan.
+fn stop_scan(
+    state: &std::sync::Mutex<SdrMetrics>,
+    device: &dyn crate::hardware::SdrDevice,
+) -> Option<Reply> {
+    let lock = || state.lock().unwrap_or_else(|e| e.into_inner());
+    let (band, tuning) = lock().watch.scan.take()?.from;
+    let reply = match band {
+        Some(id) => apply_watch(state, device, id, tuning.map(|t| t.hz)),
+        None => {
+            lock().watch.watch(None);
+            Reply::Applied {
+                detail: "watching no band".to_string(),
+            }
+        }
+    };
+    let mut m = lock();
+    m.watch.scan = None;
+    if let Reply::Applied { .. } = reply {
+        // The very tuning it began from: its mode and width too.
+        if tuning.is_some() {
+            m.listen.tuning = tuning;
+        }
+        m.watch.land = false;
+    }
+    Some(match reply {
+        Reply::Applied { detail } => Reply::Applied {
+            detail: format!("scan stopped; {detail}"),
+        },
+        refused => refused,
+    })
+}
+
+/// Move a band scan on: after [`crate::state::watch::SCAN_HOLD_S`] on a
+/// band, to the next, and after the last, back where it began. Called by
+/// the poll that makes the radio's other timed moves, with no lock held.
+pub fn advance_scan(
+    state: &std::sync::Mutex<SdrMetrics>,
+    device: &dyn crate::hardware::SdrDevice,
+    now: std::time::Instant,
+) {
+    let lock = || state.lock().unwrap_or_else(|e| e.into_inner());
+    let next = {
+        let m = lock();
+        let Some(s) = &m.watch.scan else {
+            return;
+        };
+        if now.saturating_duration_since(s.since).as_secs_f64() < crate::state::watch::SCAN_HOLD_S {
+            return;
+        }
+        s.bands.get(s.at + 1).map(|id| (s.at + 1, *id))
+    };
+    let Some((at, id)) = next else {
+        let _ = stop_scan(state, device);
+        return;
+    };
+    // A band the radio refuses now is passed by, its turn spent.
+    let _ = apply_watch(state, device, id, None);
+    if let Some(s) = &mut lock().watch.scan {
+        s.at = at;
+        s.since = now;
+    }
 }
 
 /// How a follow mode is spelt in a command: "follow" or "lock".
@@ -476,6 +665,11 @@ pub fn plan(m: &SdrMetrics, command: &Command) -> Result<Planned, String> {
             Ok(Planned::as_asked(command))
         }
         Command::Live => Ok(Planned::as_asked(command)),
+        Command::Scan { on: true } => {
+            scan_plan(m)?;
+            Ok(Planned::as_asked(command))
+        }
+        Command::Scan { on: false } => Ok(Planned::as_asked(command)),
         Command::Skip { channel, .. } => match m.watch.band {
             None => Err("no band is watched".to_string()),
             Some(b) => {
@@ -959,6 +1153,17 @@ impl Engine {
     /// lock held; the state is written only with what the radio answered.
     pub fn apply(&self, command: Command) -> Reply {
         let reply = self.decide_and_apply(&command);
+        // Asked to be somewhere, the listener has taken over from a scan.
+        let takes_over = matches!(
+            command,
+            Command::Watch { .. }
+                | Command::Listen { .. }
+                | Command::Airport { .. }
+                | Command::Custom { .. }
+        );
+        if takes_over && matches!(reply, Reply::Applied { .. }) {
+            self.lock().watch.scan = None;
+        }
         // Announced outside the state's lock: publishing never waits, but it
         // need not do its copying while every reader of the state waits.
         let events = std::sync::Arc::clone(&self.lock().events);
@@ -1215,54 +1420,14 @@ impl Engine {
             Command::Watch {
                 band: Some(id),
                 at_hz,
-            } => {
-                let decided = match watch_plan(&self.lock(), &id, at_hz) {
-                    Ok(d) => d,
-                    Err(reason) => return Reply::Refused { reason },
-                };
-                let tuned = match device.set_frequency(decided.centre_hz) {
-                    Ok(tuned) => tuned,
-                    Err(e) => return refused(e),
-                };
-                let mut m = self.lock();
-                m.radio.frequency = tuned;
-                m.watch.watch(Some(decided.band));
-                if let Some(ssb) = decided.ssb {
-                    // An amateur band is listened to where the listener
-                    // chose, never followed; one not on its segment lands
-                    // on the strongest voice once one is found.
-                    m.watch.follow = crate::signal::watch::FollowMode::Lock;
-                    if !ssb.stays {
-                        m.listen.tuning = Some(decided.tuning);
-                    }
-                    m.watch.land = ssb.lands;
-                } else if crate::signal::listen::bands::pieces(decided.band).is_empty() {
-                    m.listen.tuning = Some(decided.tuning);
-                } else {
-                    // A broadcast band is listened to station by station,
-                    // never followed; a listener already on it stays, any
-                    // other lands on its best station once it is measured.
-                    m.watch.follow = crate::signal::watch::FollowMode::Lock;
-                    let (lo, hi) = decided.band.edges().unwrap_or((0.0, 0.0));
-                    let on_band = m
-                        .listen
-                        .tuning
-                        .is_some_and(|t| (lo..=hi).contains(&(t.hz as f64)));
-                    if !on_band {
-                        m.listen.tuning = Some(decided.tuning);
-                    }
-                    m.watch.land = !on_band;
-                }
-                let listened = m.listen.tuning.unwrap_or(decided.tuning);
-                Reply::Applied {
-                    detail: format!(
-                        "watching {}, the radio at {:.6} MHz; listening to {}",
-                        decided.band.title,
-                        tuned as f64 / 1e6,
-                        listen_words(&listened)
-                    ),
-                }
-            }
+            } => apply_watch(&self.state, device.as_ref(), &id, at_hz),
+            Command::Scan { on: true } => start_scan(&self.state, device.as_ref()),
+            Command::Scan { on: false } => match stop_scan(&self.state, device.as_ref()) {
+                Some(reply) => reply,
+                None => Reply::Applied {
+                    detail: "no scan to stop".to_string(),
+                },
+            },
             Command::Airport { ident } => {
                 let decided = match airport_plan(&self.lock(), ident.as_deref()) {
                     Ok(d) => d,
@@ -2557,6 +2722,150 @@ mod tests {
         );
         let c: Command = serde_json::from_str(r#"{"command":"watch","band":"pmr446"}"#).unwrap();
         assert_eq!(c, watch(Some("pmr446")));
+    }
+
+    /// The HF+ at 912 kS/s, watching 20 m with the listener on 14 222 kHz
+    /// in LSB 2.4 kHz wide: a tuning the scan must give back as it was.
+    fn on_twenty() -> super::super::Engine {
+        let (engine, _) = on_hf();
+        engine.lock().caps = Arc::new(
+            crate::state::SdrMetrics::fixture()
+                .airspyhf()
+                .caps
+                .as_ref()
+                .clone(),
+        );
+        engine.apply(Command::Watch {
+            band: Some("ssb_20".to_string()),
+            at_hz: Some(14_222_000),
+        });
+        {
+            let mut m = engine.lock();
+            let t = m.listen.tuning.as_mut().unwrap();
+            t.mode = crate::signal::listen::ListenMode::Lsb;
+            t.bandwidth_hz = 2_400.0;
+        }
+        engine
+    }
+
+    fn scan_from(engine: &super::super::Engine, at: std::time::Instant) {
+        advance_scan(&engine.state, engine.device().as_ref(), at);
+    }
+
+    fn scanned(engine: &super::super::Engine) -> Option<(usize, &'static str)> {
+        let m = engine.snapshot();
+        let s = m.watch.scan?;
+        Some((s.at, m.watch.band?.id))
+    }
+
+    #[test]
+    fn the_scan_visits_every_band_the_radio_can_tune() {
+        let engine = on_twenty();
+        let Reply::Applied { detail } = engine.apply(Command::Scan { on: true }) else {
+            panic!("refused")
+        };
+        assert!(
+            detail.starts_with("scanning 10 bands, 6 s each: 160 m, 80 m"),
+            "{detail}"
+        );
+        let bands = engine.snapshot().watch.scan.unwrap().bands;
+        let want: Vec<&str> = crate::signal::listen::bands::ssb()
+            .map(|b| b.id)
+            .filter(|id| *id != "ssb_70")
+            .collect();
+        assert_eq!(bands, want);
+        let t0 = engine.snapshot().watch.scan.unwrap().since;
+        let mut seen = vec![scanned(&engine).unwrap().1];
+        for k in 1..bands.len() {
+            scan_from(
+                &engine,
+                t0 + std::time::Duration::from_secs_f64(6.0 * k as f64),
+            );
+            seen.push(scanned(&engine).expect("scanning").1);
+        }
+        assert_eq!(seen, want);
+    }
+
+    #[test]
+    fn each_band_is_held_six_seconds() {
+        let engine = on_twenty();
+        engine.apply(Command::Scan { on: true });
+        let t0 = engine.snapshot().watch.scan.unwrap().since;
+        let s = |secs: f64| t0 + std::time::Duration::from_secs_f64(secs);
+        scan_from(&engine, s(5.9));
+        assert_eq!(scanned(&engine), Some((0, "ssb_160")));
+        scan_from(&engine, s(6.0));
+        assert_eq!(scanned(&engine), Some((1, "ssb_80")));
+        scan_from(&engine, s(11.9));
+        assert_eq!(scanned(&engine), Some((1, "ssb_80")));
+        scan_from(&engine, s(12.0));
+        assert_eq!(scanned(&engine), Some((2, "ssb_60")));
+    }
+
+    #[test]
+    fn the_scan_returns_where_it_began() {
+        let engine = on_twenty();
+        let before = engine.snapshot().listen.tuning;
+        engine.apply(Command::Scan { on: true });
+        let t0 = engine.snapshot().watch.scan.unwrap().since;
+        for k in 1..=10 {
+            scan_from(
+                &engine,
+                t0 + std::time::Duration::from_secs_f64(6.0 * k as f64),
+            );
+        }
+        let m = engine.snapshot();
+        assert_eq!(m.watch.scan, None);
+        assert_eq!(m.watch.band.map(|b| b.id), Some("ssb_20"));
+        assert_eq!(m.listen.tuning, before);
+        assert!(!m.watch.land);
+    }
+
+    #[test]
+    fn stopping_returns_at_once() {
+        let engine = on_twenty();
+        let before = engine.snapshot().listen.tuning;
+        engine.apply(Command::Scan { on: true });
+        let t0 = engine.snapshot().watch.scan.unwrap().since;
+        scan_from(&engine, t0 + std::time::Duration::from_secs(6));
+        let Reply::Applied { detail } = engine.apply(Command::Scan { on: false }) else {
+            panic!("refused")
+        };
+        assert!(
+            detail.starts_with("scan stopped; watching 20 m"),
+            "{detail}"
+        );
+        let m = engine.snapshot();
+        assert_eq!(m.watch.scan, None);
+        assert_eq!(m.watch.band.map(|b| b.id), Some("ssb_20"));
+        assert_eq!(m.listen.tuning, before);
+    }
+
+    #[test]
+    fn a_users_retune_stops_the_scan() {
+        let engine = on_twenty();
+        engine.apply(Command::Scan { on: true });
+        let Reply::Applied { .. } = engine.apply(Command::Watch {
+            band: Some("ssb_40".to_string()),
+            at_hz: None,
+        }) else {
+            panic!("refused")
+        };
+        let m = engine.snapshot();
+        assert_eq!(m.watch.scan, None);
+        assert_eq!(m.watch.band.map(|b| b.id), Some("ssb_40"));
+        // Nothing more moves it.
+        scan_from(
+            &engine,
+            std::time::Instant::now() + std::time::Duration::from_secs(60),
+        );
+        assert_eq!(engine.snapshot().watch.band.map(|b| b.id), Some("ssb_40"));
+    }
+
+    #[test]
+    fn the_scan_command_is_spelt_as_its_docs_say() {
+        let c: Command = serde_json::from_str(r#"{"command":"scan","on":true}"#).unwrap();
+        assert_eq!(c, Command::Scan { on: true });
     }
 
     #[test]
