@@ -310,6 +310,15 @@ pub struct UiState {
     /// The shortwave band the listener chose with the arrows or a click,
     /// over the layout's own; kept in `[shortwave] band`.
     pub shortwave_choice: Option<&'static crate::signal::listen::bands::Band>,
+    /// The amateur band the layout on screen watches, when it is the ham
+    /// voice screen: one that lists the `ham_now` panel.
+    pub ham_band: Option<&'static crate::signal::listen::bands::Band>,
+    /// The amateur band the listener chose with the arrows or a click, over
+    /// the layout's own.
+    pub ham_choice: Option<&'static crate::signal::listen::bands::Band>,
+    /// How far the ham screen's loupe reaches either side of the listened
+    /// frequency, Hz: 5, 12 or 25 kHz.
+    pub ham_loupe_hz: u32,
     /// How far back the band watch's ACTIVITY reaches, seconds: 5, 15 or
     /// 60 minutes.
     pub watch_span_s: u32,
@@ -548,6 +557,9 @@ impl Default for UiState {
             watch_band: None,
             shortwave_band: None,
             shortwave_choice: None,
+            ham_band: None,
+            ham_choice: None,
+            ham_loupe_hz: 5_000,
             watch_span_s: 900,
             airband_screen: false,
             airband_choice: None,

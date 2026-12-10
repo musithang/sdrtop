@@ -646,11 +646,18 @@ impl App {
         // A band watch on screen watches its band; leaving it stops the
         // watch, so its feed and its worker cost nothing elsewhere.
         let shortwave = self.engine.lists_panel("sw_now");
+        let ham = self.engine.lists_panel("ham_now");
+        let chooser = if shortwave {
+            Some(ui.shortwave_choice)
+        } else if ham {
+            Some(ui.ham_choice)
+        } else {
+            None
+        };
         let watched = watched_band(
             self.engine.band(),
             self.engine.lists_panel("watch_now"),
-            shortwave,
-            ui.shortwave_choice,
+            chooser,
         );
         if watched.map(|b| b.id) != self.band_watched {
             self.band_watched = watched.map(|b| b.id);
@@ -670,6 +677,7 @@ impl App {
             }
         }
         ui.shortwave_band = watched.filter(|_| shortwave);
+        ui.ham_band = watched.filter(|_| ham);
         ui.preset_names = self.engine.preset_names();
         // The footer names the keys that work right now, and the digits are
         // scoped, so it reads the active section rather than keeping a table.
@@ -973,18 +981,18 @@ fn airport_asked(
     airband_screen.then_some(choice)
 }
 
-/// The band a screen watches whole: on the shortwave screen the one chosen,
-/// else the layout's; on a band watch the layout's; elsewhere none.
+/// The band a screen watches whole: on a screen whose band is chosen (the
+/// shortwave and ham voice screens, `chooser` holding the choice) the one
+/// chosen, else the layout's; on a band watch the layout's; elsewhere none.
 fn watched_band(
     layout: Option<&'static crate::signal::listen::bands::Band>,
     watch_now: bool,
-    sw_now: bool,
-    choice: Option<&'static crate::signal::listen::bands::Band>,
+    chooser: Option<Option<&'static crate::signal::listen::bands::Band>>,
 ) -> Option<&'static crate::signal::listen::bands::Band> {
-    match (sw_now, watch_now) {
-        (true, _) => choice.or(layout),
-        (false, true) => layout,
-        (false, false) => None,
+    match (chooser, watch_now) {
+        (Some(choice), _) => choice.or(layout),
+        (None, true) => layout,
+        (None, false) => None,
     }
 }
 
@@ -1996,17 +2004,21 @@ mod tests {
         assert_eq!(airport_asked(false, Some("LOWW")), None);
     }
 
-    /// **The shortwave screen watches the band chosen**, else its layout's;
-    /// the PMR446 screen watches its layout's band whatever was chosen.
+    /// **The shortwave and ham voice screens watch the band chosen**, else
+    /// their layout's; the PMR446 screen watches its layout's band whatever
+    /// was chosen.
     #[test]
-    fn the_band_chosen_is_watched_on_the_shortwave_screen_only() {
+    fn the_band_chosen_is_watched_on_the_screens_that_choose() {
         let band = crate::signal::listen::bands::band;
         let (sw41, sw31, pmr) = (band("sw_41"), band("sw_31"), band("pmr446"));
+        let (ssb20, ssb40) = (band("ssb_20"), band("ssb_40"));
         let id = |b: Option<&'static crate::signal::listen::bands::Band>| b.map(|b| b.id);
-        assert_eq!(id(watched_band(sw41, false, true, sw31)), Some("sw_31"));
-        assert_eq!(id(watched_band(sw41, false, true, None)), Some("sw_41"));
-        assert_eq!(id(watched_band(pmr, true, false, sw31)), Some("pmr446"));
-        assert_eq!(id(watched_band(sw41, false, false, sw31)), None);
+        assert_eq!(id(watched_band(sw41, false, Some(sw31))), Some("sw_31"));
+        assert_eq!(id(watched_band(sw41, false, Some(None))), Some("sw_41"));
+        assert_eq!(id(watched_band(ssb20, false, Some(ssb40))), Some("ssb_40"));
+        assert_eq!(id(watched_band(ssb20, false, Some(None))), Some("ssb_20"));
+        assert_eq!(id(watched_band(pmr, true, None)), Some("pmr446"));
+        assert_eq!(id(watched_band(sw41, false, None)), None);
     }
 
     #[test]

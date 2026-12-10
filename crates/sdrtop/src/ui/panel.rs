@@ -434,6 +434,9 @@ pub enum Target {
     Lane(usize),
     /// An over kept this session, by its id: clicking plays it back.
     Over(u64),
+    /// A moment of the listened frequency's last two minutes, seconds
+    /// back: clicking plays from there to now.
+    Earlier(f64),
 }
 
 pub trait Panel: Send + Sync {
@@ -572,6 +575,13 @@ pub trait Panel: Send + Sync {
     /// default, stands on a row of its own.
     fn beside_width(&self, _screen: u16) -> Option<u16> {
         None
+    }
+
+    /// Whether the panel is drawn at all on a screen of `screen`'s size; a
+    /// panel that gives way on a small screen says false, and the layout
+    /// goes on as if it were not listed. True by default.
+    fn shown_on(&self, _screen: Rect) -> bool {
+        true
     }
 
     /// Preferred rendered height in rows, given the available terminal width and current state.

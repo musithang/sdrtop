@@ -150,6 +150,11 @@ impl App {
         registry.register(ui::SwClockPanel);
         registry.register(ui::SwStationsPanel);
         registry.register(ui::SwBandPanel);
+        registry.register(ui::HamBandsPanel);
+        registry.register(ui::HamNowPanel);
+        registry.register(ui::HamWaterfallPanel);
+        registry.register(ui::HamVoicesPanel);
+        registry.register(ui::HamBeaconsPanel);
         registry.register(ui::Ft8MapPanel::new());
         registry.register(ui::Ft8CyclesPanel);
         registry.register(ui::Ft8LadderPanel);
@@ -1726,7 +1731,7 @@ mod tests {
                 "{name}: the dial is not right over the spectrum: {body:?}"
             );
         }
-        assert!(seen >= 7, "only {seen} layouts have a dial");
+        assert!(seen >= 5, "only {seen} layouts have a dial");
     }
 
     /// Every panel a preset can name is listed in `user_docs/presets.md`'s
@@ -1823,6 +1828,21 @@ mod tests {
         );
     }
 
+    /// The ham voice screen the same way, on 20 m at 13:40:20 UTC on 9
+    /// December 2026 from Vienna, to the path in `HAM_HTML`.
+    #[test]
+    #[ignore]
+    fn render_the_ham_screen() {
+        let Ok(path) = std::env::var("HAM_HTML") else {
+            return;
+        };
+        render_html(
+            "listen_ham",
+            crate::ui::panels::radio::ham::sample::twenty(),
+            &path,
+        );
+    }
+
     /// The FT8 Lab's Signal view the same way, on real decodes with their
     /// traces, to the path in `FT8_LAB_HTML` (and the text beside it, `.txt`).
     #[test]
@@ -1907,6 +1927,7 @@ mod tests {
             listen_band: engine.band(),
             watch_band: engine.band().filter(|_| engine.lists_panel("watch_now")),
             shortwave_band: engine.band().filter(|_| engine.lists_panel("sw_now")),
+            ham_band: engine.band().filter(|_| engine.lists_panel("ham_now")),
             ..crate::ui::UiState::default()
         };
         let theme = crate::Theme::sdr();

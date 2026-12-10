@@ -7,6 +7,7 @@
 
 pub mod airband;
 pub mod ft8;
+pub mod ham;
 pub mod listen;
 pub mod pager;
 pub mod shortwave;

@@ -369,6 +369,11 @@ fn handle_normal(key: KeyEvent, ctx: &mut InputCtx<'_>) -> KeyAction {
         Some("air_band") => global::handle(key, ctx),
         Some("sw_now") => global::handle(key, ctx),
         Some("sw_stations") => global::handle(key, ctx),
+        // The ham voice screen's keys come in with its own handler; until
+        // then its panels take the global keys.
+        Some("ham_now") => global::handle(key, ctx),
+        Some("ham_voices") => global::handle(key, ctx),
+        Some("ham_beacons") => global::handle(key, ctx),
         Some("sw_band") => global::handle(key, ctx),
         _ => global::handle(key, ctx),
     }

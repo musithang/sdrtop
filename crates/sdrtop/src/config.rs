@@ -406,11 +406,7 @@ const BUILTIN_PRESETS: &[(&str, &str)] = &[
         include_str!("config/presets/listen_lpd433.toml"),
     ),
     ("listen_cb", include_str!("config/presets/listen_cb.toml")),
-    ("listen_2m", include_str!("config/presets/listen_2m.toml")),
-    (
-        "listen_70cm",
-        include_str!("config/presets/listen_70cm.toml"),
-    ),
+    ("listen_ham", include_str!("config/presets/listen_ham.toml")),
     (
         "lab_ft8_signal",
         include_str!("config/presets/lab_ft8_signal.toml"),
@@ -660,7 +656,7 @@ panels = [
         // This is what makes `parse_builtin`'s `expect` safe: the text is compiled
         // in, so it cannot differ between here and the shipped binary.
         let cfg = LayoutConfig::default_config();
-        assert_eq!(cfg.presets.len(), 43, "forty-three built-ins");
+        assert_eq!(cfg.presets.len(), 42, "forty-two built-ins");
         assert_eq!(cfg.active_preset, DEFAULT_PRESET);
         for (name, preset) in &cfg.presets {
             assert!(!preset.panels.is_empty(), "{name} lists no panels");
@@ -730,7 +726,7 @@ panels = [
             "a new name should be added"
         );
         assert_eq!(cfg.presets["nightwatch"].panels.len(), 3);
-        assert_eq!(cfg.presets.len(), 44, "added, not replaced");
+        assert_eq!(cfg.presets.len(), 43, "added, not replaced");
         // And every built-in is still there.
         assert!(cfg.presets.contains_key("lab_signal"));
         let _ = std::fs::remove_dir_all(&dir);
@@ -741,7 +737,7 @@ panels = [
         let dir = presets_dir_with("replace", &[("lab_iq", A_LAYOUT)]);
         let cfg = LayoutConfig::with_user_presets(&HashMap::new(), Some(&dir));
         assert_eq!(cfg.presets["lab_iq"].panels.len(), 3, "the file should win");
-        assert_eq!(cfg.presets.len(), 43, "replaced, not added");
+        assert_eq!(cfg.presets.len(), 42, "replaced, not added");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -800,8 +796,8 @@ panels = [
         assert!(!cfg.presets.contains_key("README"), "only .toml is read");
         assert_eq!(
             cfg.presets.len(),
-            44,
-            "forty-three built-ins plus the one good file"
+            43,
+            "forty-two built-ins plus the one good file"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -812,14 +808,14 @@ panels = [
             LayoutConfig::with_user_presets(&HashMap::new(), None)
                 .presets
                 .len(),
-            43
+            42
         );
         let missing = std::env::temp_dir().join("sdrtop-presets-that-do-not-exist");
         assert_eq!(
             LayoutConfig::with_user_presets(&HashMap::new(), Some(&missing))
                 .presets
                 .len(),
-            43
+            42
         );
     }
 

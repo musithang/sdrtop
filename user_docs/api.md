@@ -1135,6 +1135,7 @@ The time, and the light where the listener is.
 | `utc_unix_s` | integer | Now, seconds since the Unix epoch. |
 | `sun_alt_deg` | number or absent | The sun's altitude at the listener, degrees. |
 | `day` | boolean or absent | Whether the sun is up at the listener. |
+| `local_offset_s` | integer or absent | The local time's offset from UTC, seconds, as the computer keeps it. |
 
 ### AirportName
 

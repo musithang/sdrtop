@@ -447,7 +447,10 @@ impl LayoutEngine {
         size: Rect,
         state: &crate::ui::View<'_>,
     ) -> Placement<'a> {
-        let visible = |name: &str| !self.hidden_panels.contains(name);
+        let visible = |name: &str| {
+            !self.hidden_panels.contains(name)
+                && self.registry.get(name).is_none_or(|p| p.shown_on(size))
+        };
         let mut placed = Placement {
             stacked: Vec::new(),
             bonded: None,
@@ -1279,5 +1282,66 @@ mod tests {
         assert_eq!(one, Some(Rect::new(0, 0, 100, 9)));
         assert_eq!(beside, None);
         assert_eq!(two, Some(Rect::new(0, 9, 100, 4)));
+    }
+    /// A panel that is not shown on a screen of the size is laid out as if
+    /// the preset did not list it: the column it would have led goes to the
+    /// body.
+    #[test]
+    fn a_panel_not_shown_on_a_small_screen_gives_its_column_up() {
+        struct Wide;
+        impl Panel for Wide {
+            fn name(&self) -> &'static str {
+                "wide"
+            }
+            fn min_size(&self) -> (u16, u16) {
+                (1, 1)
+            }
+            fn shown_on(&self, screen: Rect) -> bool {
+                screen.width >= 120
+            }
+            fn column_width(&self, _body: u16) -> Option<u16> {
+                Some(30)
+            }
+            fn render(
+                &self,
+                _: &mut Frame,
+                _: Rect,
+                _: &crate::ui::View<'_>,
+                _: &crate::Theme,
+                _: bool,
+            ) {
+            }
+        }
+        let spec = |name: &str, position| PanelSpec {
+            name: name.into(),
+            position,
+            height: None,
+            width_pct: None,
+        };
+        let mut presets = HashMap::new();
+        presets.insert(
+            "p".to_string(),
+            PresetConfig {
+                panels: vec![spec("body", Position::Body), spec("wide", Position::Right)],
+                ..Default::default()
+            },
+        );
+        let mut registry = PanelRegistry::new();
+        registry.register(Stub("body", &[]));
+        registry.register(Wide);
+        let engine = LayoutEngine::new(
+            LayoutConfig {
+                active_preset: "p".into(),
+                presets,
+            },
+            registry,
+        );
+        let m = SdrMetrics::fixture();
+        let at =
+            |n: &str, w: u16| engine.area_of(n, Rect::new(0, 0, w, 30), &crate::ui::View::of(&m));
+        assert_eq!(at("wide", 150), Some(Rect::new(120, 0, 30, 30)));
+        assert_eq!(at("body", 150), Some(Rect::new(0, 0, 120, 30)));
+        assert_eq!(at("wide", 100), None);
+        assert_eq!(at("body", 100), Some(Rect::new(0, 0, 100, 30)));
     }
 }

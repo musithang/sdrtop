@@ -167,28 +167,6 @@ pub const BANDS: &[Band] = &[
         source: "ECC/DEC/(11)03, amended 17 June 2016, decides 2: 26.960-27.410 MHz at 10 kHz, without 26.995, 27.045, 27.095, 27.145 and 27.195 MHz",
         grid: cb,
     },
-    Band {
-        id: "ham_2m",
-        title: "2 m",
-        mode: Demodulation::Nfm,
-        bandwidth_hz: 12_500.0,
-        step_hz: 12_500,
-        start_hz: 145_500_000,
-        names_on_dial: true,
-        source: "IARU Region 1 VHF Handbook 10.03 (February 2026): the 144 MHz band plan, and the channel designation system for VHF/UHF FM channels",
-        grid: ham_2m,
-    },
-    Band {
-        id: "ham_70cm",
-        title: "70 cm",
-        mode: Demodulation::Nfm,
-        bandwidth_hz: 12_500.0,
-        step_hz: 12_500,
-        start_hz: 433_500_000,
-        names_on_dial: true,
-        source: "IARU Region 1 VHF Handbook 10.03 (February 2026): the 432 MHz band plan, and the channel designation system for VHF/UHF FM channels",
-        grid: ham_70cm,
-    },
     shortwave_band!("sw_120", "120 m", 2_300_000),
     shortwave_band!("sw_90", "90 m", 3_200_000),
     shortwave_band!("sw_75", "75 m", 3_900_000),
@@ -563,34 +541,6 @@ fn cb() -> Vec<Channel> {
         .collect()
 }
 
-/// The 145 MHz FM channels: V00 is 145.000 MHz, one up each 12.5 kHz, and
-/// "FM channels only exist for the segment with the channel frequencies
-/// 145.000 -- 145.800 MHz". A repeater output takes an R: the band plan's
-/// "Repeater Output exclusive" segment, 145.575 to 145.7875 MHz.
-fn ham_2m() -> Vec<Channel> {
-    raster(145_000_000, 12_500, 65, |i| {
-        let r = if (46..=63).contains(&i) { "R" } else { "" };
-        Some(format!("{r}V{i:02}"))
-    })
-}
-
-/// The 435 MHz FM channels the band plan sets: U000 is 430 MHz, one up each
-/// 12.5 kHz. Repeater inputs 433.000-433.3875 MHz; the simplex channels,
-/// 25 kHz apart, 433.400-433.575 MHz with 433.500 the calling one; repeater
-/// outputs 434.600-434.9875 MHz and 438.650-439.5875 MHz, with an R.
-fn ham_70cm() -> Vec<Channel> {
-    let u = |n: u64, r: bool| Channel {
-        hz: 430_000_000 + n * 12_500,
-        name: Some(format!("{}U{n:03}", if r { "R" } else { "" })),
-    };
-    let mut out = Vec::new();
-    out.extend((240..=271).map(|n| u(n, false)));
-    out.extend((272..=286).step_by(2).map(|n| u(n, false)));
-    out.extend((368..=399).map(|n| u(n, true)));
-    out.extend((692..=767).map(|n| u(n, true)));
-    out
-}
-
 const ALL: &[Region] = &[Region::One, Region::Two, Region::Three];
 const ONE_THREE: &[Region] = &[Region::One, Region::Three];
 const THREE: &[Region] = &[Region::Three];
@@ -736,19 +686,6 @@ mod tests {
         assert_eq!(named(pmr, 446_193_750), Some("16"));
         let lpd = band("lpd433").unwrap();
         assert_eq!(named(lpd, 434_775_000), Some("69"));
-    }
-
-    #[test]
-    fn the_ham_channels_follow_the_designation_system() {
-        let two = band("ham_2m").unwrap();
-        assert_eq!(named(two, 145_500_000), Some("V40"));
-        assert_eq!(named(two, 145_600_000), Some("RV48"));
-        let seventy = band("ham_70cm").unwrap();
-        assert_eq!(named(seventy, 433_500_000), Some("U280"));
-        assert_eq!(named(seventy, 434_600_000), Some("RU368"));
-        assert_eq!(named(seventy, 438_650_000), Some("RU692"));
-        // Simplex is 25 kHz apart: no channel between two.
-        assert!(seventy.at(433_512_500).is_none());
     }
 
     #[test]

@@ -279,7 +279,7 @@ fn apply_watch(
 }
 
 /// Whether the radio can be put on `band` to watch it, or why not.
-pub(crate) fn ssb_reach(
+pub fn ssb_reach(
     m: &SdrMetrics,
     band: &'static crate::signal::listen::bands::Band,
 ) -> Result<(), String> {

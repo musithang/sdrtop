@@ -499,7 +499,7 @@ fn unix_ms(t: SystemTime) -> u64 {
 
 /// The local time's offset from UTC at `unix_s`, as the computer keeps it.
 #[cfg(unix)]
-fn local_offset_s(unix_s: u64) -> Option<i32> {
+pub(crate) fn local_offset_s(unix_s: u64) -> Option<i32> {
     let t = libc::time_t::try_from(unix_s).ok()?;
     // SAFETY: `localtime_r` writes into our own `tm` and returns a pointer to
     // it, or null on failure; only a scalar field is read.
@@ -513,7 +513,7 @@ fn local_offset_s(unix_s: u64) -> Option<i32> {
 }
 
 #[cfg(not(unix))]
-fn local_offset_s(_unix_s: u64) -> Option<i32> {
+pub(crate) fn local_offset_s(_unix_s: u64) -> Option<i32> {
     None
 }
 

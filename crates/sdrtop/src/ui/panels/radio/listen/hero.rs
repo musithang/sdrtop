@@ -1190,8 +1190,8 @@ mod tests {
             Some("Marine, between channels")
         );
         assert_eq!(channel_text(&ui, 92_800_000), None);
-        ui.listen_band = band("ham_2m");
-        assert_eq!(channel_text(&ui, 145_500_000).as_deref(), Some("2 m V40"));
+        ui.listen_band = band("cb");
+        assert_eq!(channel_text(&ui, 26_965_000).as_deref(), Some("CB ch 1"));
         ui.listen_band = band("aviation");
         assert_eq!(
             channel_text(&ui, 118_033_333).as_deref(),

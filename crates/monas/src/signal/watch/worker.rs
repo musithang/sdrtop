@@ -552,6 +552,7 @@ impl Session {
             m.watch.listened_two = v.listened_two;
             m.watch.beacon = v.beacon;
             m.watch.window = Some(v.window);
+            m.watch.grid = Some(v.grid);
             if asked.land && m.watch.land && (v.land.is_some() || v.land_given_up) {
                 m.watch.land = false;
                 if let Some(hz) = v.land {
@@ -700,6 +701,8 @@ struct Voices {
     listened_two: std::collections::VecDeque<(f64, f64)>,
     beacon: Option<BeaconHeard>,
     window: (f64, f64),
+    /// The first bin's frequency and a bin's width, Hz.
+    grid: (f64, f64),
     visit: Visit,
     /// The strongest voice, to land on.
     land: Option<u64>,
@@ -838,6 +841,7 @@ impl Session {
             listened_two: st.listened_two.clone(),
             beacon: st.beacon.as_ref().map(|b| b.heard.clone()),
             window,
+            grid: (row_lo_hz, bin_hz),
             signals,
         })
     }
@@ -1402,6 +1406,14 @@ mod tests {
             m.watch.signals
         );
         assert_eq!(m.watch.signals.len(), 1, "{:?}", m.watch.signals);
+        // The history's rows lie where the grid says: its first bin at
+        // the span's low edge, its last at the window's high one.
+        let (first, bin) = m.watch.grid.expect("a grid");
+        assert!(bin > 0.0 && bin <= SSB_BIN_HZ, "{bin}");
+        let bins = m.watch.history.as_ref().unwrap().rows.back().unwrap().len();
+        let last = first + (bins - 1) as f64 * bin;
+        assert!((first - span.lo_hz).abs() <= bin, "{first} {}", span.lo_hz);
+        assert!((last - hi).abs() <= bin, "{last} {hi}");
     }
 
     /// The radio moved up so that 14 100 kHz is out of its span: no beacon,

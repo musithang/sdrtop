@@ -259,6 +259,9 @@ pub struct HamClock {
     pub sun_alt_deg: Reading<f64>,
     /// Whether the sun is up at the listener.
     pub day: Reading<bool>,
+    /// The local time's offset from UTC, seconds, as the computer keeps
+    /// it.
+    pub local_offset_s: Reading<i32>,
 }
 
 /// The ham voice screen's readings.
@@ -337,6 +340,9 @@ pub fn ham(m: &SdrMetrics, clock: Clock) -> Group<Ham> {
                 utc_unix_s: unix_s,
                 sun_alt_deg: Reading::of(alt, || NO_PLACE.to_string()),
                 day: Reading::of(alt.map(|a| a > 0.0), || NO_PLACE.to_string()),
+                local_offset_s: Reading::of(super::shortwave::local_offset_s(unix_s), || {
+                    "the computer gives no local time zone".to_string()
+                }),
             },
         },
     }
@@ -506,7 +512,10 @@ fn now_card(m: &SdrMetrics, t: crate::state::listen::ListenTuning, outside: &str
             None => Reading::Absent(NOT_MEASURED.to_string()),
         },
         two_minutes: two.iter().map(|&(_, db)| db).collect(),
-        level_every_s: w.history.as_ref().map_or(0.0, |h| h.row_s),
+        level_every_s: match (two.first(), two.last()) {
+            (Some(a), Some(b)) if two.len() > 1 => (b.0 - a.0) / (two.len() - 1) as f64,
+            _ => 0.0,
+        },
         on_air_s: Reading::of(open.map(|o| o.end_s - o.start_s), || {
             "no over on the air".to_string()
         }),

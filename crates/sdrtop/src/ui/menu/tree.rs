@@ -588,8 +588,8 @@ fn radio_table() -> Vec<Node> {
         .hint("FT8")
         .about("Radio amateurs' machine-read modes: short structured messages that get through far below the noise, sent and read by computers on the radio's audio."),
         group(Radio, "listen_ham")
-            .hint("2 m · 70 cm")
-            .about("Licensed radio amateurs in FM: the repeaters and simplex channels of the IARU Region 1 band plan."),
+            .hint("160 m to 70 cm · SSB")
+            .about("Licensed radio amateurs talking in SSB, on the phone segments of your Region's IARU band plan: the voices found, the last two minutes played again, and the beacons that say where the band is open."),
         heading("PERSONAL RADIO"),
         group(Radio, "listen_walkie")
             .hint("licence-free")
@@ -917,13 +917,32 @@ mod tests {
         // A band row opens its group, as any built row does.
         assert!(tree.descend(Tile::Radio, &ham).is_some());
         let (_, path) = tree
-            .locate("listen_70cm")
-            .expect("the 70 cm view is listed");
+            .locate("listen_ham")
+            .expect("the ham voice view is listed");
         assert_eq!(
             tree.section_at(Tile::Radio, &path),
             Some("listen_ham"),
-            "70 cm hangs under Ham bands"
+            "the voice screen hangs under Ham bands"
         );
+    }
+
+    /// The ham group holds the one voice screen, its hint the bands it
+    /// covers; the FM channel screens it held are gone, and FT8 keeps its
+    /// own row.
+    #[test]
+    fn the_ham_group_has_one_voice_screen() {
+        let tree = builtins();
+        let ham = tree
+            .radio
+            .iter()
+            .find(|n| n.title == "Ham bands")
+            .expect("the ham group");
+        assert_eq!(ham.hint, Some("160 m to 70 cm · SSB"));
+        assert!(tree.locate("listen_ham").is_some());
+        for gone in ["listen_2m", "listen_70cm"] {
+            assert!(tree.locate(gone).is_none(), "{gone}");
+        }
+        assert!(tree.radio.iter().any(|n| n.title == "Digital modes"));
     }
 
     /// `→` from Bluetooth lands in its groups, through the band, and `←`

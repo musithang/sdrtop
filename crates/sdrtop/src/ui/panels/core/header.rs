@@ -1443,6 +1443,15 @@ impl Panel for SlimHeaderPanel {
             )),
             top_area,
         );
+        // The ham voice screen names itself and keeps the time on the
+        // dial's row: the beacons and the bands' openings go by it.
+        if state.ui.ham_band.is_some() {
+            f.render_widget(
+                Paragraph::new(ham_line(state, theme, inner.width)),
+                Rect::new(inner.x, inner.y + 1, inner.width, 1),
+            );
+            return;
+        }
         f.render_widget(
             Paragraph::new(band_strip_line(state, theme, outer.width)),
             dial_area,
@@ -1467,9 +1476,81 @@ impl Panel for SlimHeaderPanel {
     }
 }
 
+/// The screen width from which the ham screen's clock says the seconds,
+/// the local time and the sun's altitude.
+const HAM_CLOCK_FROM: u16 = 140;
+
+/// The ham voice screen's line: `Ham voice › 20 m USB` at the left, and at
+/// the right the time, UTC and local, and the sun where the listener is.
+fn ham_line(state: &crate::ui::View<'_>, theme: &crate::Theme, width: u16) -> Line<'static> {
+    let clock = crate::engine::view::Clock {
+        now: std::time::Instant::now(),
+        unix_ms: state.ui.drawn_at_ms as u64,
+    };
+    let c = crate::engine::view::ham::ham(state, clock).readings.clock;
+    let band = state.ui.ham_band.map_or("", |b| b.title);
+    let sideband = match state.listen.tuning.map(|t| t.mode) {
+        Some(crate::signal::listen::ListenMode::Lsb) => " LSB",
+        Some(crate::signal::listen::ListenMode::Usb) => " USB",
+        _ => "",
+    };
+    let left = format!(" Ham voice  › {band}{sideband}");
+    let s = c.utc_unix_s % 86_400;
+    let (h, m, sec) = (s / 3600, s % 3600 / 60, s % 60);
+    let day = c.day.value().map(|&d| if d { "day" } else { "night" });
+    let mut parts = Vec::new();
+    if state.ui.screen_cols >= HAM_CLOCK_FROM {
+        parts.push(format!("{h:02}:{m:02}:{sec:02} UTC"));
+        if let Some(&off) = c.local_offset_s.value() {
+            let l = (c.utc_unix_s as i64 + i64::from(off)).rem_euclid(86_400);
+            parts.push(format!("{:02}:{:02} local", l / 3600, l % 3600 / 60));
+        }
+        if let Some(alt) = c.sun_alt_deg.value() {
+            parts.push(format!("sun {alt:.0}°"));
+        }
+    } else {
+        parts.push(format!("{h:02}:{m:02} UTC"));
+    }
+    parts.extend(day.map(str::to_string));
+    let right = format!("{} ", parts.join(" · "));
+    let gap = (width as usize).saturating_sub(left.chars().count() + right.chars().count());
+    Line::from(vec![
+        Span::styled(left, Style::default().fg(theme.value_hi)),
+        Span::raw(" ".repeat(gap)),
+        Span::styled(right, Style::default().fg(theme.value)),
+    ])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The ham voice screen's header names the band and its sideband and
+    /// keeps the time: UTC to the second, the local time, the sun's height
+    /// and whether it is day, wide; the minutes and day or night, narrow.
+    #[test]
+    fn the_header_carries_utc_and_day() {
+        let m = crate::ui::panels::radio::ham::sample::twenty();
+        let at = |w: u16| {
+            let ui = crate::ui::panels::radio::ham::sample::ui(w, 41);
+            crate::ui::fixture::draw_view(SlimHeaderPanel, w, 4, &crate::ui::View::new(&m, &ui))
+        };
+        let wide = at(191);
+        assert!(wide[2].contains("Ham voice  › 20 m USB"), "{}", wide[2]);
+        assert!(wide[2].contains("13:40:20 UTC ·"), "{}", wide[2]);
+        assert!(wide[2].contains(" local · sun "), "{}", wide[2]);
+        assert!(
+            wide[2]
+                .trim_end_matches('│')
+                .trim_end()
+                .ends_with("° · day"),
+            "{}",
+            wide[2]
+        );
+        let narrow = at(130);
+        assert!(narrow[2].contains("13:40 UTC · day"), "{}", narrow[2]);
+        assert!(!narrow[2].contains("local"), "{}", narrow[2]);
+    }
 
     /// **The RX lamp breathes by the frame's clock, never the wall clock**:
     /// the same state at the same clock draws the same header however long

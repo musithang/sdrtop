@@ -90,6 +90,10 @@ pub(in crate::app::input) const NO_POSITION: &[&str] = &[
     "sw_now",
     "sw_stations",
     "sw_band",
+    // The ham voice screen's keys walk the voices and the bands.
+    "ham_now",
+    "ham_voices",
+    "ham_beacons",
     "iq_diagnostics",
     "rf_chain",
     "timing_vitals",

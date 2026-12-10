@@ -157,6 +157,10 @@ pub struct WatchState {
     /// The part of an amateur band's voice segment inside the radio's
     /// usable span, Hz; None until measured, and on any other band.
     pub window: Option<(f64, f64)>,
+    /// Where the history's rows lie on an amateur band: the first bin's
+    /// frequency and the width of a bin, Hz; None until measured, and on
+    /// any other band.
+    pub grid: Option<(f64, f64)>,
     /// The band scan, while one runs.
     pub scan: Option<Scan>,
     /// The feed's account.
@@ -189,6 +193,7 @@ impl Default for WatchState {
             listened_two: VecDeque::new(),
             beacon: None,
             window: None,
+            grid: None,
             scan: None,
             feed: PagerFeed::default(),
         }
@@ -212,6 +217,7 @@ impl WatchState {
             self.listened_two.clear();
             self.beacon = None;
             self.window = None;
+            self.grid = None;
             return;
         }
         *self = Self {
