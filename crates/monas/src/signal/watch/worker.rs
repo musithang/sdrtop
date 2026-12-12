@@ -1430,6 +1430,102 @@ mod tests {
 
     /// 900 kHz of 10 m at 50 Hz would be 43 MB a minute: two levels are
     /// averaged to a row, the bin kept, the history under its budget.
+    /// **What watching a voice segment costs**, as a share of one core per
+    /// second of input: the band watch with the voice finder, the history
+    /// and the scan's counts, on 20 m at the HF+'s top rates and on 2 m at
+    /// a HackRF's 10 MS/s. Ten seconds of noise with three keyed voices and
+    /// a carrier, sent as the radio sends it. Run in a release build:
+    /// `cargo test -p monas --release ssb_watch_costs -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn ssb_watch_costs_this_much_per_second_of_input() {
+        for (id, centre, rate, voices) in [
+            (
+                "ssb_20",
+                14_200_000u64,
+                768_000.0,
+                [14_160_000.0, 14_195_000.0, 14_240_000.0],
+            ),
+            (
+                "ssb_20",
+                14_200_000,
+                912_000.0,
+                [14_160_000.0, 14_195_000.0, 14_240_000.0],
+            ),
+            (
+                "ssb_2",
+                144_300_000,
+                10_000_000.0,
+                [144_250_000.0, 144_300_000.0, 144_330_000.0],
+            ),
+        ] {
+            let mut m = on_ssb(id, centre);
+            m.radio.config_sample_rate = rate;
+            m.listen.tuning.as_mut().unwrap().hz = voices[1] as u64;
+            let state = Mutex::new(m);
+            let mut session = Session::new(geometry());
+            // One second of air, sent ten times over as one stream.
+            let n = rate as usize;
+            let mut rng = crate::signal::dsp::testkit::Rng::new(3);
+            let mut iq = rng.noise(n, 1e-6);
+            let amp = (1e-6 * 100.0 / rate * 1e3).sqrt();
+            for (v, &hz) in voices.iter().enumerate() {
+                for k in 0..25 {
+                    let off = hz + 300.0 + 100.0 * k as f64 - centre as f64;
+                    let step = Complex::from_polar(1.0, TAU * off / rate);
+                    let mut z = Complex::from_polar(amp, k as f64 * 2.4);
+                    for (i, s) in iq.iter_mut().enumerate() {
+                        let t = i as f64 / rate;
+                        if (TAU * 1.25 * t + v as f64 * 1.7).sin() > -0.3 {
+                            *s += Complex::new(z.re as f32, z.im as f32);
+                        }
+                        z *= step;
+                    }
+                }
+            }
+            let bytes: Vec<u8> = iq
+                .iter()
+                .flat_map(|z| {
+                    let q = |v: f32| ((v * 32767.0).round() as i16).to_le_bytes();
+                    let (i, q2) = (q(z.re), q(z.im));
+                    [i[0], i[1], q2[0], q2[1]]
+                })
+                .collect();
+            let pairs = 65_536usize;
+            let seconds = 10;
+            let mut spent = 0.0;
+            let mut seq = 0u64;
+            for s in 0..seconds {
+                for (k, c) in bytes.chunks(pairs * 4).enumerate() {
+                    let b = StreamBlock {
+                        seq,
+                        gap_before: false,
+                        bytes: c.to_vec(),
+                        first_pair: (s * n + k * pairs) as u64,
+                        centre_hz: centre,
+                        rate_hz: rate,
+                    };
+                    seq += 1;
+                    let started = std::time::Instant::now();
+                    session.block(&b, &state);
+                    spent += started.elapsed().as_secs_f64();
+                }
+            }
+            let m = state.into_inner().unwrap();
+            let found = m
+                .watch
+                .signals
+                .iter()
+                .filter(|s| s.kind == SignalKind::Voice)
+                .count();
+            eprintln!(
+                "COST {id} at {:>8.0} S/s: {:.1} % of one core ({found} voices found)",
+                rate,
+                100.0 * spent / seconds as f64,
+            );
+        }
+    }
+
     #[test]
     fn a_wide_band_keeps_its_history_under_its_budget() {
         let mut session = Session::new(geometry());
