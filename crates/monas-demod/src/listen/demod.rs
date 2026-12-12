@@ -8,6 +8,7 @@ use num_complex::Complex;
 use monas_dsp::fir::{design_lowpass_to_spec, StreamingDecimator};
 use monas_dsp::nco::Nco;
 
+use super::denoise::Denoiser;
 use super::notch::AutoNotch;
 use super::{ListenMode, CW_PITCH_HZ};
 use crate::{ctcss_detect, CTCSS_WINDOW_S};
@@ -513,10 +514,25 @@ enum Kind {
 }
 
 /// Turns a channel's samples into sound, block after block.
+/// Whether `mode` carries a voice the noise reduction is for: its sound is
+/// the channel's spectrum heard as it is, where FM's is not, and Morse's
+/// narrow filter leaves little noise to take.
+fn denoised(mode: ListenMode) -> bool {
+    matches!(
+        mode,
+        ListenMode::Am | ListenMode::Sam | ListenMode::Lsb | ListenMode::Usb
+    )
+}
+
 pub struct Demodulator {
     rate_hz: f64,
     audio_hz: f64,
     kind: Kind,
+    /// The noise reduction, ahead of the detector; the voice modes' only
+    /// (AM, sync AM, the sidebands), and what it gave.
+    denoise: Option<Denoiser>,
+    denoised: Vec<Complex<f32>>,
+    mode: ListenMode,
 }
 
 impl Demodulator {
@@ -625,7 +641,25 @@ impl Demodulator {
             rate_hz: rate,
             audio_hz,
             kind,
+            denoise: denoised(mode).then(|| Denoiser::new(rate)),
+            denoised: Vec::new(),
+            mode,
         })
+    }
+
+    /// The noise reduction on or off; on when made, in the voice modes
+    /// (AM, sync AM, the sidebands). Morse and FM have none.
+    pub fn set_denoise(&mut self, on: bool) {
+        if !on {
+            self.denoise = None;
+        } else if self.denoise.is_none() && denoised(self.mode) {
+            self.denoise = Some(Denoiser::new(self.rate_hz));
+        }
+    }
+
+    /// Whether the noise reduction runs.
+    pub fn denoising(&self) -> bool {
+        self.denoise.is_some()
     }
 
     /// The rate of the sound it makes.
@@ -670,6 +704,15 @@ impl Demodulator {
         sound.mpx_rate_hz = self.rate_hz;
         sound.sync = None;
         sound.notched_hz.clear();
+        let iq = match &mut self.denoise {
+            Some(denoise) => {
+                self.denoised.clear();
+                self.denoised.extend_from_slice(iq);
+                denoise.process(&mut self.denoised);
+                &self.denoised[..]
+            }
+            None => iq,
+        };
         let rate = self.rate_hz;
         match &mut self.kind {
             Kind::Am(am) => {
@@ -785,6 +828,9 @@ impl Demodulator {
 
     /// Forget the stream so far.
     pub fn reset(&mut self) {
+        if let Some(denoise) = &mut self.denoise {
+            denoise.reset();
+        }
         let rate = self.rate_hz;
         match &mut self.kind {
             Kind::Am(am) => am.carrier = None,
@@ -1205,7 +1251,7 @@ mod tests {
     /// **The noise between words stays where the noise belongs**: with the
     /// channel's noise known, a sideband of noise alone sounds at -26 dBFS
     /// however long the pause, where the peak-following gain alone brought
-    /// it up to some -15 dBFS.
+    /// it up to some -15 dBFS; and the noise reduction takes it to -38.
     #[test]
     fn the_noise_between_words_is_held_at_its_level() {
         let rate = 12_000.0;
@@ -1214,8 +1260,9 @@ mod tests {
         let iq = monas_dsp::testkit::Rng::new(5).noise((4.0 * rate) as usize, power);
         // The noise in the passband: its share of the channel's width.
         let in_passband = power * 2_700.0 / rate;
-        let rms = |held: bool| {
+        let rms = |held: bool, denoised: bool| {
             let mut demod = Demodulator::new(mode, rate, 2_700.0, Deemphasis::Us50).unwrap();
+            demod.set_denoise(denoised);
             if held {
                 demod.set_noise_power(Some(in_passband));
             }
@@ -1229,9 +1276,67 @@ mod tests {
                 / tail.len() as f64)
                 .sqrt()
         };
-        let held = db(rms(true) / SSB_NOISE_RMS);
+        let held = db(rms(true, false) / SSB_NOISE_RMS);
         assert!(held.abs() < 1.5, "held at {held:.1} dB from its level");
-        assert!(db(rms(false) / SSB_NOISE_RMS) > 6.0, "{}", rms(false));
+        assert!(db(rms(false, false) / SSB_NOISE_RMS) > 6.0);
+        // The noise reduction takes it a further 12 dB down.
+        let reduced = db(rms(true, true) / SSB_NOISE_RMS);
+        assert!((reduced + 12.0).abs() < 1.5, "reduced to {reduced:.1} dB");
+    }
+
+    /// **A weak voice stands out of its noise**: a sideband's voice 10 dB
+    /// over the noise in its passband, heard through the whole
+    /// demodulator, AGC and all, comes out with its syllables standing at
+    /// least 8 dB further over its pauses with the noise reduction on.
+    #[test]
+    fn a_weak_voice_stands_further_out_of_its_noise() {
+        let rate = 12_000.0;
+        let secs = 8.0;
+        let middle = ListenMode::Usb.passband_centre_hz(2_700.0);
+        let voice: Vec<Complex<f32>> = (0..(secs * rate) as usize)
+            .map(|n| {
+                let t = n as f64 / rate;
+                if t % 0.6 >= 0.35 {
+                    return Complex::new(0.0, 0.0);
+                }
+                let pitch = 140.0 + 15.0 * (TAU * 1.3 * t).sin();
+                let z: Complex<f64> = (2..=18)
+                    .map(|h| {
+                        let p = TAU * (pitch * h as f64 - middle) * t;
+                        Complex::from_polar(0.01 / h as f64, p)
+                    })
+                    .sum();
+                Complex::new(z.re as f32, z.im as f32)
+            })
+            .collect();
+        let on: f64 = voice.iter().map(|z| f64::from(z.norm_sqr())).sum::<f64>()
+            / (voice.iter().filter(|z| z.norm() > 0.0).count() as f64);
+        let hiss = monas_dsp::testkit::Rng::new(8).noise(voice.len(), on / 10.0 * rate / 2_700.0);
+        let iq: Vec<Complex<f32>> = voice.iter().zip(&hiss).map(|(v, h)| v + h).collect();
+        let contrast = |denoised: bool| {
+            let mut demod =
+                Demodulator::new(ListenMode::Usb, rate, 2_700.0, Deemphasis::Us50).unwrap();
+            demod.set_denoise(denoised);
+            demod.set_notch(false);
+            demod.set_noise_power(Some(on / 10.0));
+            let mut sound = Sound::default();
+            demod.process(&iq, &mut sound);
+            let (mut loud, mut quiet) = ((0.0, 0usize), (0.0, 0usize));
+            for (n, &v) in sound.left.iter().enumerate().skip((4.0 * rate) as usize) {
+                // Judged well inside each syllable and pause, whatever the
+                // chain's delay.
+                let t = n as f64 / rate % 0.6;
+                let p = f64::from(v) * f64::from(v);
+                if (0.12..0.30).contains(&t) {
+                    loud = (loud.0 + p, loud.1 + 1);
+                } else if (0.45..0.55).contains(&t) {
+                    quiet = (quiet.0 + p, quiet.1 + 1);
+                }
+            }
+            10.0 * ((loud.0 / loud.1 as f64) / (quiet.0 / quiet.1 as f64)).log10()
+        };
+        let (plain, reduced) = (contrast(false), contrast(true));
+        assert!(reduced - plain > 8.0, "{plain:.1} dB, then {reduced:.1} dB");
     }
 
     /// **A word after silence starts at its level**: the gain the silence

@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use rustfft::{Fft, FftPlanner};
 
+use super::blanker::Blanker;
 use monas_dsp::fir::{design_lowpass_to_spec, StreamingDecimator};
 use monas_dsp::nco::Nco;
 
@@ -112,6 +113,12 @@ pub const CW_PITCH_HZ: f64 = 700.0;
 pub const SSB_LOW_EDGE_HZ: f64 = 300.0;
 
 impl ListenMode {
+    /// Whether the noise blanker runs: in the amplitude modes, where a
+    /// click is heard as loud as it came; FM's limiter flattens it.
+    fn blanked(self) -> bool {
+        !matches!(self, Self::Nfm | Self::Wfm)
+    }
+
     /// The passband the channel filter keeps, as its lower and upper edges
     /// in Hz from the listening frequency, for a channel `bandwidth_hz`
     /// wide: centred for AM and FM, one-sided for a sideband, which starts
@@ -215,6 +222,11 @@ pub struct Channel {
     mixed: Vec<Complex<f32>>,
     narrowed: Vec<Complex<f32>>,
     meter: Meter,
+    /// The clicks cut out of the whole stream before anything else; the
+    /// amplitude modes' only, FM's limiter takes them already.
+    blanker: Option<Blanker>,
+    blanked: Vec<Complex<f32>>,
+    input_rate_hz: f64,
 }
 
 /// The level inside the channel against the floor beside it, both read from
@@ -390,6 +402,9 @@ impl Channel {
             mixed: Vec::new(),
             narrowed: Vec::new(),
             meter: Meter::new(middle_hz, bandwidth_hz),
+            blanker: mode.blanked().then(|| Blanker::new(input_rate_hz)),
+            blanked: Vec::new(),
+            input_rate_hz,
         })
     }
 
@@ -401,6 +416,13 @@ impl Channel {
     /// Take the next block of the stream, and put the channel's samples in
     /// `out`, continuing where the last block left off.
     pub fn process(&mut self, input: &[Complex<f32>], out: &mut Vec<Complex<f32>>) {
+        let input = match &mut self.blanker {
+            Some(blanker) => {
+                blanker.process(input, &mut self.blanked);
+                &self.blanked[..]
+            }
+            None => input,
+        };
         self.nco.mix_into(input, &mut self.mixed);
         match &mut self.coarse {
             Some(coarse) => {
@@ -425,8 +447,25 @@ impl Channel {
         Ok(())
     }
 
+    /// The noise blanker on or off; on when made in an amplitude mode
+    /// (AM, sync AM, the sidebands, Morse), and never in FM.
+    pub fn set_blanker(&mut self, on: bool) {
+        if !on {
+            self.blanker = None;
+        } else if self.blanker.is_none() && self.mode.blanked() {
+            self.blanker = Some(Blanker::new(self.input_rate_hz));
+        }
+    }
+
+    /// The share of the stream the blanker cut out since the last call:
+    /// None while it is off or has seen nothing.
+    pub fn take_blanked_share(&mut self) -> Option<f64> {
+        self.blanker.as_mut().and_then(Blanker::take_share)
+    }
+
     /// The channel's level and its noise, once enough of the stream has
-    /// been seen to measure them.
+    /// been seen to measure them. They are of the stream as the blanker
+    /// left it: what is heard.
     pub fn level(&self) -> Option<Level> {
         self.meter.level
     }
@@ -439,6 +478,9 @@ impl Channel {
         }
         self.filter.reset();
         self.meter.reset();
+        if let Some(blanker) = &mut self.blanker {
+            blanker.reset();
+        }
     }
 }
 
@@ -554,6 +596,59 @@ mod tests {
         assert!(!out.is_empty(), "the channel produced nothing");
         let power = out.iter().map(|z| z.norm_sqr() as f64).sum::<f64>() / out.len() as f64;
         10.0 * power.max(1e-30).log10()
+    }
+
+    /// **Clicks are cut before the channel filter can smear them**: a
+    /// sideband's tone beside clicks 100 times a second, 60 dB over the
+    /// noise, comes out of the channel with what the clicks left at least
+    /// 15 dB under what they leave with the blanker off (some 20 measured:
+    /// the rest is the hole cut in the tone itself), and the tone kept
+    /// within half a dB.
+    #[test]
+    fn clicks_are_cut_out_and_the_voice_kept() {
+        let rate = 768_000.0;
+        let offset = 100_000.0;
+        let n = (0.5 * rate) as usize;
+        let mut clean = monas_dsp::testkit::Rng::new(11).noise(n, 1e-8);
+        for (k, z) in clean.iter_mut().enumerate() {
+            let p = TAU * (offset + 1_000.0) * k as f64 / rate;
+            *z += Complex::from_polar(1e-3, p as f32);
+        }
+        let mut clicky = clean.clone();
+        for start in (3_840..n).step_by(7_680) {
+            for z in &mut clicky[start..start + 3] {
+                *z += Complex::new(0.1, 0.07);
+            }
+        }
+        let out = |input: &[Complex<f32>], blanked: bool| {
+            let mut c = Channel::new(rate, offset, ListenMode::Usb, 2_700.0).unwrap();
+            c.set_blanker(blanked);
+            through(&mut c, input)
+        };
+        let residue = |a: &[Complex<f32>], b: &[Complex<f32>]| {
+            let half = a.len() / 2;
+            a[half..]
+                .iter()
+                .zip(&b[half..])
+                .map(|(x, y)| f64::from((x - y).norm_sqr()))
+                .sum::<f64>()
+        };
+        let power = |a: &[Complex<f32>]| {
+            let half = a.len() / 2;
+            a[half..]
+                .iter()
+                .map(|x| f64::from(x.norm_sqr()))
+                .sum::<f64>()
+        };
+        // The same stream unclicked, through the blanker too: as late, and
+        // nothing in it cut.
+        let reference = out(&clean, true);
+        let left = residue(&out(&clicky, true), &reference);
+        let unblanked = residue(&out(&clicky, false), &reference);
+        let cut_db = 10.0 * (left / unblanked).log10();
+        assert!(cut_db < -15.0, "the clicks only {cut_db:.1} dB down");
+        let kept_db = 10.0 * (power(&out(&clicky, true)) / power(&reference)).log10();
+        assert!(kept_db.abs() < 0.5, "the tone {kept_db:.2} dB");
     }
 
     #[test]

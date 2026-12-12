@@ -45,6 +45,9 @@ pub struct Heard {
     pub sync: Option<crate::signal::listen::SyncLock>,
     /// The steady carriers a sideband's notch takes out, Hz of the sound.
     pub notched_hz: Vec<f32>,
+    /// The share of the block the noise blanker cut out, 0 to 1; None
+    /// where it does not run (FM).
+    pub blanked: Option<f64>,
     /// The loudest sample of the block's sound after the squelch, dB under
     /// full scale; None for a block of silence.
     pub peak_dbfs: Option<f64>,
@@ -139,6 +142,8 @@ pub struct ListenState {
     /// The sound's level, from silence at 0 to full scale at 1.
     pub volume: f32,
     pub muted: bool,
+    /// Whether the voice modes' noise reduction runs.
+    pub denoise: bool,
     /// The last block's readings.
     pub heard: Option<Heard>,
     /// Why nothing can be heard, when nothing can: a channel the captured
@@ -174,6 +179,7 @@ impl Default for ListenState {
             squelch: SquelchKind::Off,
             volume: 1.0,
             muted: false,
+            denoise: true,
             heard: None,
             silent_why: None,
             output: Output::default(),

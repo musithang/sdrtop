@@ -354,6 +354,8 @@ pub fn title_spans(
             Tag::Survey => ("SURVEY".to_string(), theme.value_hi),
             Tag::Lock => ("LOCK".to_string(), theme.value_hi),
             Tag::Muted => ("MUTED".to_string(), theme.status_warn),
+            // Not a warning, but the sound is not the channel as it came.
+            Tag::Denoised => ("NR".to_string(), theme.value_hi),
             Tag::NoSink => ("NO SINK".to_string(), theme.status_warn),
             Tag::Sorted(key, descending) => (
                 format!("{}{key}", if *descending { "\u{2193}" } else { "\u{2191}" }),

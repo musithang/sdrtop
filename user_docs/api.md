@@ -110,6 +110,7 @@ dB here, a header that could not be read.
 | `"command": "listen_off"` |  | Stop listening. |
 | `"command": "squelch"` | *(the fields of)* [`SquelchSetting`](#squelchsetting) | What opens the squelch. |
 | `"command": "volume"` | `level`: number<br>`muted`: boolean | The sound's level, from silence at 0 to full scale at 1, and whether it is muted. |
+| `"command": "denoise"` | `on`: boolean | The noise reduction on the voice modes (AM, sync AM, LSB, USB), on or off; on to begin with. |
 | `"command": "audio_sink"` | *(the fields of)* [`SinkSetting`](#sinksetting) | Send the sound somewhere besides the speakers, or stop. |
 | `"command": "watch"` | `band`: string or null<br>`at_hz`: integer or null | Watch a band whole, by its id ("pmr446"), or stop watching (left out). The radio moves to hold the band clear of DC, and the listener goes to its first channel. An amateur band ("ssb_20") is watched over its voice segment for the station's Region, the listener put on `at_hz` when given, else on the strongest voice once one is found. |
 | `"command": "follow"` | `mode`: [`FollowMode`](#followmode) | Whether the listener follows whoever talks on the watched band, or stays locked where it is. |
@@ -281,9 +282,11 @@ The listening readings, for their route.
 | `tone_hz` | number or absent | The CTCSS tone on the channel, Hz. |
 | `sync` | [`CarrierLock`](#carrierlock) or absent | Sync AM's loop on the carrier. |
 | `notched_hz` | list of number or absent | The steady carriers a sideband's notch takes out of the sound, Hz of the sound; empty while it takes none. |
+| `blanked` | number or absent | The share of the last block the noise blanker cut out of the radio's stream, 0 to 1. |
 | `peak_dbfs` | number or absent | The loudest sample of the last block's sound after the squelch, dB under full scale. |
 | `volume` | number | The sound's level, from silence at 0 to full scale at 1. |
 | `muted` | boolean | Whether the sound is muted, whatever the volume. |
+| `denoise` | boolean | Whether the voice modes' noise reduction is switched on. |
 | `output` | [`OutputView`](#outputview) | Where the sound stands on its way out. |
 | `sinks` | list of [`SinkView`](#sinkview) | Where the sound goes; empty when nowhere. |
 | `rds` | [`RdsView`](#rdsview) or absent | RDS on the channel listened to. |

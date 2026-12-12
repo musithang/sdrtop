@@ -88,6 +88,9 @@ pub enum Command {
     /// The sound's level, from silence at 0 to full scale at 1, and whether
     /// it is muted.
     Volume { level: f32, muted: bool },
+    /// The noise reduction on the voice modes (AM, sync AM, LSB, USB), on
+    /// or off; on to begin with.
+    Denoise { on: bool },
     /// Send the sound somewhere besides the speakers, or stop.
     AudioSink {
         #[serde(flatten)]
@@ -647,6 +650,7 @@ pub fn plan(m: &SdrMetrics, command: &Command) -> Result<Planned, String> {
             }
         }
         Command::ListenOff => Ok(Planned::as_asked(command)),
+        Command::Denoise { .. } => Ok(Planned::as_asked(command)),
         Command::Watch { band: None, .. } => Ok(Planned::as_asked(command)),
         Command::Watch {
             band: Some(id),
@@ -1651,6 +1655,12 @@ impl Engine {
                     ),
                 }
             }
+            Command::Denoise { on } => {
+                self.lock().listen.denoise = on;
+                Reply::Applied {
+                    detail: format!("noise reduction {}", if on { "on" } else { "off" }),
+                }
+            }
             Command::SetMode { section, view } => {
                 self.lock().mode = super::mode::Mode::for_view(&section, &view);
                 Reply::Applied {
@@ -2051,6 +2061,19 @@ mod tests {
             engine.snapshot().listen.squelch,
             crate::signal::listen::SquelchKind::Off
         );
+    }
+
+    #[test]
+    fn the_noise_reduction_is_switched() {
+        let (engine, _) = on_2m();
+        assert!(engine.snapshot().listen.denoise);
+        let Reply::Applied { detail } = engine.apply(Command::Denoise { on: false }) else {
+            panic!("refused");
+        };
+        assert_eq!(detail, "noise reduction off");
+        assert!(!engine.snapshot().listen.denoise);
+        let parsed: Command = serde_json::from_str(r#"{"command":"denoise","on":true}"#).unwrap();
+        assert!(matches!(parsed, Command::Denoise { on: true }));
     }
 
     #[test]

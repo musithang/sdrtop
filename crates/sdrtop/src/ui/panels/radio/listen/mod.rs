@@ -36,6 +36,19 @@ use crate::signal::listen::settings::Demodulation;
 pub const PRESET: &str = "listen";
 
 /// The engine's listening readings, now.
+/// Whether the noise reduction is working on what is heard: switched on,
+/// and a voice mode (AM, sync AM, LSB, USB) tuned.
+pub(crate) fn denoising(state: &crate::ui::View<'_>) -> bool {
+    use crate::signal::listen::ListenMode;
+    state.listen.denoise
+        && state.listen.tuning.is_some_and(|t| {
+            matches!(
+                t.mode,
+                ListenMode::Am | ListenMode::Sam | ListenMode::Lsb | ListenMode::Usb
+            )
+        })
+}
+
 pub(crate) fn readings(state: &crate::ui::View<'_>) -> Group<Listen> {
     crate::engine::view::listen::listen(state, Clock::now())
 }
@@ -294,6 +307,7 @@ pub(crate) mod sample {
             tone_hz: None,
             sync: None,
             notched_hz: Vec::new(),
+            blanked: None,
             peak_dbfs: Some(-5.0),
         });
         m.listen.rds = Some(ListenRds {

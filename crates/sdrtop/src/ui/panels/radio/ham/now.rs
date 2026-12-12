@@ -275,7 +275,11 @@ impl Panel for HamNowPanel {
     fn chrome(&self, state: &crate::ui::View<'_>) -> PanelChrome {
         let chrome = PanelChrome::deck("_NOW")
             .stale_when(Staleness::NotStreaming)
-            .tag_if(state.listen.muted, Tag::Muted);
+            .tag_if(state.listen.muted, Tag::Muted)
+            .tag_if(
+                crate::ui::panels::radio::listen::denoising(state),
+                Tag::Denoised,
+            );
         let g = readings(state);
         match (g.readings.band.value(), g.readings.now.value()) {
             (Some(b), Some(n)) => chrome.suffix(format!(
@@ -492,20 +496,24 @@ impl Panel for HamNowPanel {
             &fit(&sink, area.right().saturating_sub(sx) as usize),
             style,
         );
-        // The carriers the notch takes out of the sound, while it takes any:
-        // what is heard is then not all that is on the air.
+        // What is taken out of the sound, while anything is: what is heard
+        // is then not all that is on the air.
+        let mut taken = Vec::new();
         if let Some(notched) = listen.notched_hz.value().filter(|n| !n.is_empty()) {
             let at: Vec<String> = notched.iter().map(|hz| format!("{hz:.0}")).collect();
-            let nx = put(buf, area, c.left + 1, y + 3, "notch ", label);
+            taken.push(format!("notch {} Hz", at.join(" · ")));
+        }
+        if let Some(share) = listen.blanked.value().filter(|&&s| s > 0.0) {
+            taken.push(format!("blanker {:.1} %", 100.0 * share));
+        }
+        let x = c.left + 1;
+        for (row, line) in (y + 3..area.bottom()).zip(&taken) {
             put(
                 buf,
                 area,
-                nx,
-                y + 3,
-                &fit(
-                    &format!("{} Hz", at.join(" · ")),
-                    area.right().saturating_sub(nx) as usize,
-                ),
+                x,
+                row,
+                &fit(line, area.right().saturating_sub(x) as usize),
                 Style::default().fg(theme.value),
             );
         }
@@ -529,10 +537,11 @@ mod tests {
             .unwrap_or_else(|| panic!("no row with {has}:\n{}", l.join("\n")))
     }
 
-    /// A carrier the notch takes out is named under the sound's way out,
-    /// and nothing is said while it takes none.
+    /// A carrier the notch takes out, and what the blanker cuts, are named
+    /// under the sound's way out, and nothing is said while neither takes
+    /// anything.
     #[test]
-    fn the_notched_carrier_is_named() {
+    fn what_is_taken_out_is_named() {
         let mut m = twenty();
         assert!(!lines(&m, 191, 12).iter().any(|r| r.contains("notch")));
         m.listen.heard = Some(crate::state::listen::Heard {
@@ -545,14 +554,25 @@ mod tests {
             tone_hz: None,
             sync: None,
             notched_hz: vec![1_537.3, 2_210.0],
+            blanked: Some(0.0042),
             peak_dbfs: None,
         });
         let l = lines(&m, 191, 12);
         assert!(
-            row(&l, "notch").contains("notch 1537 · 2210 Hz"),
+            row(&l, "notch").contains("notch 1537 · 2210 Hz")
+                && row(&l, "blanker").contains("blanker 0.4 %"),
             "{}",
             l.join("\n")
         );
+    }
+
+    /// The title says the noise reduction is on while it works on a voice.
+    #[test]
+    fn the_title_says_the_noise_is_reduced() {
+        let mut m = twenty();
+        assert!(lines(&m, 191, 12)[0].contains("NR"));
+        m.listen.denoise = false;
+        assert!(!lines(&m, 191, 12)[0].contains("NR"));
     }
 
     #[test]

@@ -251,6 +251,12 @@ pub(super) fn volume(state: &crate::ui::Screen, core: &crate::engine::Engine, co
     );
 }
 
+/// The noise reduction on or off.
+pub(super) fn denoise(state: &crate::ui::Screen, core: &crate::engine::Engine) {
+    let on = !metrics(state).listen.denoise;
+    apply(state, core, Command::Denoise { on });
+}
+
 /// DIAL in focus: the arrows step, as they do with nothing in focus.
 pub(super) fn dial(key: KeyEvent, ctx: &mut InputCtx<'_>) -> KeyAction {
     match (key.code, ctx.core) {

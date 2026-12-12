@@ -101,6 +101,9 @@ pub enum Tag {
     /// `[MUTED]` - the sound is muted: what is drawn is still what is heard
     /// on the channel, only the speakers are quiet.
     Muted,
+    /// `[NR]` - the noise reduction is on: what is heard is the voice with
+    /// the noise under it brought down, not the channel as it came.
+    Denoised,
     /// `[NO SINK]` - nothing takes the sound: no speakers, no client.
     NoSink,
     /// `[↓PKTS]` - what orders a table, and which way.

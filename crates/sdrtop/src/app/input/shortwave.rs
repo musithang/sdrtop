@@ -130,6 +130,7 @@ pub(super) fn handle(key: KeyEvent, ctx: &mut InputCtx<'_>) -> bool {
             set_sync(state, core, !sync);
         }
         KeyCode::Char('+' | '=' | '-' | '0') => listen::volume(state, core, key.code),
+        KeyCode::Char('n') => listen::denoise(state, core),
         _ => return false,
     }
     true

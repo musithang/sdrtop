@@ -103,7 +103,11 @@ impl Panel for AirNowPanel {
     fn chrome(&self, state: &crate::ui::View<'_>) -> PanelChrome {
         let chrome = PanelChrome::deck("_NOW")
             .stale_when(Staleness::NotStreaming)
-            .tag_if(state.listen.muted, Tag::Muted);
+            .tag_if(state.listen.muted, Tag::Muted)
+            .tag_if(
+                crate::ui::panels::radio::listen::denoising(state),
+                Tag::Denoised,
+            );
         let r = readings(state).readings;
         if r.desk.is_empty() {
             return match r.airport.value() {

@@ -192,7 +192,11 @@ impl Panel for SwNowPanel {
     fn chrome(&self, state: &crate::ui::View<'_>) -> PanelChrome {
         let chrome = PanelChrome::deck("_NOW")
             .stale_when(Staleness::NotStreaming)
-            .tag_if(state.listen.muted, Tag::Muted);
+            .tag_if(state.listen.muted, Tag::Muted)
+            .tag_if(
+                crate::ui::panels::radio::listen::denoising(state),
+                Tag::Denoised,
+            );
         let g = readings(state);
         match (state.ui.shortwave_band, g.readings.now.value()) {
             (Some(b), Some(n)) => chrome.suffix(format!(" · {} · {}", b.title, mode_words(n))),

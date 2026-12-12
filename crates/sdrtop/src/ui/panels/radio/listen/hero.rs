@@ -228,7 +228,11 @@ impl Panel for ListenPanel {
     fn chrome(&self, state: &crate::ui::View<'_>) -> PanelChrome {
         let chrome = PanelChrome::deck("LISTE_N")
             .stale_when(Staleness::NotStreaming)
-            .tag_if(state.listen.muted, Tag::Muted);
+            .tag_if(state.listen.muted, Tag::Muted)
+            .tag_if(
+                crate::ui::panels::radio::listen::denoising(state),
+                Tag::Denoised,
+            );
         match band_title(state) {
             Some(title) => chrome.suffix(title),
             None => chrome,

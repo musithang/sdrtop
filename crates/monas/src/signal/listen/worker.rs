@@ -337,7 +337,7 @@ impl Session {
     }
 
     fn block(&mut self, b: &StreamBlock, state: &Mutex<SdrMetrics>, ring: &SoundRing) {
-        let (tuning, squelch, volume, udp, tcp, playback, overs, earlier) = {
+        let (tuning, squelch, volume, udp, tcp, playback, overs, earlier, denoise) = {
             let m = state.lock().unwrap_or_else(|e| e.into_inner());
             let l = &m.listen;
             (
@@ -349,6 +349,7 @@ impl Session {
                 l.playback,
                 m.overs.clone(),
                 m.earlier.clone(),
+                l.denoise,
             )
         };
         // And the TCP server, the same way.
@@ -434,6 +435,9 @@ impl Session {
                 if chain.squelch.kind() != squelch {
                     chain.squelch.set_kind(squelch);
                 }
+                if chain.demod.denoising() != denoise {
+                    chain.demod.set_denoise(denoise);
+                }
                 chain.channel.process(&self.iq, &mut chain.narrow);
                 // The noise the channel's meter last read, for a
                 // sideband's gain to hold the pauses under.
@@ -444,6 +448,7 @@ impl Session {
                         .map(|l| 10f64.powf(l.noise_dbfs / 10.0)),
                 );
                 chain.demod.process(&chain.narrow, &mut chain.sound);
+                let blanked = chain.channel.take_blanked_share();
                 if !chain.sound.mpx.is_empty() {
                     let rate = chain.sound.mpx_rate_hz;
                     if self.rds.as_ref().is_some_and(|(d, _)| d.rate() != rate) {
@@ -512,6 +517,7 @@ impl Session {
                     tone_hz: s.tone_hz,
                     sync: s.sync,
                     notched_hz: s.notched_hz.clone(),
+                    blanked,
                     peak_dbfs: (peak > 0.0).then(|| 20.0 * f64::from(peak).log10()),
                 });
                 chain

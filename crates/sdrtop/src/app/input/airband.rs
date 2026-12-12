@@ -208,6 +208,7 @@ pub(super) fn handle(key: KeyEvent, ctx: &mut InputCtx<'_>) -> bool {
             m.ui.airband_span_s = SPANS_S[at.map_or(0, |i| (i + 1) % SPANS_S.len())];
         }
         KeyCode::Char('+' | '=' | '-' | '0') => listen::volume(state, core, key.code),
+        KeyCode::Char('n') => listen::denoise(state, core),
         _ => return false,
     }
     true

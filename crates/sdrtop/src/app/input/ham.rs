@@ -293,6 +293,7 @@ pub(super) fn handle(key: KeyEvent, ctx: &mut InputCtx<'_>) -> bool {
         KeyCode::Esc | KeyCode::Char(' ') if playing => apply(state, core, Command::Live),
         KeyCode::Esc if scanning => apply(state, core, Command::Scan { on: false }),
         KeyCode::Char('+' | '=' | '-' | '0') => listen::volume(state, core, key.code),
+        KeyCode::Char('n') => listen::denoise(state, core),
         _ => return false,
     }
     true
@@ -613,6 +614,11 @@ mod tests {
         assert_eq!(metrics(&d.screen).ui.ham_contrast_db, 30.0);
         press(&mut d, KeyCode::Char('0'));
         assert!(metrics(&d.screen).listen.muted);
+        assert!(metrics(&d.screen).listen.denoise);
+        press(&mut d, KeyCode::Char('n'));
+        assert!(!metrics(&d.screen).listen.denoise);
+        press(&mut d, KeyCode::Char('n'));
+        assert!(metrics(&d.screen).listen.denoise);
     }
 
     #[test]

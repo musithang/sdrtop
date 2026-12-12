@@ -21,6 +21,8 @@ field falls back to a default rather than refusing to start.
 
 ### Changed
 
+- AM, sync AM, LSB and USB bring the noise under a voice down 12 dB, a strong station and a carrier untouched; `n` switches it on the ham, shortwave and airband screens, and `[NR]` shows while it works.
+- AM, sync AM, LSB, USB and CW cut clicks out of the radio's whole stream before the channel filter; the ham screen shows the share cut.
 - LSB and USB hold the noise between words at -26 dBFS from the channel's measured floor, hear 5 ms ahead so a word after silence does not burst in, and notch out a carrier held still in the passband for over a second; the ham screen names the notched carrier.
 - LSB and USB stop the other sideband at least 60 dB down from 150 Hz past the carrier; the channel filter alone let it through at about 7 dB down beside the carrier, heard as mud under the voice.
 - The Ham bands screen replaces 2 m FM and 70 cm FM.

@@ -263,6 +263,30 @@ long, so the voice stays. While it is notching, the ham screen says so
 under the volume (`notch 1537 Hz`), because what you hear is then not
 everything on the air.
 
+Clicks from a power line, a switching supply or the neighbour's car are
+cut out of the radio's whole stream before the channel filter gets to
+smear them into the voice: a sample 20 dB over the stream's average
+goes, with a few microseconds either side. Plain noise never gets that
+high and neither does a voice, so the blanker is simply on. Anything
+louder for longer than 100 µs is a signal, not a click, and is left
+alone. When it cuts, the ham screen says how much (`blanker 0.4 %`).
+FM doesn't get one; its limiter flattens clicks already. If your noise is
+not clicks but a plasma TV, I am sorry, this is not that kind of filter.
+
+The hiss is a different matter. AM, sync AM, LSB and USB run a noise
+reduction ahead of the detector (`n` switches it, here and on the
+shortwave and airband screens): it learns the band's noise from the
+quietest moments of each frequency over the last second and a half, and
+brings it down 12 dB while leaving whatever stands over it alone. A weak
+voice 10 dB over the noise ends up standing about 9 dB further out of it,
+losing under 2 dB of its own faintest harmonics on the way. A strong
+station is not touched at all, and a carrier is not mistaken for noise
+just because it holds still. It never takes more than those 12 dB, so the
+band sounds quieter rather than gone, and you don't get the underwater
+birdsong that the greedier kind of noise reduction is famous for. The
+title says `[NR]` while it is working, because what you hear is then no
+longer exactly what came down the coax.
+
 CW is Morse. The frequency is the carrier's own, and you hear it as a
 700 Hz tone, keyed as the carrier is keyed, through a filter 500 Hz wide
 (`b` goes from 200 Hz to 1 kHz). The step starts at 10 Hz, because in a
@@ -317,6 +341,7 @@ I listen on has neither, so the arrows got the job:
 | `Shift+S` | AM, or sync AM, which locks to the carrier and says how far off it is |
 | `+` `-` | Volume |
 | `0` | Mute, or not |
+| `n` | Noise reduction on or off; on to begin with, `[NR]` in the title while it works |
 
 Since the arrows walk the bands here, `↑` `↓` don't set the gain until you
 pick a stage with `,` or `.`; then they set that stage, as everywhere else,
@@ -367,6 +392,7 @@ Approach never made it.
 | `Shift+Del` | Take your own frequency off again |
 | `+` `-` | Volume |
 | `0` | Mute, or not |
+| `n` | Noise reduction on or off; on to begin with, `[NR]` in the title while it works |
 
 Every over of the session is kept, so the "say again" you missed is one
 `Shift+R` away. They are kept in memory only, at most 512 MB of them (some
@@ -431,6 +457,7 @@ Page Up, so again the arrows do it all:
 | `Space` | Back to live from a playback; otherwise the radio, as ever |
 | `+` `-` | Volume |
 | `0` | Mute, or not |
+| `n` | Noise reduction on or off; on to begin with, `[NR]` in the title while it works |
 
 As on shortwave, `↑` `↓` belong to the gain again once you pick a stage
 with `,` or `.`. The shifted keys are shifted because a plain `w` still

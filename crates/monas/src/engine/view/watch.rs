@@ -540,6 +540,7 @@ mod tests {
             tone_hz: Some(100.0),
             sync: None,
             notched_hz: Vec::new(),
+            blanked: None,
             peak_dbfs: None,
         });
         let w = watch(&m, clock()).readings;

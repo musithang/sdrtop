@@ -188,6 +188,9 @@ pub struct Listen {
     /// The steady carriers a sideband's notch takes out of the sound, Hz
     /// of the sound; empty while it takes none.
     pub notched_hz: Reading<Vec<f32>>,
+    /// The share of the last block the noise blanker cut out of the
+    /// radio's stream, 0 to 1.
+    pub blanked: Reading<f64>,
     /// The loudest sample of the last block's sound after the squelch, dB
     /// under full scale.
     pub peak_dbfs: Reading<f64>,
@@ -195,6 +198,8 @@ pub struct Listen {
     pub volume: f32,
     /// Whether the sound is muted, whatever the volume.
     pub muted: bool,
+    /// Whether the voice modes' noise reduction is switched on.
+    pub denoise: bool,
     /// Where the sound stands on its way out.
     pub output: OutputView,
     /// Where the sound goes; empty when nowhere.
@@ -322,12 +327,19 @@ pub fn listen(m: &SdrMetrics, clock: Clock) -> Group<Listen> {
                 _ => from_heard("notch"),
             },
         ),
+        blanked: Reading::of(heard.and_then(|h| h.blanked), || match (mode, heard) {
+            (Some(d @ (Demodulation::Nfm | Demodulation::Wfm)), Some(_)) => {
+                format!("FM's limiter takes the clicks; this is {}", name(d))
+            }
+            _ => from_heard("blanker"),
+        }),
         peak_dbfs: Reading::of(heard.and_then(|h| h.peak_dbfs), || match heard {
             Some(_) => "the sound was silent".to_string(),
             None => silent(),
         }),
         volume: l.volume,
         muted: l.muted,
+        denoise: l.denoise,
         output,
         sinks: l
             .sinks
@@ -486,6 +498,7 @@ mod tests {
             tone_hz: tone,
             sync: None,
             notched_hz: Vec::new(),
+            blanked: None,
             peak_dbfs: Some(-6.0),
         });
     }

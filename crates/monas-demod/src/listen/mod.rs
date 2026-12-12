@@ -5,8 +5,10 @@
 //! sound. [`Channel`] cuts the channel out, [`Demodulator`] makes it audible,
 //! and [`Squelch`] keeps it quiet between transmissions.
 
+mod blanker;
 mod channel;
 mod demod;
+mod denoise;
 pub mod heard;
 mod notch;
 mod rate;
