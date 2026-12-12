@@ -293,6 +293,7 @@ pub(crate) mod sample {
             gain_db: None,
             tone_hz: None,
             sync: None,
+            notched_hz: Vec::new(),
             peak_dbfs: Some(-5.0),
         });
         m.listen.rds = Some(ListenRds {

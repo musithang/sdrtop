@@ -185,6 +185,9 @@ pub struct Listen {
     pub tone_hz: Reading<f32>,
     /// Sync AM's loop on the carrier.
     pub sync: Reading<CarrierLock>,
+    /// The steady carriers a sideband's notch takes out of the sound, Hz
+    /// of the sound; empty while it takes none.
+    pub notched_hz: Reading<Vec<f32>>,
     /// The loudest sample of the last block's sound after the squelch, dB
     /// under full scale.
     pub peak_dbfs: Reading<f64>,
@@ -307,6 +310,17 @@ pub fn listen(m: &SdrMetrics, clock: Clock) -> Group<Listen> {
                 offset_hz: s.offset_hz,
             }),
             only(Demodulation::Sam, "carrier lock"),
+        ),
+        notched_hz: Reading::of(
+            heard
+                .filter(|_| matches!(mode, Some(Demodulation::Lsb | Demodulation::Usb)))
+                .map(|h| h.notched_hz.clone()),
+            || match (mode, heard) {
+                (Some(d), Some(_)) if !matches!(d, Demodulation::Lsb | Demodulation::Usb) => {
+                    format!("only LSB and USB have a notch; this is {}", name(d))
+                }
+                _ => from_heard("notch"),
+            },
         ),
         peak_dbfs: Reading::of(heard.and_then(|h| h.peak_dbfs), || match heard {
             Some(_) => "the sound was silent".to_string(),
@@ -471,6 +485,7 @@ mod tests {
             gain_db: None,
             tone_hz: tone,
             sync: None,
+            notched_hz: Vec::new(),
             peak_dbfs: Some(-6.0),
         });
     }

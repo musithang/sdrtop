@@ -280,6 +280,7 @@ The listening readings, for their route.
 | `gain_db` | number or absent | What the AM demodulator added to bring the carrier to full scale, dB. |
 | `tone_hz` | number or absent | The CTCSS tone on the channel, Hz. |
 | `sync` | [`CarrierLock`](#carrierlock) or absent | Sync AM's loop on the carrier. |
+| `notched_hz` | list of number or absent | The steady carriers a sideband's notch takes out of the sound, Hz of the sound; empty while it takes none. |
 | `peak_dbfs` | number or absent | The loudest sample of the last block's sound after the squelch, dB under full scale. |
 | `volume` | number | The sound's level, from silence at 0 to full scale at 1. |
 | `muted` | boolean | Whether the sound is muted, whatever the volume. |

@@ -215,6 +215,7 @@ mod tests {
             gain_db: None,
             tone_hz: Some(88.5),
             sync: None,
+            notched_hz: Vec::new(),
             peak_dbfs: None,
         });
         let state = Arc::new(Mutex::new(m));

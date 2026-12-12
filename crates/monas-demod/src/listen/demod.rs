@@ -8,6 +8,7 @@ use num_complex::Complex;
 use monas_dsp::fir::{design_lowpass_to_spec, StreamingDecimator};
 use monas_dsp::nco::Nco;
 
+use super::notch::AutoNotch;
 use super::{ListenMode, CW_PITCH_HZ};
 use crate::{ctcss_detect, CTCSS_WINDOW_S};
 
@@ -46,6 +47,9 @@ pub struct Sound {
     pub mpx_rate_hz: f64,
     /// Sync AM's carrier lock; None in every other mode.
     pub sync: Option<SyncLock>,
+    /// The steady carriers a sideband's notch takes out, Hz of the sound;
+    /// empty in every other mode.
+    pub notched_hz: Vec<f32>,
 }
 
 /// Where sync AM's loop stands on the carrier.
@@ -109,6 +113,15 @@ const SSB_ATTACK_S: f64 = 0.002;
 /// How long the AGC holds its gain once the signal drops: the pause between
 /// two words, so the noise is not brought up in every gap.
 const SSB_HANG_S: f64 = 1.0;
+/// Where a sideband's AGC holds the noise between words, RMS of full
+/// scale (-26 dBFS): 20 dB under a voice's peaks. A voice that stands
+/// less than that over the noise is heard quieter than a strong one,
+/// rather than the hiss in every pause brought up to meet it.
+const SSB_NOISE_RMS: f64 = 0.05;
+/// How far ahead the AGC hears: the sound comes out this much later than
+/// the gain is set from it, so a word after silence starts at its level
+/// instead of bursting in at the silence's gain.
+const SSB_LOOKAHEAD_S: f64 = 0.005;
 /// How fast the gain comes back up after the hang, dB a second.
 const SSB_RECOVER_DB_S: f64 = 20.0;
 /// How slowly AM's carrier level is followed: slow enough to leave a 50 Hz
@@ -472,6 +485,16 @@ struct Product {
     filtered: Vec<Complex<f32>>,
     shift: Nco,
     shifted: Vec<Complex<f32>>,
+    /// The steady carriers in the passband taken out; a sideband's only,
+    /// over its passband, Hz from the carrier.
+    notch: Option<AutoNotch>,
+    passband_hz: Option<(f64, f64)>,
+    /// The channel's noise in its passband, power, from the channel's
+    /// meter: what the gain is held under.
+    noise: Option<f64>,
+    /// The sound not yet given out, [`SSB_LOOKAHEAD_S`] of it.
+    ahead: std::collections::VecDeque<f32>,
+    lookahead: usize,
     /// The peak level the gain is set from, and how many samples more it
     /// is held before it may fall.
     peak: Option<f64>,
@@ -541,6 +564,14 @@ impl Demodulator {
                         rate,
                     ),
                     shifted: Vec::new(),
+                    notch: (mode != ListenMode::Cw).then(|| {
+                        let (lo, hi) = mode.passband_hz(bandwidth_hz);
+                        AutoNotch::new(rate, lo, hi)
+                    }),
+                    passband_hz: (mode != ListenMode::Cw).then(|| mode.passband_hz(bandwidth_hz)),
+                    noise: None,
+                    ahead: std::collections::VecDeque::new(),
+                    lookahead: (SSB_LOOKAHEAD_S * rate).round() as usize,
                     peak: None,
                     held: 0,
                     hang: (SSB_HANG_S * rate) as usize,
@@ -602,6 +633,30 @@ impl Demodulator {
         self.audio_hz
     }
 
+    /// The channel's noise in its passband, power on the channel's scale
+    /// (its meter's `noise_dbfs`), or None while it is not known: a
+    /// sideband's gain is held where that noise sounds at
+    /// [`SSB_NOISE_RMS`], however long a pause runs. Other modes ignore it.
+    pub fn set_noise_power(&mut self, power: Option<f64>) {
+        if let Kind::Product(ssb) = &mut self.kind {
+            ssb.noise = power.filter(|p| p.is_finite() && *p > 0.0);
+        }
+    }
+
+    /// A sideband's automatic notch on or off; on when made. Other modes
+    /// have none.
+    pub fn set_notch(&mut self, on: bool) {
+        if let Kind::Product(ssb) = &mut self.kind {
+            match (on, ssb.notch.is_some(), ssb.passband_hz) {
+                (false, true, _) => ssb.notch = None,
+                (true, false, Some((lo, hi))) => {
+                    ssb.notch = Some(AutoNotch::new(self.rate_hz, lo, hi))
+                }
+                _ => {}
+            }
+        }
+    }
+
     /// The next block of the channel, as sound in `sound`.
     pub fn process(&mut self, iq: &[Complex<f32>], sound: &mut Sound) {
         sound.left.clear();
@@ -614,6 +669,7 @@ impl Demodulator {
         sound.mpx.clear();
         sound.mpx_rate_hz = self.rate_hz;
         sound.sync = None;
+        sound.notched_hz.clear();
         let rate = self.rate_hz;
         match &mut self.kind {
             Kind::Am(am) => {
@@ -635,7 +691,18 @@ impl Demodulator {
                     None => iq,
                 };
                 ssb.shift.mix_into(iq, &mut ssb.shifted);
+                if let Some(notch) = &mut ssb.notch {
+                    notch.process(&mut ssb.shifted);
+                    sound.notched_hz = notch.notched_hz().iter().map(|&f| f.abs() as f32).collect();
+                }
+                // The noise's own RMS in the sound: half its power is in
+                // the real part.
+                let ceiling = match ssb.noise {
+                    Some(p) if p > 0.0 => ceiling.min(SSB_NOISE_RMS / (p / 2.0).sqrt()),
+                    _ => ceiling,
+                };
                 for z in &ssb.shifted {
+                    ssb.ahead.push_back(z.re);
                     let envelope = z.norm() as f64;
                     let peak = ssb.peak.get_or_insert(envelope);
                     if envelope > *peak {
@@ -651,7 +718,10 @@ impl Demodulator {
                     } else {
                         ceiling
                     };
-                    sound.left.push((z.re as f64 * gain) as f32);
+                    if ssb.ahead.len() > ssb.lookahead {
+                        let x = ssb.ahead.pop_front().unwrap_or(0.0);
+                        sound.left.push((f64::from(x) * gain) as f32);
+                    }
                 }
                 sound.gain_db = ssb.peak.map(|p| {
                     let gain = if p > 0.0 {
@@ -723,6 +793,10 @@ impl Demodulator {
                 if let Some(filter) = &mut ssb.passband {
                     filter.reset();
                 }
+                if let Some(notch) = &mut ssb.notch {
+                    notch.reset();
+                }
+                ssb.ahead.clear();
                 ssb.shift.reset();
                 ssb.peak = None;
                 ssb.held = 0;
@@ -1128,6 +1202,73 @@ mod tests {
         }
     }
 
+    /// **The noise between words stays where the noise belongs**: with the
+    /// channel's noise known, a sideband of noise alone sounds at -26 dBFS
+    /// however long the pause, where the peak-following gain alone brought
+    /// it up to some -15 dBFS.
+    #[test]
+    fn the_noise_between_words_is_held_at_its_level() {
+        let rate = 12_000.0;
+        let mode = ListenMode::Usb;
+        let power = 1e-6;
+        let iq = monas_dsp::testkit::Rng::new(5).noise((4.0 * rate) as usize, power);
+        // The noise in the passband: its share of the channel's width.
+        let in_passband = power * 2_700.0 / rate;
+        let rms = |held: bool| {
+            let mut demod = Demodulator::new(mode, rate, 2_700.0, Deemphasis::Us50).unwrap();
+            if held {
+                demod.set_noise_power(Some(in_passband));
+            }
+            let mut sound = Sound::default();
+            demod.process(&iq, &mut sound);
+            let tail = &sound.left[sound.left.len() / 2..];
+            (tail
+                .iter()
+                .map(|&v| f64::from(v) * f64::from(v))
+                .sum::<f64>()
+                / tail.len() as f64)
+                .sqrt()
+        };
+        let held = db(rms(true) / SSB_NOISE_RMS);
+        assert!(held.abs() < 1.5, "held at {held:.1} dB from its level");
+        assert!(db(rms(false) / SSB_NOISE_RMS) > 6.0, "{}", rms(false));
+    }
+
+    /// **A word after silence starts at its level**: the gain the silence
+    /// left would have brought its first milliseconds up 60 dB; heard
+    /// 5 ms ahead, it never goes past the AGC's peak by much.
+    #[test]
+    fn a_word_after_silence_does_not_burst_in() {
+        let rate = 12_000.0;
+        let mode = ListenMode::Usb;
+        let iq = sideband(mode, rate, 1.0, |t| if t < 0.5 { 0.0 } else { 0.1 });
+        let sound = sound_of(mode, rate, 2_700.0, &iq);
+        let loudest = sound.left.iter().fold(0f32, |a, &v| a.max(v.abs()));
+        assert!(f64::from(loudest) < 1.2 * SSB_PEAK, "{loudest}");
+    }
+
+    /// The notch says which carrier it takes out, in Hz of the sound.
+    #[test]
+    fn a_sideband_names_the_carrier_it_notches() {
+        let rate = 12_000.0;
+        for mode in [ListenMode::Usb, ListenMode::Lsb] {
+            let middle = mode.passband_centre_hz(2_700.0);
+            let side = if mode == ListenMode::Usb { 1.0 } else { -1.0 };
+            let iq: Vec<Complex<f32>> = (0..(3.0 * rate) as usize)
+                .map(|n| {
+                    let p = TAU * (side * 1_537.3 - middle) * n as f64 / rate;
+                    Complex::new((0.01 * p.cos()) as f32, (0.01 * p.sin()) as f32)
+                })
+                .collect();
+            let sound = sound_of(mode, rate, 2_700.0, &iq);
+            let at = &sound.notched_hz;
+            assert!(
+                at.len() == 1 && (at[0] - 1_537.3).abs() < 1.0,
+                "{mode:?}: {at:?}"
+            );
+        }
+    }
+
     /// After a loud word the gain is held through the pause, so a weak
     /// signal in the gap stays as quiet as it is; once the hang is over the
     /// gain comes back up.
@@ -1137,6 +1278,9 @@ mod tests {
         let mode = ListenMode::Usb;
         let iq = sideband(mode, rate, 4.0, |t| if t < 0.5 { 0.1 } else { 0.001 });
         let mut demod = Demodulator::new(mode, rate, 2_700.0, Deemphasis::Us50).unwrap();
+        // The test's voice is a steady tone, which the notch would take
+        // for a carrier.
+        demod.set_notch(false);
         let mut sound = Sound::default();
         let mut gains = Vec::new();
         for block in iq.chunks(1_200) {

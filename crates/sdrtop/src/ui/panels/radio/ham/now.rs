@@ -492,6 +492,23 @@ impl Panel for HamNowPanel {
             &fit(&sink, area.right().saturating_sub(sx) as usize),
             style,
         );
+        // The carriers the notch takes out of the sound, while it takes any:
+        // what is heard is then not all that is on the air.
+        if let Some(notched) = listen.notched_hz.value().filter(|n| !n.is_empty()) {
+            let at: Vec<String> = notched.iter().map(|hz| format!("{hz:.0}")).collect();
+            let nx = put(buf, area, c.left + 1, y + 3, "notch ", label);
+            put(
+                buf,
+                area,
+                nx,
+                y + 3,
+                &fit(
+                    &format!("{} Hz", at.join(" · ")),
+                    area.right().saturating_sub(nx) as usize,
+                ),
+                Style::default().fg(theme.value),
+            );
+        }
     }
 }
 
@@ -510,6 +527,32 @@ mod tests {
         l.iter()
             .find(|r| r.contains(has))
             .unwrap_or_else(|| panic!("no row with {has}:\n{}", l.join("\n")))
+    }
+
+    /// A carrier the notch takes out is named under the sound's way out,
+    /// and nothing is said while it takes none.
+    #[test]
+    fn the_notched_carrier_is_named() {
+        let mut m = twenty();
+        assert!(!lines(&m, 191, 12).iter().any(|r| r.contains("notch")));
+        m.listen.heard = Some(crate::state::listen::Heard {
+            at: std::time::Instant::now(),
+            level: None,
+            squelch: crate::signal::listen::SquelchState::Open("off".into()),
+            stereo: false,
+            pilot_hz: None,
+            gain_db: None,
+            tone_hz: None,
+            sync: None,
+            notched_hz: vec![1_537.3, 2_210.0],
+            peak_dbfs: None,
+        });
+        let l = lines(&m, 191, 12);
+        assert!(
+            row(&l, "notch").contains("notch 1537 · 2210 Hz"),
+            "{}",
+            l.join("\n")
+        );
     }
 
     #[test]

@@ -247,8 +247,21 @@ to come through at about 7 dB down, which I had been hearing for weeks as
 a slightly muddy voice and blaming on the band. `b` widens it away from
 the carrier, 1.8 to 3.6 kHz. The step is 100 Hz, because a voice 100 Hz off
 sounds like a cartoon and 1 kHz off sounds like nobody at all. The gain
-follows the voice and holds for a second through each pause, so the noise
-doesn't come up between words, and LISTEN says how much it is adding.
+follows the voice and holds for a second through each pause, and however
+long the pause runs it never brings the noise above -26 dBFS, 20 dB under
+a voice's peaks: it knows where the noise is from the spectrum beside the
+channel. A weak voice comes out quieter than a strong one because of
+that, which beats the hiss rising to meet it every time somebody draws
+breath. It also hears 5 ms ahead, so a word after silence starts at its
+level instead of arriving as a bang, and LISTEN says how much it is
+adding.
+
+A steady whistle in the passband (someone tuning up, a carrier, a Morse
+signal beside the voice) is taken out by a notch once it has held still
+for about a second and a quarter. A voice's pitch never holds still that
+long, so the voice stays. While it is notching, the ham screen says so
+under the volume (`notch 1537 Hz`), because what you hear is then not
+everything on the air.
 
 CW is Morse. The frequency is the carrier's own, and you hear it as a
 700 Hz tone, keyed as the carrier is keyed, through a filter 500 Hz wide
@@ -411,7 +424,7 @@ Page Up, so again the arrows do it all:
 | `u` | LSB or USB, kept for the band |
 | `Shift+W` | The width: 2.4, 2.7 or 3.0 kHz |
 | `z` | The loupe under the waterfall: 5, 12 or 25 kHz either side of you |
-| `{` `}` | The waterfall's contrast, 10 to 50 dB over the floor; 30 to begin with |
+| `{` `}` | The waterfall's contrast: how many dB above the noise as drawn the top colour sits, 10 to 50; 30 to begin with |
 | `Shift+R` | Play the last 15 seconds back; again while it plays, 30 |
 | `Shift+B` | Scan the band from voice to voice, the sound going along |
 | `Esc` | Back to live from a playback or a scan; otherwise the menu |

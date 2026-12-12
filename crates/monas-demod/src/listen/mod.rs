@@ -8,6 +8,7 @@
 mod channel;
 mod demod;
 pub mod heard;
+mod notch;
 mod rate;
 mod squelch;
 

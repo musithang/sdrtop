@@ -43,6 +43,8 @@ pub struct Heard {
     pub tone_hz: Option<f32>,
     /// Sync AM's loop on the carrier.
     pub sync: Option<crate::signal::listen::SyncLock>,
+    /// The steady carriers a sideband's notch takes out, Hz of the sound.
+    pub notched_hz: Vec<f32>,
     /// The loudest sample of the block's sound after the squelch, dB under
     /// full scale; None for a block of silence.
     pub peak_dbfs: Option<f64>,

@@ -435,6 +435,14 @@ impl Session {
                     chain.squelch.set_kind(squelch);
                 }
                 chain.channel.process(&self.iq, &mut chain.narrow);
+                // The noise the channel's meter last read, for a
+                // sideband's gain to hold the pauses under.
+                chain.demod.set_noise_power(
+                    chain
+                        .channel
+                        .level()
+                        .map(|l| 10f64.powf(l.noise_dbfs / 10.0)),
+                );
                 chain.demod.process(&chain.narrow, &mut chain.sound);
                 if !chain.sound.mpx.is_empty() {
                     let rate = chain.sound.mpx_rate_hz;
@@ -503,6 +511,7 @@ impl Session {
                     gain_db: s.gain_db,
                     tone_hz: s.tone_hz,
                     sync: s.sync,
+                    notched_hz: s.notched_hz.clone(),
                     peak_dbfs: (peak > 0.0).then(|| 20.0 * f64::from(peak).log10()),
                 });
                 chain
