@@ -241,8 +241,11 @@ LSB and USB listen to a sideband with its carrier left out, which is how
 radio amateurs talk on short wave: LSB under 10 MHz, USB above. The
 frequency is the one the carrier would have had, and the passband starts
 300 Hz from it, on the sideband's side, so the glass on the spectrum sits
-beside the frequency rather than on it. `b` widens it away from the
-carrier, 1.8 to 3.6 kHz. The step is 100 Hz, because a voice 100 Hz off
+beside the frequency rather than on it. Its edges are steep: the other
+sideband, even 50 Hz past the carrier, comes out some 70 dB down. It used
+to come through at about 7 dB down, which I had been hearing for weeks as
+a slightly muddy voice and blaming on the band. `b` widens it away from
+the carrier, 1.8 to 3.6 kHz. The step is 100 Hz, because a voice 100 Hz off
 sounds like a cartoon and 1 kHz off sounds like nobody at all. The gain
 follows the voice and holds for a second through each pause, so the noise
 doesn't come up between words, and LISTEN says how much it is adding.

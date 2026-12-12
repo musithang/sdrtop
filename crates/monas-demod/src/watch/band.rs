@@ -56,7 +56,7 @@ const LAST_FACTOR: usize = 4;
 /// The nearest a band's edge may sit to the radio's DC, Hz.
 pub const DC_CLEARANCE_HZ: f64 = 100_000.0;
 /// How far below the band the radio sits when it can, Hz.
-const BELOW_HZ: f64 = 400_000.0;
+pub const BELOW_HZ: f64 = 400_000.0;
 
 /// A band of channels, all the same width.
 #[derive(Clone, Debug, PartialEq)]

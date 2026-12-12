@@ -165,6 +165,28 @@ impl Source<'_> {
     }
 }
 
+/// Where the darkest colour sits, dB over the floor: the noise as the
+/// cells draw it, a standard deviation over its median. A cell is the
+/// strongest of its bins, and a bin a few looks long, so plain noise
+/// draws several dB over the floor and scatters about it; starting the
+/// colours at the floor painted it all the same blue a weak voice was.
+/// Both are read from the lowest quarter of the cells, which voices only
+/// ever push up, so a band a fifth full of them lifts it by a third of a
+/// deviation; with too few cells to tell, the floor.
+fn noise_top(mut values: Vec<f32>) -> f32 {
+    values.retain(|v| v.is_finite());
+    if values.len() < 16 {
+        return 0.0;
+    }
+    values.sort_by(f32::total_cmp);
+    let at = |q: f64| values[((values.len() - 1) as f64 * q).round() as usize];
+    // A normal's 5th and 25th percentiles lie 1.645 and 0.674 deviations
+    // under its median.
+    let (low, quarter) = (at(0.05), at(0.25));
+    let deviation = (quarter - low) / 0.971;
+    quarter + 1.674 * deviation
+}
+
 /// A line's quiet, where no floor was measured: the level a fifth of its
 /// bins are under.
 fn quiet(line: &[f32]) -> f32 {
@@ -269,11 +291,25 @@ fn falls(
     let dim = Style::default().fg(theme.stale);
     let depth = ColorDepth::detect();
     let lines = src.lines(line_s, rows as usize * 2);
-    let colour = |over: f32| magnitude_to_color_themed(over, 0.0, src.top_db, depth, theme);
     let (have_lo, have_hi) = src.span();
+    // Every cell's value first, so the colours can start where the noise,
+    // as these cells draw it, stands.
+    let cells: Vec<Vec<Option<f32>>> = lines
+        .iter()
+        .map(|l| {
+            (0..axis.cells)
+                .map(|k| {
+                    let lo = axis.lo_hz + f64::from(k) * axis.hz_per_cell();
+                    src.cell(l, lo, lo + axis.hz_per_cell())
+                })
+                .collect()
+        })
+        .collect();
+    let base = noise_top(cells.iter().flatten().flatten().copied().collect());
+    let colour = |over: f32| magnitude_to_color_themed(over, base, base + src.top_db, depth, theme);
     for r in 0..rows {
         let ry = y + r;
-        let (newer, older) = (lines.get(2 * r as usize), lines.get(2 * r as usize + 1));
+        let (newer, older) = (cells.get(2 * r as usize), cells.get(2 * r as usize + 1));
         for k in 0..axis.cells {
             let x = axis.x0 + k;
             let lo = axis.lo_hz + f64::from(k) * axis.hz_per_cell();
@@ -283,8 +319,8 @@ fn falls(
                 put(buf, area, x, ry, "░", dim);
                 continue;
             }
-            let top = newer.and_then(|l| src.cell(l, lo, hi));
-            let bottom = older.and_then(|l| src.cell(l, lo, hi));
+            let top = newer.and_then(|l| l[k as usize]);
+            let bottom = older.and_then(|l| l[k as usize]);
             if let Some(t) = top {
                 let mut style = Style::default().fg(colour(t));
                 if let Some(b) = bottom {
@@ -542,6 +578,35 @@ impl Panel for HamWaterfallPanel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// **The colours start over the noise as it is drawn**: plain noise
+    /// spread 2 dB about +4 dB starts them about one spread up; a band
+    /// with one cell in five a +15 dB voice moves that by under a dB, and
+    /// one with two in five by under 2 dB.
+    #[test]
+    fn the_colours_start_over_the_noise_as_drawn() {
+        // A normal spread by its quantiles, deterministic.
+        let noise: Vec<f32> = (1..400)
+            .map(|k| {
+                let p = k as f64 / 400.0;
+                let z = (p / (1.0 - p)).ln() / 1.702;
+                4.0 + 2.0 * z as f32
+            })
+            .collect();
+        let quiet = noise_top(noise.clone());
+        assert!((quiet - 6.0).abs() < 0.5, "{quiet}");
+        let with = |of_five: usize| {
+            let cells: Vec<f32> = noise
+                .iter()
+                .enumerate()
+                .map(|(k, &v)| if k % 5 < of_five { 15.0 } else { v })
+                .collect();
+            noise_top(cells) - quiet
+        };
+        assert!(with(1) < 1.0, "{}", with(1));
+        assert!(with(2) < 2.0, "{}", with(2));
+        assert_eq!(noise_top(vec![3.0; 8]), 0.0, "too few cells: the floor");
+    }
     use crate::ui::fixture::{draw_buffer_view, draw_view};
     use crate::ui::panels::radio::ham::sample::{nowhere, twenty, ui, FLOOR_DBFS};
     use crate::ui::View;
@@ -647,6 +712,8 @@ mod tests {
         );
     }
 
+    /// A quiet cell draws the palette's darkest colour: the colours start
+    /// over the noise, and run `CONTRAST_TOP_DB` from there.
     #[test]
     fn contrast_runs_floor_to_thirty_db() {
         let m = twenty();
@@ -674,7 +741,7 @@ mod tests {
         assert!(over < 3.0, "{over}");
         assert_eq!(
             buf[(quiet, y)].fg,
-            magnitude_to_color_themed(over, 0.0, CONTRAST_TOP_DB, depth, &theme)
+            magnitude_to_color_themed(-1.0, 0.0, CONTRAST_TOP_DB, depth, &theme)
         );
         assert_eq!(
             magnitude_to_color_themed(30.0, 0.0, CONTRAST_TOP_DB, depth, &theme),

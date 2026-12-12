@@ -39,7 +39,7 @@ use num_complex::Complex;
 use super::LaneCutter;
 use super::{
     dashes, heard, keying_start, next_channel, watch_centre_hz, BandSpec, BandWatch, FollowMode,
-    Measure, Sideband, Signal, SignalKind, Tracker, VoiceFinder, CARRIER_HZ, DC_CLEARANCE_HZ,
+    Measure, Sideband, Signal, SignalKind, Tracker, VoiceFinder, BELOW_HZ, CARRIER_HZ,
     LANE_AUDIO_HZ, REPLY_HOLD_S, USABLE_SPAN,
 };
 use crate::geo::bandplan::{self, Mark, Segment};
@@ -1088,18 +1088,26 @@ pub fn ssb_watched(band: &Band, position: Option<(f64, f64)>) -> Option<SsbSpan>
     })
 }
 
-/// Where the radio sits to watch `lo_hz` to `hi_hz` at `rate_hz`: clear of
-/// DC, and when that leaves too little room, over the low part of it, where
-/// the beacon and the long-distance calls are.
+/// The least an amateur band's low edge keeps from the radio's DC, Hz:
+/// past the HF+'s LO, which its library puts 5 kHz off the centre, and
+/// past the skirt of its leak.
+const SSB_MIN_DC_CLEARANCE_HZ: f64 = 20_000.0;
+
+/// Where the radio sits to watch `lo_hz` to `hi_hz` at `rate_hz`: under
+/// it, clear of DC. A radio too narrow for the band and the band watch's
+/// full clearance gives up clearance first, down to
+/// [`SSB_MIN_DC_CLEARANCE_HZ`] (a voice's bins are 50 Hz, and DC spoils a
+/// handful of them, not 100 kHz); then the band's top, keeping the low
+/// part, where the beacon and the long-distance calls are; and with not
+/// even that room, DC goes over the low part.
 pub fn ssb_centre_hz(lo_hz: f64, hi_hz: f64, rate_hz: f64) -> f64 {
     let usable = USABLE_SPAN * rate_hz / 2.0;
-    let room = usable - DC_CLEARANCE_HZ;
-    let hi = if room > 0.0 {
-        hi_hz.min(lo_hz + room)
-    } else {
-        hi_hz.min(lo_hz + 2.0 * usable)
-    };
-    watch_centre_hz(lo_hz, hi, rate_hz)
+    let room = usable - SSB_MIN_DC_CLEARANCE_HZ;
+    if room <= 0.0 {
+        return watch_centre_hz(lo_hz, hi_hz.min(lo_hz + 2.0 * usable), rate_hz);
+    }
+    let hi = hi_hz.min(lo_hz + room);
+    lo_hz - (usable - (hi - lo_hz)).min(BELOW_HZ)
 }
 
 /// The radio's usable span around `centre_hz`, Hz.
@@ -1380,6 +1388,39 @@ mod tests {
         let m = run(on_ssb("ssb_20", centre), &blocks(&iq, centre));
         assert_eq!(m.watch.visits.get("ssb_20").map(|v| v.heard), Some(1));
         assert_eq!(m.watch.signals.len(), 2, "{:?}", m.watch.signals);
+    }
+
+    /// **A narrow radio gives up DC clearance before the band**: at the
+    /// HF+'s 768 kS/s, 20 m fits whole, 15 m all but its top few kHz and
+    /// 2 m nearly four fifths (each 69 and 57 % before), the radio's DC at
+    /// least 20 kHz under the low edge; a fast radio keeps its 100 kHz.
+    #[test]
+    fn a_narrow_radio_keeps_the_band_and_gives_up_clearance() {
+        let fixture = SdrMetrics::fixture();
+        let covered = |id: &str, rate: f64| {
+            let band = crate::signal::listen::bands::band(id).unwrap();
+            let span = ssb_watched(band, fixture.home.position()).unwrap();
+            let centre = ssb_centre_hz(span.lo_hz, span.hi_hz, rate);
+            let (lo, hi) = usable_span(centre, rate);
+            let kept = (span.hi_hz.min(hi) - span.lo_hz.max(lo)) / (span.hi_hz - span.lo_hz);
+            (kept, span.lo_hz - centre)
+        };
+        let (kept, clear) = covered("ssb_20", 768_000.0);
+        assert!(kept > 0.999, "20 m: {kept}");
+        assert!(clear >= SSB_MIN_DC_CLEARANCE_HZ, "20 m: {clear}");
+        for (id, least) in [("ssb_15", 0.95), ("ssb_2", 0.78)] {
+            let (kept, clear) = covered(id, 768_000.0);
+            assert!(kept > least, "{id}: {kept}");
+            assert!(
+                (clear - SSB_MIN_DC_CLEARANCE_HZ).abs() < 1.0,
+                "{id}: {clear}"
+            );
+        }
+        let (kept, clear) = covered("ssb_20", 10_000_000.0);
+        assert!(
+            kept > 0.999 && clear >= super::super::DC_CLEARANCE_HZ,
+            "{kept} {clear}"
+        );
     }
 
     /// 10 m on a radio of 1 MS/s: the window ends where the usable span

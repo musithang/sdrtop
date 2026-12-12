@@ -95,6 +95,14 @@ const TONE_EVERY_S: f64 = 0.25;
 /// Where a sideband's AGC puts a voice's peaks: half of full scale, so the
 /// next syllable louder than the last has room before it clips.
 const SSB_PEAK: f64 = 0.5;
+/// A sideband's own filter, run on the channel before the sound is taken
+/// from it: how far past each edge of the passband it reaches its stop, and
+/// how deep that stop is. The channel filter's edge is a quarter of the
+/// width, cheap at the radio's rate but so soft that some 300 Hz of the
+/// other sideband came through beside the carrier and folded into the
+/// sound; this one, at the sideband's slow rate, stops it all.
+const SSB_EDGE_HZ: f64 = 150.0;
+const SSB_STOPBAND_DB: f64 = 70.0;
 /// How fast the AGC comes down on a louder signal: a few milliseconds, so a
 /// word's first syllable is not heard too loud for long.
 const SSB_ATTACK_S: f64 = 0.002;
@@ -458,6 +466,10 @@ struct Wfm {
 /// carrier is, and the narrow filter keeps its image as far down as the
 /// neighbours.
 struct Product {
+    /// The sideband's steep filter (none for Morse, whose channel filter is
+    /// narrow already), and what it gave.
+    passband: Option<StreamingDecimator>,
+    filtered: Vec<Complex<f32>>,
     shift: Nco,
     shifted: Vec<Complex<f32>>,
     /// The peak level the gain is set from, and how many samples more it
@@ -512,6 +524,14 @@ impl Demodulator {
             ),
             ListenMode::Lsb | ListenMode::Usb | ListenMode::Cw => (
                 Kind::Product(Box::new(Product {
+                    passband: (mode != ListenMode::Cw).then(|| {
+                        let cutoff = (bandwidth_hz / 2.0 + SSB_EDGE_HZ / 2.0) / rate;
+                        StreamingDecimator::new(
+                            design_lowpass_to_spec(cutoff, SSB_EDGE_HZ / rate, SSB_STOPBAND_DB),
+                            1,
+                        )
+                    }),
+                    filtered: Vec::new(),
                     shift: Nco::new(
                         if mode == ListenMode::Cw {
                             CW_PITCH_HZ
@@ -607,6 +627,13 @@ impl Demodulator {
             }
             Kind::Product(ssb) => {
                 let ceiling = 10f64.powf(AM_MAX_GAIN_DB / 20.0);
+                let iq = match &mut ssb.passband {
+                    Some(filter) => {
+                        filter.process(iq, &mut ssb.filtered);
+                        &ssb.filtered[..]
+                    }
+                    None => iq,
+                };
                 ssb.shift.mix_into(iq, &mut ssb.shifted);
                 for z in &ssb.shifted {
                     let envelope = z.norm() as f64;
@@ -693,6 +720,9 @@ impl Demodulator {
             Kind::Am(am) => am.carrier = None,
             Kind::Sam(sam) => **sam = Sam::new(rate),
             Kind::Product(ssb) => {
+                if let Some(filter) = &mut ssb.passband {
+                    filter.reset();
+                }
                 ssb.shift.reset();
                 ssb.peak = None;
                 ssb.held = 0;
@@ -1024,6 +1054,77 @@ mod tests {
             assert!(db(heard / SSB_PEAK).abs() < 0.5, "{mode:?}: {heard}");
             let gain = sound.gain_db.unwrap();
             assert!((gain - 34.0).abs() < 0.5, "{mode:?}: {gain} dB");
+        }
+    }
+
+    /// **The other sideband is not heard**: as loud as the voice, a tone
+    /// 150 Hz past the carrier, and one at 3.4 kHz over it, come out at
+    /// least 60 dB under the voice, so neither the other sideband's
+    /// voices nor the hiss over the passband fold into the sound.
+    #[test]
+    fn what_is_outside_the_passband_is_not_heard() {
+        let rate = 12_000.0;
+        for mode in [ListenMode::Usb, ListenMode::Lsb] {
+            let middle = mode.passband_centre_hz(2_700.0);
+            let side = if mode == ListenMode::Usb { 1.0 } else { -1.0 };
+            // Hz from the carrier, on the side the voice is on.
+            let tones = [1_000.0, -150.0, 3_400.0];
+            let iq: Vec<Complex<f32>> = (0..(rate * 2.0) as usize)
+                .map(|n| {
+                    let t = n as f64 / rate;
+                    tones
+                        .iter()
+                        .map(|&f| {
+                            let p = TAU * (side * f - middle) * t;
+                            Complex::new((0.01 * p.cos()) as f32, (0.01 * p.sin()) as f32)
+                        })
+                        .sum()
+                })
+                .collect();
+            let sound = sound_of(mode, rate, 2_700.0, &iq);
+            let voice = level(&sound.left, rate, 1_000.0);
+            for f in [150.0, 3_400.0] {
+                let leak = db(level(&sound.left, rate, f) / voice);
+                assert!(leak < -60.0, "{mode:?} at {f} Hz: {leak:.1} dB");
+            }
+        }
+    }
+
+    /// **Through the whole chain too**: from a stream at the HF+'s rate,
+    /// cut out by the channel filter and heard, the other sideband 50, 150
+    /// and 300 Hz past the carrier and a tone at 3.4 kHz come out at least
+    /// 60 dB under a voice as loud. The channel filter alone let the one
+    /// 50 Hz past the carrier through at -7 dB.
+    #[test]
+    fn the_whole_chain_stops_the_other_sideband() {
+        use crate::listen::channel::Channel;
+        let input = 768_000.0;
+        let carrier = 100_000.0;
+        for mode in [ListenMode::Usb, ListenMode::Lsb] {
+            let side = if mode == ListenMode::Usb { 1.0 } else { -1.0 };
+            let mut channel = Channel::new(input, carrier, mode, 2_700.0).unwrap();
+            let rate = channel.rate_hz();
+            let tones = [1_000.0, -50.0, -150.0, -300.0, 3_400.0];
+            let iq: Vec<Complex<f32>> = (0..(input * 1.2) as usize)
+                .map(|n| {
+                    let t = n as f64 / input;
+                    tones
+                        .iter()
+                        .map(|&f| {
+                            let p = TAU * (carrier + side * f) * t;
+                            Complex::new((0.01 * p.cos()) as f32, (0.01 * p.sin()) as f32)
+                        })
+                        .sum()
+                })
+                .collect();
+            let mut cut = Vec::new();
+            channel.process(&iq, &mut cut);
+            let sound = sound_of(mode, rate, 2_700.0, &cut);
+            let voice = level(&sound.left, rate, 1_000.0);
+            for f in [50.0, 150.0, 300.0, 3_400.0] {
+                let leak = db(level(&sound.left, rate, f) / voice);
+                assert!(leak < -60.0, "{mode:?} at {f} Hz: {leak:.1} dB");
+            }
         }
     }
 

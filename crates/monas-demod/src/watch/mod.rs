@@ -24,7 +24,7 @@ pub mod voice;
 
 pub use band::{
     heard, watch_centre_hz, BandSpec, BandWatch, ChannelPower, Levels, Measure, BAND_RATE_HZ,
-    CARRIER_HZ, DC_CLEARANCE_HZ, USABLE_SPAN,
+    BELOW_HZ, CARRIER_HZ, DC_CLEARANCE_HZ, USABLE_SPAN,
 };
 pub use beacon::{dashes, keying_start, BEACON_HEARD_DB};
 pub use follow::{next_channel, FollowMode, REPLY_HOLD_S};

@@ -21,6 +21,7 @@ field falls back to a default rather than refusing to start.
 
 ### Changed
 
+- LSB and USB stop the other sideband at least 60 dB down from 150 Hz past the carrier; the channel filter alone let it through at about 7 dB down beside the carrier, heard as mud under the voice.
 - The Ham bands screen replaces 2 m FM and 70 cm FM.
 - Radio › Aviation opens the airband screen in place of the Listen screen on the airband; the Listen screen still tunes anywhere on it with `f`.
 
