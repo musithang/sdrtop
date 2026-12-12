@@ -289,6 +289,15 @@ impl Sam {
         }
     }
 
+    /// The level the sound is set from: the carrier on its axis, or the
+    /// channel's mean magnitude when that is more. A selective fade takes
+    /// the carrier down and leaves the sidebands: the carrier alone would
+    /// bring them up as far as it fell, 30 dB for a 30 dB fade, where the
+    /// whole of the signal hardly moves.
+    fn scale(&self, carrier: f64) -> f64 {
+        carrier.max(self.envelope.carrier.unwrap_or(0.0))
+    }
+
     /// Whether the loop holds the carrier: the turned channel's mean lies
     /// on the real axis, within about 14 degrees, and is a carrier and not
     /// the noise's drift (a fifth of the channel's mean magnitude or more).
@@ -313,7 +322,7 @@ impl Sam {
         *carrier += self.follow * (yr - *carrier);
         let carrier = *carrier;
         if self.locked() {
-            (yr - carrier) * Am::gain(carrier)
+            (yr - carrier) * Am::gain(self.scale(carrier))
         } else {
             heard
         }
@@ -328,7 +337,8 @@ impl Sam {
 
     fn gain_db(&self) -> Option<f32> {
         if self.locked() {
-            self.carrier.map(|c| (20.0 * Am::gain(c).log10()) as f32)
+            self.carrier
+                .map(|c| (20.0 * Am::gain(self.scale(c)).log10()) as f32)
         } else {
             self.envelope.gain_db()
         }
@@ -1550,5 +1560,52 @@ mod tests {
         demod.process(&am_signal(0.01, -300.0, 0.3, |_| 1.0), &mut sound);
         let lock = sound.sync.unwrap();
         assert!(!lock.locked && lock.offset_hz.abs() < 50.0, "{lock:?}");
+    }
+
+    /// **A selective fade does not blow the programme up**: the carrier
+    /// fading 30 dB under steady sidebands, sync AM's sound peaks under 2
+    /// (1.7 measured) where a programme of 0.5 normally does, and still
+    /// with at least 5 dB less distortion than the envelope's (6.7
+    /// measured). Set from the carrier alone, its gain followed the fade
+    /// and the sound peaked at 5.4, clipped hard.
+    #[test]
+    fn a_selective_fade_does_not_blow_the_programme_up() {
+        let rate = 24_000.0;
+        let n = (20.0 * rate) as usize;
+        let hiss = monas_dsp::testkit::Rng::new(3).noise(n, 1e-9);
+        let floor = 10f64.powf(-30.0 / 20.0);
+        let mut sam = Sam::new(rate);
+        let mut am = Am::envelope(rate);
+        let (mut heard, mut envelope, mut sent) = (Vec::new(), Vec::new(), Vec::new());
+        for (k, h) in hiss.iter().enumerate() {
+            let t = k as f64 / rate;
+            let fade = floor + (1.0 - floor) * (std::f64::consts::PI * 0.4 * t).sin().abs();
+            let m = 0.5 * (TAU * 1_000.0 * t).sin();
+            let a = 0.01 * (fade + m);
+            let phase = TAU * 13.0 * t;
+            let z = Complex::new((a * phase.cos()) as f32, (a * phase.sin()) as f32) + h;
+            let (s, e) = (sam.sample(z), am.sample(z));
+            if k > n / 4 {
+                heard.push(s);
+                envelope.push(e);
+                sent.push(m);
+            }
+        }
+        let peak = heard.iter().fold(0f64, |a, v| a.max(v.abs()));
+        assert!(peak < 2.0, "peaked at {peak:.2}");
+        // Distortion: in each 20 ms, what is not the programme at that
+        // moment's gain.
+        let distortion = |y: &[f64]| {
+            let (mut programme, mut rest) = (0.0, 0.0);
+            for (y, m) in y.chunks(480).zip(sent.chunks(480)) {
+                let along: f64 = y.iter().zip(m).map(|(a, b)| a * b).sum();
+                let along = along * along / m.iter().map(|b| b * b).sum::<f64>();
+                programme += along;
+                rest += y.iter().map(|a| a * a).sum::<f64>() - along;
+            }
+            10.0 * (rest / programme).log10()
+        };
+        let (sync, plain) = (distortion(&heard), distortion(&envelope));
+        assert!(sync < plain - 5.0, "{sync:.1} dB against {plain:.1} dB");
     }
 }

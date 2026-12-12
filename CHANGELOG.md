@@ -25,6 +25,7 @@ field falls back to a default rather than refusing to start.
 - AM, sync AM, LSB, USB and CW cut clicks out of the radio's whole stream before the channel filter; the ham screen shows the share cut.
 - LSB and USB hold the noise between words at -26 dBFS from the channel's measured floor, hear 5 ms ahead so a word after silence does not burst in, and notch out a carrier held still in the passband for over a second; the ham screen names the notched carrier.
 - LSB and USB stop the other sideband at least 60 dB down from 150 Hz past the carrier; the channel filter alone let it through at about 7 dB down beside the carrier, heard as mud under the voice.
+- Sync AM sets its gain from the whole signal and not the carrier alone, so a selective fade that takes the carrier 30 dB down no longer brings the programme up 30 dB and clips it.
 - The Ham bands screen replaces 2 m FM and 70 cm FM.
 - Radio › Aviation opens the airband screen in place of the Listen screen on the airband; the Listen screen still tunes anywhere on it with `f`.
 
