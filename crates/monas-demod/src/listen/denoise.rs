@@ -22,6 +22,13 @@
 //! two held down is held down with them: noise chancing high, where a
 //! voice's harmonic spans three bins.
 //!
+//! **What it is told.** A programme with no pause in it, music on a
+//! broadcaster, is never as quiet as its noise in 1.5 s, and its least
+//! would pass for the noise: the music itself would be taken down. So the
+//! channel's meter, which reads the noise beside the channel where no
+//! programme is, is passed in when known, and no bin's noise is taken to
+//! stand more than [`TRUSTED`] over it.
+//!
 //! **What it never does.** No bin is taken down by more than [`FLOOR_DB`]:
 //! the noise is brought down, not cut out, so what is left sounds like a
 //! quieter band and not like a voice in a vacuum with birds. A strong
@@ -55,6 +62,9 @@ const LEAN: f32 = 0.95;
 const MOST_OVER: f32 = 1e6;
 /// The most a bin is taken down, dB.
 const FLOOR_DB: f32 = -12.0;
+/// How far over the noise the channel's meter reads a bin's noise may be
+/// taken to stand, power: 3 dB, the meter's own spread and then some.
+const TRUSTED: f32 = 2.0;
 /// What the least of the smoothed spectrum of noise falls short of its
 /// mean by, as measured on noise (the `the_noise_is_learnt_at_its_level`
 /// test holds it).
@@ -93,6 +103,9 @@ pub struct Denoiser {
     gain: Vec<f32>,
     floor: f32,
     frames: usize,
+    /// The noise the channel's meter reads, per bin of the spectrum, when
+    /// known.
+    known: Option<f32>,
 }
 
 impl Denoiser {
@@ -132,7 +145,21 @@ impl Denoiser {
             gain: vec![0.0; size],
             floor: 10f32.powf(FLOOR_DB / 20.0),
             frames: 0,
+            known: None,
         }
+    }
+
+    /// The noise in the channel, power over `bandwidth_hz` on the stream's
+    /// scale (the channel meter's `noise_dbfs`), or None while it is not
+    /// known: no bin's noise is taken to stand over it by more than
+    /// [`TRUSTED`].
+    pub fn set_noise_power(&mut self, power: Option<f64>, bandwidth_hz: f64) {
+        // White at that density over the whole rate, one bin of the
+        // windowed spectrum holds the window's energy times it: half the
+        // frame, for a Hann's square root.
+        self.known = power
+            .filter(|p| p.is_finite() && *p > 0.0 && bandwidth_hz > 0.0)
+            .map(|p| (p * self.rate_hz / bandwidth_hz * self.size as f64 / 2.0) as f32);
     }
 
     /// How late it gives the stream out, samples.
@@ -202,7 +229,10 @@ impl Denoiser {
             }
             around.sort_unstable_by(f32::total_cmp);
             let least = self.lows[k].min(NEIGHBOURS * around[AROUND]);
-            let noise = (BIAS * least).max(f32::MIN_POSITIVE);
+            let noise = self
+                .known
+                .map_or(BIAS * least, |known| (BIAS * least).min(TRUSTED * known))
+                .max(f32::MIN_POSITIVE);
             let p = self.spectrum[k].norm_sqr();
             // Over digital silence the noise is nothing; held to a million
             // the shares stay numbers.
@@ -238,7 +268,9 @@ impl Denoiser {
 
     /// Forget the stream so far, the noise learnt with it.
     pub fn reset(&mut self) {
+        let known = self.known;
         *self = Self::new(self.rate_hz);
+        self.known = known;
     }
 }
 
@@ -419,5 +451,65 @@ mod tests {
         let syllable = 20.0 * (along.norm() / sent).log10();
         assert!(pause < -9.0, "pauses only {pause:.1} dB down");
         assert!(syllable > -2.0, "the voice {syllable:.1} dB down");
+    }
+    /// **Music is no noise**: a broadcaster's programme with no pause in it,
+    /// 40 dB over the band's noise, loses under 0.5 dB of itself once the
+    /// channel's noise is known (0.1 measured). Its least over 1.5 s alone
+    /// passed for the noise, and the programme lost 7.8 dB.
+    #[test]
+    fn music_with_no_pause_is_let_through() {
+        let rate = 24_000.0;
+        let n = (8.0 * rate) as usize;
+        let mut rng = monas_dsp::testkit::Rng::new(11);
+        // Sixty tones under 5 kHz, each swelling and fading slowly.
+        let tones: Vec<(f64, f64, f64)> = (0..60)
+            .map(|_| {
+                (
+                    60.0 + 4_900.0 * rng.unit(),
+                    TAU * rng.unit(),
+                    0.2 + 2.0 * rng.unit(),
+                )
+            })
+            .collect();
+        let clean: Vec<Complex<f32>> = (0..n)
+            .map(|k| {
+                let t = k as f64 / rate;
+                let m: f64 = tones
+                    .iter()
+                    .map(|&(f, phase, swell)| {
+                        (0.6 + 0.4 * (TAU * swell * t + phase).sin()) * (TAU * f * t + phase).sin()
+                    })
+                    .sum::<f64>()
+                    * 0.3
+                    / 60f64.sqrt();
+                Complex::new((0.05 * (1.0 + m)) as f32, 0.0)
+            })
+            .collect();
+        let width = 10_000.0;
+        let band = power(&clean) * 1e-4 * rate / width;
+        let x = add(&clean, &monas_dsp::testkit::Rng::new(13).noise(n, band));
+        let programme = |known: bool| {
+            let mut d = Denoiser::new(rate);
+            if known {
+                d.set_noise_power(Some(band * width / rate), width);
+            }
+            let mut y = x.clone();
+            d.process(&mut y);
+            let late = d.latency();
+            // How much of the programme is in what came out: what came out
+            // projected on what was sent, the carrier aside.
+            let carrier = Complex::new(0.05f64, 0.0);
+            let (mut along, mut sent) = (Complex::new(0.0f64, 0.0), 0.0f64);
+            for k in n / 2..n {
+                let c = clean[k - late];
+                let c = Complex::new(f64::from(c.re), f64::from(c.im)) - carrier;
+                let o = Complex::new(f64::from(y[k].re), f64::from(y[k].im)) - carrier;
+                along += o * c.conj();
+                sent += c.norm_sqr();
+            }
+            20.0 * (along.norm() / sent).log10()
+        };
+        let (guessed, told) = (programme(false), programme(true));
+        assert!(told > -0.5, "{told:.2} dB, {guessed:.2} dB untold");
     }
 }

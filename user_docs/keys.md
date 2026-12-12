@@ -281,7 +281,10 @@ brings it down 12 dB while leaving whatever stands over it alone. A weak
 voice 10 dB over the noise ends up standing about 9 dB further out of it,
 losing under 2 dB of its own faintest harmonics on the way. A strong
 station is not touched at all, and a carrier is not mistaken for noise
-just because it holds still. It never takes more than those 12 dB, so the
+just because it holds still. Nor is a broadcaster's music, which never
+pauses long enough to show the noise under it: the channel's meter reads
+the real noise beside the channel, and nothing louder than that is taken
+for it. It never takes more than those 12 dB, so the
 band sounds quieter rather than gone, and you don't get the underwater
 birdsong that the greedier kind of noise reduction is famous for. The
 title says `[NR]` while it is working, because what you hear is then no

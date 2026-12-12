@@ -506,6 +506,52 @@ mod tests {
     use super::*;
     use std::f64::consts::TAU;
 
+    /// **The meter's noise is the noise the channel gives out**: band noise
+    /// alone, read beside the channel, comes to what the channel's own
+    /// samples carry in its width, within 1 dB. The noise reduction holds
+    /// its estimate under it.
+    #[test]
+    fn the_meter_reads_the_noise_the_channel_gives_out() {
+        let input = 768_000.0;
+        for (mode, width) in [(ListenMode::Usb, 2_700.0), (ListenMode::Am, 9_000.0)] {
+            let mut c = Channel::new(input, 100_000.0, mode, width).unwrap();
+            let x = monas_dsp::testkit::Rng::new(21).noise(input as usize * 2, 1e-6);
+            let mut out = Vec::new();
+            c.process(&x, &mut out);
+            let level = c.level().expect("a reading");
+            // The noise's density in the middle of the passband (the
+            // channel is cut out centred on it), where the filter is flat,
+            // over the channel's width.
+            let size = 1_024;
+            let fft = rustfft::FftPlanner::new().plan_fft_forward(size);
+            let mut density = vec![0.0f64; size];
+            let frames = out[out.len() / 2..].as_chunks::<1_024>().0;
+            for frame in frames {
+                let mut f = frame.to_vec();
+                fft.process(&mut f);
+                for (d, z) in density.iter_mut().zip(&f) {
+                    *d += f64::from(z.norm_sqr()) / (size * frames.len()) as f64;
+                }
+            }
+            let bin = c.rate_hz() / size as f64;
+            let middle: Vec<f64> = (0..size)
+                .filter(|&k| {
+                    let f = if k < size / 2 {
+                        k as f64
+                    } else {
+                        k as f64 - size as f64
+                    } * bin;
+                    f.abs() < width / 4.0
+                })
+                .map(|k| density[k])
+                .collect();
+            let per_bin = middle.iter().sum::<f64>() / middle.len() as f64;
+            let in_width = per_bin / size as f64 * width / bin;
+            let off = level.noise_dbfs - 10.0 * in_width.log10();
+            assert!(off.abs() < 1.0, "{mode:?}: the meter {off:.2} dB off");
+        }
+    }
+
     #[test]
     fn a_channel_inside_the_span_and_off_the_centre_needs_no_retune() {
         assert_eq!(centre_for(100.3e6, 100e6, 2.4e6, 200e3), None);

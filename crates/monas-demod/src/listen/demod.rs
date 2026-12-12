@@ -533,6 +533,9 @@ pub struct Demodulator {
     denoise: Option<Denoiser>,
     denoised: Vec<Complex<f32>>,
     mode: ListenMode,
+    bandwidth_hz: f64,
+    /// The channel's noise, as last told.
+    noise_power: Option<f64>,
 }
 
 impl Demodulator {
@@ -644,6 +647,8 @@ impl Demodulator {
             denoise: denoised(mode).then(|| Denoiser::new(rate)),
             denoised: Vec::new(),
             mode,
+            bandwidth_hz,
+            noise_power: None,
         })
     }
 
@@ -653,7 +658,9 @@ impl Demodulator {
         if !on {
             self.denoise = None;
         } else if self.denoise.is_none() && denoised(self.mode) {
-            self.denoise = Some(Denoiser::new(self.rate_hz));
+            let mut denoise = Denoiser::new(self.rate_hz);
+            denoise.set_noise_power(self.noise_power, self.bandwidth_hz);
+            self.denoise = Some(denoise);
         }
     }
 
@@ -670,10 +677,17 @@ impl Demodulator {
     /// The channel's noise in its passband, power on the channel's scale
     /// (its meter's `noise_dbfs`), or None while it is not known: a
     /// sideband's gain is held where that noise sounds at
-    /// [`SSB_NOISE_RMS`], however long a pause runs. Other modes ignore it.
+    /// [`SSB_NOISE_RMS`], however long a pause runs; and the noise
+    /// reduction takes no more than about that for noise, so a programme
+    /// with no pause in it is not taken for it.
     pub fn set_noise_power(&mut self, power: Option<f64>) {
+        let power = power.filter(|p| p.is_finite() && *p > 0.0);
+        self.noise_power = power;
+        if let Some(denoise) = &mut self.denoise {
+            denoise.set_noise_power(power, self.bandwidth_hz);
+        }
         if let Kind::Product(ssb) = &mut self.kind {
-            ssb.noise = power.filter(|p| p.is_finite() && *p > 0.0);
+            ssb.noise = power;
         }
     }
 
