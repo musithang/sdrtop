@@ -640,13 +640,11 @@ pub struct Demodulator {
     audio_hz: f64,
     kind: Kind,
     /// The noise reduction, ahead of the detector; the voice modes' only
-    /// (AM, sync AM, the sidebands), and what it gave.
+    /// (AM, sync AM, the sidebands), and what it gave. Switched off it
+    /// still runs, so the switch costs no time and no relearning.
     denoise: Option<Denoiser>,
     denoised: Vec<Complex<f32>>,
-    mode: ListenMode,
     bandwidth_hz: f64,
-    /// The channel's noise, as last told.
-    noise_power: Option<f64>,
 }
 
 impl Demodulator {
@@ -751,27 +749,22 @@ impl Demodulator {
             kind,
             denoise: denoised(mode).then(|| Denoiser::new(rate)),
             denoised: Vec::new(),
-            mode,
             bandwidth_hz,
-            noise_power: None,
         })
     }
 
-    /// The noise reduction on or off; on when made, in the voice modes
-    /// (AM, sync AM, the sidebands). Morse and FM have none.
+    /// The noise reduction on or off, faded in or out over 50 ms; on when
+    /// made, in the voice modes (AM, sync AM, the sidebands). Morse and FM
+    /// have none.
     pub fn set_denoise(&mut self, on: bool) {
-        if !on {
-            self.denoise = None;
-        } else if self.denoise.is_none() && denoised(self.mode) {
-            let mut denoise = Denoiser::new(self.rate_hz);
-            denoise.set_noise_power(self.noise_power, self.bandwidth_hz);
-            self.denoise = Some(denoise);
+        if let Some(denoise) = &mut self.denoise {
+            denoise.set_on(on);
         }
     }
 
-    /// Whether the noise reduction runs.
+    /// Whether the noise reduction is on.
     pub fn denoising(&self) -> bool {
-        self.denoise.is_some()
+        self.denoise.as_ref().is_some_and(Denoiser::is_on)
     }
 
     /// The rate of the sound it makes.
@@ -787,7 +780,6 @@ impl Demodulator {
     /// with no pause in it is not taken for it.
     pub fn set_noise_power(&mut self, power: Option<f64>) {
         let power = power.filter(|p| p.is_finite() && *p > 0.0);
-        self.noise_power = power;
         if let Some(denoise) = &mut self.denoise {
             denoise.set_noise_power(power, self.bandwidth_hz);
         }

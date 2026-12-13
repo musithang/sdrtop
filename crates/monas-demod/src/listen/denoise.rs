@@ -29,6 +29,13 @@
 //! programme is, is passed in when known, and no bin's noise is taken to
 //! stand more than [`TRUSTED`] over it.
 //!
+//! **Switched off, it goes on listening.** It still learns the noise and
+//! still gives the stream out a frame late, only with every bin let
+//! through; switching fades from one to the other over [`FADE_S`]. So the
+//! switch is heard as the hiss going down or up, not as a frame of the
+//! stream dropped or doubled, and switched on again it knows the noise
+//! already.
+//!
 //! **What it never does.** No bin is taken down by more than [`FLOOR_DB`]:
 //! the noise is brought down, not cut out, so what is left sounds like a
 //! quieter band and not like a voice in a vacuum with birds. A strong
@@ -65,6 +72,8 @@ const FLOOR_DB: f32 = -12.0;
 /// How far over the noise the channel's meter reads a bin's noise may be
 /// taken to stand, power: 3 dB, the meter's own spread and then some.
 const TRUSTED: f32 = 2.0;
+/// How long switching on or off fades over, seconds.
+const FADE_S: f64 = 0.05;
 /// What the least of the smoothed spectrum of noise falls short of its
 /// mean by, as measured on noise (the `the_noise_is_learnt_at_its_level`
 /// test holds it).
@@ -106,6 +115,11 @@ pub struct Denoiser {
     /// The noise the channel's meter reads, per bin of the spectrum, when
     /// known.
     known: Option<f32>,
+    /// Whether it is switched on; how far its gains are heard, from
+    /// nothing to whole; and how far that moves a frame.
+    on: bool,
+    heard: f32,
+    fade: f32,
 }
 
 impl Denoiser {
@@ -146,6 +160,9 @@ impl Denoiser {
             floor: 10f32.powf(FLOOR_DB / 20.0),
             frames: 0,
             known: None,
+            on: true,
+            heard: 1.0,
+            fade: (1.0 / (FADE_S * frames_per_s)).min(1.0) as f32,
         }
     }
 
@@ -160,6 +177,17 @@ impl Denoiser {
         self.known = power
             .filter(|p| p.is_finite() && *p > 0.0 && bandwidth_hz > 0.0)
             .map(|p| (p * self.rate_hz / bandwidth_hz * self.size as f64 / 2.0) as f32);
+    }
+
+    /// Switch it on or off: off, every bin is let through, the noise still
+    /// learnt and the stream still a frame late.
+    pub fn set_on(&mut self, on: bool) {
+        self.on = on;
+    }
+
+    /// Whether it is switched on.
+    pub fn is_on(&self) -> bool {
+        self.on
     }
 
     /// How late it gives the stream out, samples.
@@ -243,6 +271,8 @@ impl Denoiser {
             self.clean[k] = gain * gain * p;
             self.gain[k] = gain;
         }
+        let target = if self.on { 1.0 } else { 0.0 };
+        self.heard += (target - self.heard).clamp(-self.fade, self.fade);
         // A bin let through alone, its neighbours held down, is noise that
         // chanced high, and heard as a warble; a voice's harmonic spreads
         // over three bins of the window and keeps its gain.
@@ -253,7 +283,8 @@ impl Denoiser {
                 self.gain[(k + 1) % size],
             );
             let middle = a.max(b).min(a.min(b).max(c));
-            self.spectrum[k] *= middle / size as f32;
+            let gain = 1.0 + self.heard * (middle - 1.0);
+            self.spectrum[k] *= gain / size as f32;
         }
         self.inverse.process(&mut self.spectrum);
         for k in 0..size {
@@ -268,9 +299,11 @@ impl Denoiser {
 
     /// Forget the stream so far, the noise learnt with it.
     pub fn reset(&mut self) {
-        let known = self.known;
+        let (known, on) = (self.known, self.on);
         *self = Self::new(self.rate_hz);
         self.known = known;
+        self.on = on;
+        self.heard = if on { 1.0 } else { 0.0 };
     }
 }
 
@@ -511,5 +544,52 @@ mod tests {
         };
         let (guessed, told) = (programme(false), programme(true));
         assert!(told > -0.5, "{told:.2} dB, {guessed:.2} dB untold");
+    }
+
+    /// **Switching is heard as the hiss moving, nothing else**: noise
+    /// alone, the noise reduction switched off at 3 s and on again at 5 s.
+    /// Off, the stream comes out as it went in, to the FFT's rounding, a
+    /// frame late, as late as it was on: nothing dropped or doubled. No 5 ms of the
+    /// switches is quieter than the noise brought down nor louder than the
+    /// noise itself, so there is no gap and no burst. And switched on again
+    /// it is back at its 12 dB within 0.1 s, the noise not learnt anew.
+    #[test]
+    fn switching_is_heard_as_the_hiss_moving_nothing_else() {
+        let x = noise(7.0, 1e-4, 12);
+        let mut d = Denoiser::new(RATE);
+        let late = d.latency();
+        let mut y = Vec::with_capacity(x.len());
+        for (i, block) in x.chunks(240).enumerate() {
+            let t = (i * 240) as f64 / RATE;
+            if (t - 3.0).abs() < 1e-9 {
+                d.set_on(false);
+            } else if (t - 5.0).abs() < 1e-9 {
+                d.set_on(true);
+            }
+            let mut b = block.to_vec();
+            d.process(&mut b);
+            y.extend(b);
+        }
+        let at = |s: f64| (s * RATE) as usize;
+        let error: Vec<Complex<f32>> = (at(3.5)..at(5.0)).map(|n| y[n] - x[n - late]).collect();
+        let off = 10.0 * (power(&error) / 1e-4).log10();
+        assert!(off < -60.0, "off, {off:.1} dB from the stream");
+        let level = |a: usize, b: usize| 10.0 * (power(&y[a..b]) / 1e-4).log10();
+        let window = at(0.005);
+        for switch in [3.0, 5.0] {
+            for n in (at(switch - 0.05)..at(switch + 0.2)).step_by(window) {
+                let l = level(n, n + window);
+                assert!(
+                    (f64::from(FLOOR_DB) - 3.0..3.0).contains(&l),
+                    "{l:.1} dB at {:.3} s",
+                    n as f64 / RATE
+                );
+            }
+        }
+        let again = level(at(5.1), at(5.6));
+        assert!(
+            (again - f64::from(FLOOR_DB)).abs() < 1.5,
+            "{again:.1} dB once on again"
+        );
     }
 }
