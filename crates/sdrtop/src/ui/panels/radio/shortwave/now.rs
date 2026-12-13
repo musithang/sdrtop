@@ -131,6 +131,16 @@ fn khz_text(khz: f64) -> String {
     }
 }
 
+/// Which sideband sync AM leans on, when it leans: a neighbour on the
+/// other has it heard at a third or less of the mix.
+fn side_heard(upper_share: Option<f64>) -> &'static str {
+    match upper_share {
+        Some(s) if s < 1.0 / 3.0 => ", lower side",
+        Some(s) if s > 2.0 / 3.0 => ", upper side",
+        _ => "",
+    }
+}
+
 /// `AM`, or `SYNC` for sync AM.
 fn mode_words(n: &NowCard) -> &'static str {
     if n.mode == "SAM" {
@@ -328,7 +338,14 @@ impl Panel for SwNowPanel {
         let cx = put(buf, area, c.sync.x, c.sync.y, "SYNC", chip(sync));
         if sync {
             let (words, style) = match n.sync.value() {
-                Some(l) if l.locked => (format!("locked, {:+.0} Hz", l.offset_hz), ok),
+                Some(l) if l.locked => (
+                    format!(
+                        "locked, {:+.0} Hz{}",
+                        l.offset_hz,
+                        side_heard(l.upper_share)
+                    ),
+                    ok,
+                ),
                 Some(_) => ("not locked: the envelope".to_string(), dim),
                 None => (n.sync.absent().unwrap_or("").to_string(), dim),
             };
@@ -439,14 +456,29 @@ mod tests {
         heard.sync = Some(crate::signal::listen::SyncLock {
             locked: true,
             offset_hz: 3.2,
+            upper_share: Some(0.5),
         });
-        m.listen.heard = Some(heard);
+        m.listen.heard = Some(heard.clone());
         if let Some(t) = m.listen.tuning.as_mut() {
             t.mode = crate::signal::listen::ListenMode::Sam;
         }
         let l = lines(&m);
         assert!(l[0].contains("NOW╶ · 41 m · SYNC"), "{}", l[0]);
         assert!(l[1].contains("SYNC  locked, +3 Hz"), "{}", l.join("\n"));
+        assert!(!l[1].contains("side"), "{}", l[1]);
+        // A neighbour on the upper side: the lower is what is heard.
+        heard.sync = Some(crate::signal::listen::SyncLock {
+            locked: true,
+            offset_hz: 3.2,
+            upper_share: Some(0.2),
+        });
+        m.listen.heard = Some(heard);
+        let l = lines(&m);
+        assert!(
+            l[1].contains("SYNC  locked, +3 Hz, lower side"),
+            "{}",
+            l.join("\n")
+        );
     }
 
     #[test]

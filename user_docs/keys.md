@@ -359,6 +359,16 @@ The mouse does the same without the keyboard: click a band's tile in BANDS
 to go there, a row in STATIONS to listen on it, AM or SYNC in NOW, or one of
 NOW's widths.
 
+Sync AM also listens to both sidebands separately. They carry the same
+programme in mirror image, so wherever one of them has more in it than the
+other, that extra is a neighbour spilling over, and that side is left out
+at that pitch. A station 5 kHz up, as loud as the one you want, goes from 6
+dB under the programme to more than 30 under it; with nobody next door you
+hear exactly what plain sync AM gave you, and in plain hiss very slightly
+better. NOW says `lower side` or `upper side` when it is leaning on one. It
+is the knob I used to turn by hand on a real receiver, except this one turns
+for every pitch at once and does not get bored.
+
 ### Airband: the tower and its neighbours
 
 The airband screen (Radio, then Aviation) watches an airport's frequencies

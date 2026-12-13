@@ -874,6 +874,7 @@ Where sync AM's loop stands on the carrier.
 |---|---|---|
 | `locked` | boolean | Whether the loop holds the carrier in phase; when it does not, the sound is the envelope's. |
 | `offset_hz` | number | How far the carrier is off the listening frequency, Hz. |
+| `upper_share` | number or null | The upper sideband's share of the sound, while locked: 0.5 with both sides heard alike, toward 0 with the upper left out for a neighbour on it, toward 1 with the lower; null while not locked. |
 
 ### OutputView
 

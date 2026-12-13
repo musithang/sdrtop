@@ -12,6 +12,7 @@ mod denoise;
 pub mod heard;
 mod notch;
 mod rate;
+mod sides;
 mod squelch;
 
 pub use channel::{centre_for, Channel, Level, ListenMode, CW_PITCH_HZ, SSB_LOW_EDGE_HZ};

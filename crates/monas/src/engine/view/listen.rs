@@ -162,6 +162,10 @@ pub struct CarrierLock {
     pub locked: bool,
     /// How far the carrier is off the listening frequency, Hz.
     pub offset_hz: f64,
+    /// The upper sideband's share of the sound, while locked: 0.5 with
+    /// both sides heard alike, toward 0 with the upper left out for a
+    /// neighbour on it, toward 1 with the lower; null while not locked.
+    pub upper_share: Option<f64>,
 }
 
 /// The listening readings, for their route.
@@ -313,6 +317,7 @@ pub fn listen(m: &SdrMetrics, clock: Clock) -> Group<Listen> {
             heard.and_then(|h| h.sync).map(|s| CarrierLock {
                 locked: s.locked,
                 offset_hz: s.offset_hz,
+                upper_share: s.upper_share,
             }),
             only(Demodulation::Sam, "carrier lock"),
         ),
@@ -678,6 +683,7 @@ mod tests {
         let lock = SyncLock {
             locked: true,
             offset_hz: 12.5,
+            upper_share: Some(0.2),
         };
         let mut m = listening(ListenMode::Sam);
         heard(&mut m, None);
@@ -686,7 +692,8 @@ mod tests {
             listen(&m, clock()).readings.sync.value(),
             Some(&CarrierLock {
                 locked: true,
-                offset_hz: 12.5
+                offset_hz: 12.5,
+                upper_share: Some(0.2),
             })
         );
         let mut m = listening(ListenMode::Am);

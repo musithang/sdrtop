@@ -10,6 +10,7 @@ use monas_dsp::nco::Nco;
 
 use super::denoise::Denoiser;
 use super::notch::AutoNotch;
+use super::sides::Sides;
 use super::{ListenMode, CW_PITCH_HZ};
 use crate::{ctcss_detect, CTCSS_WINDOW_S};
 
@@ -62,6 +63,10 @@ pub struct SyncLock {
     /// How far the carrier is off the channel's centre, Hz, as the loop
     /// follows it.
     pub offset_hz: f64,
+    /// The upper sideband's share of the sound since the last block, while
+    /// locked: a half with both sides heard alike, toward nothing with the
+    /// upper left out for a neighbour on it, toward one with the lower.
+    pub upper_share: Option<f64>,
 }
 
 /// Broadcast FM's peak deviation, the swing full scale stands for (ITU-R
@@ -321,6 +326,9 @@ impl Am {
 /// AM lie on the carrier's axis, so the real part is the programme whatever
 /// the carrier's own level does; the envelope, by contrast, folds the
 /// programme over itself once a fade takes the carrier under its sidebands.
+/// And the two sidebands are weighed against each other frequency by
+/// frequency, so a neighbour spilling onto one of them is left out (see
+/// [`Sides`]).
 struct Sam {
     /// The envelope detector, run beside the loop: what is heard while the
     /// loop does not hold the carrier.
@@ -343,11 +351,17 @@ struct Sam {
     mean: f64,
     /// The level the loop's sound is set from, held through a fade.
     hold: Hold,
+    /// The sidebands weighed against each other, and the envelope's sound
+    /// held back as long, so either is heard as late.
+    sides: Sides,
+    envelope_late: std::collections::VecDeque<f64>,
 }
 
 impl Sam {
     fn new(rate: f64) -> Self {
         let wn = std::f64::consts::TAU * SAM_LOOP_HZ / rate;
+        let sides = Sides::new(rate);
+        let envelope_late = std::collections::VecDeque::from(vec![0.0; sides.latency()]);
         Self {
             envelope: Am::held(rate),
             phase: 0.0,
@@ -361,6 +375,8 @@ impl Sam {
             q: 0.0,
             mean: one_pole(rate, SAM_LOCK_HZ),
             hold: Hold::new(rate),
+            sides,
+            envelope_late,
         }
     }
 
@@ -397,17 +413,27 @@ impl Sam {
         *carrier += self.follow * (yr - *carrier);
         let carrier = *carrier;
         let scale = self.hold.follow(self.scale(carrier));
+        // Both run all the time, so the switch from one to the other is
+        // between two sounds as late.
+        let mixed = self
+            .sides
+            .push(Complex::new((yr - carrier) as f32, yi as f32));
+        self.envelope_late.push_back(heard);
+        let heard = self.envelope_late.pop_front().unwrap_or(0.0);
         if self.locked() {
-            (yr - carrier) * Am::gain(scale)
+            f64::from(mixed) * Am::gain(scale)
         } else {
             heard
         }
     }
 
-    fn lock(&self, rate: f64) -> SyncLock {
+    fn lock(&mut self, rate: f64) -> SyncLock {
+        let share = self.sides.take_upper_share();
+        let locked = self.locked();
         SyncLock {
-            locked: self.locked(),
+            locked,
             offset_hz: self.step * rate / std::f64::consts::TAU,
+            upper_share: share.filter(|_| locked),
         }
     }
 
@@ -1610,10 +1636,13 @@ mod tests {
         let am = sound_of(ListenMode::Am, 24_000.0, 9_000.0, &iq);
         let sam = sound_of(ListenMode::Sam, 24_000.0, 9_000.0, &iq);
         assert!(!sam.sync.unwrap().locked);
-        let tail = |s: &Sound| s.left[s.left.len() / 2..].to_vec();
+        // As late as the sidebands' weighing, so the two sounds a switch
+        // goes between are in step.
+        let late = Sides::new(24_000.0).latency();
+        let half = am.left.len() / 2;
         assert_eq!(
-            tail(&sam),
-            tail(&am),
+            sam.left[half..],
+            am.left[half - late..am.left.len() - late],
             "unlocked, the sound is the envelope's"
         );
     }
@@ -1645,11 +1674,15 @@ mod tests {
         let floor = 10f64.powf(-30.0 / 20.0);
         let mut sam = Sam::new(rate);
         let mut am = Am::envelope(rate);
+        // Sync AM's sound comes out as late as its sidebands are weighed.
+        let late = sam.sides.latency();
         let (mut heard, mut envelope, mut sent) = (Vec::new(), Vec::new(), Vec::new());
+        let mut programme = Vec::new();
         for (k, h) in hiss.iter().enumerate() {
             let t = k as f64 / rate;
             let fade = floor + (1.0 - floor) * (std::f64::consts::PI * 0.4 * t).sin().abs();
             let m = 0.5 * (TAU * 1_000.0 * t).sin();
+            programme.push(m);
             let a = 0.01 * (fade + m);
             let phase = TAU * 13.0 * t;
             let z = Complex::new((a * phase.cos()) as f32, (a * phase.sin()) as f32) + h;
@@ -1660,11 +1693,12 @@ mod tests {
                 sent.push(m);
             }
         }
+        let sent_late: Vec<f64> = (n / 4 + 1..n).map(|k| programme[k - late]).collect();
         let peak = heard.iter().fold(0f64, |a, v| a.max(v.abs()));
         assert!(peak < 2.0, "peaked at {peak:.2}");
         // Distortion: in each 20 ms, what is not the programme at that
         // moment's gain.
-        let distortion = |y: &[f64]| {
+        let distortion = |y: &[f64], sent: &[f64]| {
             let (mut programme, mut rest) = (0.0, 0.0);
             for (y, m) in y.chunks(480).zip(sent.chunks(480)) {
                 let along: f64 = y.iter().zip(m).map(|(a, b)| a * b).sum();
@@ -1674,7 +1708,7 @@ mod tests {
             }
             10.0 * (rest / programme).log10()
         };
-        let (sync, plain) = (distortion(&heard), distortion(&envelope));
+        let (sync, plain) = (distortion(&heard, &sent_late), distortion(&envelope, &sent));
         assert!(sync < plain - 5.0, "{sync:.1} dB against {plain:.1} dB");
     }
 
@@ -1758,5 +1792,38 @@ mod tests {
         let tone = 2.0 * heard.iter().sum::<Complex<f64>>().norm() / heard.len() as f64;
         let off = db(tone / 0.5);
         assert!(off.abs() < 1.0, "{off:.1} dB off its level");
+    }
+
+    /// **A neighbour 5 kHz up is left out**: as strong as the station
+    /// listened to, its carrier whistling at 5 kHz and its own 1.7 kHz
+    /// programme falling at 3.3 kHz on our upper side, sync AM hears the
+    /// lower side alone there: both come out at least 25 dB under our 1 kHz
+    /// programme (47 and 33 dB measured), where the plain sync AM sound
+    /// had the programme 6 dB under, and it says it hears the lower side.
+    #[test]
+    fn a_neighbour_five_kilohertz_up_is_left_out() {
+        let rate = 24_000.0;
+        let ours = am_signal(4.0, 0.0, 0.3, |_| 1.0);
+        let iq: Vec<Complex<f32>> = ours
+            .iter()
+            .enumerate()
+            .map(|(n, z)| {
+                let t = n as f64 / rate;
+                let a = 0.3 * (1.0 + 0.3 * (TAU * 1_700.0 * t).cos());
+                z + Complex::from_polar(a as f32, (TAU * 5_000.0 * t) as f32)
+            })
+            .collect();
+        let mut demod = Demodulator::new(ListenMode::Sam, rate, 9_000.0, Deemphasis::Us50).unwrap();
+        let mut sound = Sound::default();
+        demod.process(&iq[..iq.len() / 2], &mut sound);
+        demod.process(&iq[iq.len() / 2..], &mut sound);
+        let ours = level(&sound.left, rate, 1_000.0);
+        for hz in [3_300.0, 5_000.0] {
+            let theirs = db(level(&sound.left, rate, hz) / ours);
+            assert!(theirs < -25.0, "{hz} Hz at {theirs:.1} dB");
+        }
+        let lock = sound.sync.unwrap();
+        assert!(lock.locked);
+        assert!(lock.upper_share.is_some_and(|s| s < 1.0 / 3.0), "{lock:?}");
     }
 }
