@@ -468,12 +468,20 @@ fn wrap_items<S: AsRef<str>>(items: &[S], sep: &str, inner_w: usize) -> Vec<Stri
     lines
 }
 
+/// Where a footer item's `[key]` closes: its first `]`, or the last of a
+/// run of them, so the bracket keys (`[[ ]] Step size`) keep their own `]`.
+fn key_end(item: &str) -> Option<usize> {
+    let first = item.find(']')?;
+    let run = item[first..].chars().take_while(|&c| c == ']').count();
+    Some(first + run - 1)
+}
+
 /// Style one footer item into spans: a bright bolded key in faint brackets, a
 /// dim description, and an accented `▸` active-marker. Items without a `[key]`
 /// (e.g. `micro 1/5`) render as a single dim label.
 fn item_spans(item: &str, theme: &crate::Theme) -> Vec<Span<'static>> {
     if item.starts_with('[') {
-        if let Some(end) = item.find(']') {
+        if let Some(end) = key_end(item) {
             let inner = item[1..end].to_string(); // key text, e.g. "Q" / "↑↓" / "Space"
             let rest = &item[end + 1..]; // " Quit" or "▸signal" or ""
             let mut spans = vec![
@@ -924,6 +932,17 @@ mod tests {
         assert_eq!(spans[3].style.fg, Some(t.label));
     }
 
+    /// The bracket keys are one key, both brackets lit: `[[ ]] Step size`
+    /// once lit `[` alone and left `]` to the description (issue #30).
+    #[test]
+    fn a_key_of_brackets_is_lit_whole() {
+        let t = crate::theme::Theme::sdr();
+        let spans = item_spans("[[ ]] Step size", &t);
+        let contents: Vec<&str> = spans.iter().map(|s| s.content.as_ref()).collect();
+        assert_eq!(contents, vec!["[", "[ ]", "]", " Step size"]);
+        assert_eq!(spans[1].style.fg, Some(t.value_hi));
+    }
+
     #[test]
     fn item_spans_highlights_active_marker() {
         let t = crate::theme::Theme::sdr();
@@ -1316,9 +1335,9 @@ mod tests {
         ] {
             for group in footer_at(preset, section, scope, 200) {
                 for item in group {
-                    let key = &item[1..item.find(']').unwrap()];
+                    let key = &item[1..key_end(&item).unwrap()];
                     let ok = key.chars().all(|c| c.is_ascii_digit())
-                        || matches!(key, "↑↓" | "[ " | ", .")
+                        || matches!(key, "↑↓" | "[ ]" | ", .")
                         || filed.contains(&key);
                     assert!(
                         ok,

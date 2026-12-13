@@ -30,6 +30,10 @@ field falls back to a default rather than refusing to start.
 - The Ham bands screen replaces 2 m FM and 70 cm FM.
 - Radio › Aviation opens the airband screen in place of the Listen screen on the airband; the Listen screen still tunes anywhere on it with `f`.
 
+### Fixed
+
+- A focused panel's footer lights both brackets of the `[ ]` key, where it lit `[` and left `]` with the description (#30).
+
 ## [0.8.3] - 2026-12-05
 
 sdrtop listens now: a Listen screen with AM, FM, sideband and CW, sound to the speakers, UDP, TCP or a WAV file, a screen per band, PMR446 watched whole, and the shortwave broadcasters named from EiBi's schedule. Config files carry over unchanged; one optional block is added, `[shortwave]`.
