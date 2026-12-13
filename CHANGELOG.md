@@ -28,6 +28,7 @@ field falls back to a default rather than refusing to start.
 - Sync AM sets its gain from the whole signal and not the carrier alone, so a selective fade that takes the carrier 30 dB down no longer brings the programme up 30 dB and clips it.
 - AM and sync AM hold their gain for half a second when the signal dips, so a fade that takes the carrier out for a moment no longer brings the programme up meanwhile; an over that ends lets it go at once.
 - Sync AM weighs its two sidebands against each other at every pitch and leaves out the side a neighbour spills onto: a station 5 kHz up, as loud as the one listened to, goes from 6 dB under the programme to over 30 under it; the shortwave screen's NOW says which side it leans on.
+- AM and sync AM cut their sound under 30 Hz, so the carrier dipping in a fade is no longer heard as a thump that took twice the programme's headroom.
 - The Ham bands screen replaces 2 m FM and 70 cm FM.
 - Radio › Aviation opens the airband screen in place of the Listen screen on the airband; the Listen screen still tunes anywhere on it with `f`.
 

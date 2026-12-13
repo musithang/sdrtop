@@ -137,6 +137,12 @@ const AM_CARRIER_HZ: f64 = 5.0;
 /// then follows it down, dB a second: a selective fade's dip is over within
 /// the hold, a signal really gone quieter is followed after it.
 const AM_HANG_S: f64 = 0.5;
+/// Where AM's sound is cut underneath, Hz: the carrier, taken off at
+/// [`AM_CARRIER_HZ`], leaves its fades in the sound as pushes of a few
+/// hertz that nobody hears and that take the headroom of what they do.
+/// Fourth order, so 50 Hz is let through within 0.1 dB of what the
+/// detector gives it, and 10 Hz is 40 dB down.
+const AM_LOW_CUT_HZ: f64 = 30.0;
 const AM_FALL_DB_S: f64 = 20.0;
 /// How far under the held level a signal falls to be let go of at once,
 /// amplitude: 20 dB. A fade of the carrier leaves the sidebands and takes
@@ -645,6 +651,8 @@ pub struct Demodulator {
     denoise: Option<Denoiser>,
     denoised: Vec<Complex<f32>>,
     bandwidth_hz: f64,
+    /// AM's and sync AM's cut under [`AM_LOW_CUT_HZ`].
+    low_cut: Option<[Biquad; 2]>,
 }
 
 impl Demodulator {
@@ -750,6 +758,8 @@ impl Demodulator {
             denoise: denoised(mode).then(|| Denoiser::new(rate)),
             denoised: Vec::new(),
             bandwidth_hz,
+            low_cut: matches!(mode, ListenMode::Am | ListenMode::Sam)
+                .then(|| BUTTERWORTH_4.map(|q| Biquad::new(rate, AM_LOW_CUT_HZ, q, true))),
         })
     }
 
@@ -932,6 +942,11 @@ impl Demodulator {
                     .is_some_and(|hz| hz as f64 >= PILOT_STEREO_HZ);
             }
         }
+        if let Some(cut) = &mut self.low_cut {
+            for v in &mut sound.left {
+                *v = cut.iter_mut().fold(f64::from(*v), |x, f| f.run(x)) as f32;
+            }
+        }
         if !matches!(self.kind, Kind::Wfm(_)) {
             sound.right.extend_from_slice(&sound.left);
         }
@@ -941,6 +956,9 @@ impl Demodulator {
     pub fn reset(&mut self) {
         if let Some(denoise) = &mut self.denoise {
             denoise.reset();
+        }
+        if let Some(cut) = &mut self.low_cut {
+            cut.iter_mut().for_each(Biquad::reset);
         }
         let rate = self.rate_hz;
         match &mut self.kind {
@@ -1817,5 +1835,67 @@ mod tests {
         let lock = sound.sync.unwrap();
         assert!(lock.locked);
         assert!(lock.upper_share.is_some_and(|s| s < 1.0 / 3.0), "{lock:?}");
+    }
+
+    /// **A dip of the carrier is not heard as a thump**: the carrier 30 dB
+    /// down for 0.3 s of every second, its edges 50 ms long, the
+    /// sidebands steady. The carrier taken off at its slow pace left each
+    /// edge in the sound as a push of a few hertz, AM's sound peaking at
+    /// 1.07 and sync AM's at 1.27 around a programme of 0.5; cut under
+    /// 30 Hz, both peak under 0.7 (0.64 and 0.63 measured, what is left
+    /// being the edges' own few tens of hertz).
+    #[test]
+    fn a_dip_of_the_carrier_is_not_heard_as_a_thump() {
+        let rate = 24_000.0;
+        let floor = 10f64.powf(-30.0 / 20.0);
+        let iq: Vec<Complex<f32>> = (0..(8.0 * rate) as usize)
+            .map(|k| {
+                let t = k as f64 / rate;
+                let (u, edge, dip) = (t.fract(), 0.05, 0.3);
+                let down = if u < edge {
+                    0.5 - 0.5 * (PI * u / edge).cos()
+                } else if u < edge + dip {
+                    1.0
+                } else if u < 2.0 * edge + dip {
+                    0.5 + 0.5 * (PI * (u - edge - dip) / edge).cos()
+                } else {
+                    0.0
+                };
+                let a = 0.01 * (1.0 - (1.0 - floor) * down + 0.5 * (TAU * 1_000.0 * t).sin());
+                let phase = TAU * 13.0 * t;
+                Complex::new((a * phase.cos()) as f32, (a * phase.sin()) as f32)
+            })
+            .collect();
+        for mode in [ListenMode::Am, ListenMode::Sam] {
+            let sound = sound_of(mode, rate, 9_000.0, &iq);
+            let peak = sound.left[(3.0 * rate) as usize..]
+                .iter()
+                .fold(0f32, |a, v| a.max(v.abs()));
+            assert!(peak < 0.7, "{mode:?} peaked at {peak:.2}");
+        }
+    }
+
+    /// **The bass is left alone**: with AM's cut under 30 Hz a 50 Hz tone
+    /// comes out within 0.5 dB of its level (0.38 dB down measured, 0.30
+    /// of it the carrier's own following, there before the cut), and a
+    /// 10 Hz push over 30 dB down (40 measured).
+    #[test]
+    fn am_cuts_under_the_bass_and_not_into_it() {
+        let rate = 24_000.0;
+        for (hz, lo, hi) in [(50.0, -0.5, 0.5), (10.0, -100.0, -30.0)] {
+            let iq = (0..(4.0 * rate) as usize)
+                .map(|n| {
+                    let t = n as f64 / rate;
+                    Complex::new((0.3 * (1.0 + 0.3 * (TAU * hz * t).cos())) as f32, 0.0)
+                })
+                .collect::<Vec<_>>();
+            let mut demod =
+                Demodulator::new(ListenMode::Am, rate, 9_000.0, Deemphasis::Us50).unwrap();
+            demod.set_denoise(false);
+            let mut sound = Sound::default();
+            demod.process(&iq, &mut sound);
+            let heard = db(level(&sound.left, rate, hz) / 0.3);
+            assert!((lo..hi).contains(&heard), "{hz} Hz at {heard:.2} dB");
+        }
     }
 }
