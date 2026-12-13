@@ -128,6 +128,17 @@ const SSB_RECOVER_DB_S: f64 = 20.0;
 /// How slowly AM's carrier level is followed: slow enough to leave a 50 Hz
 /// voice alone, fast enough to follow a fade.
 const AM_CARRIER_HZ: f64 = 5.0;
+/// How long AM's gain holds once its signal falls, seconds, and how fast it
+/// then follows it down, dB a second: a selective fade's dip is over within
+/// the hold, a signal really gone quieter is followed after it.
+const AM_HANG_S: f64 = 0.5;
+const AM_FALL_DB_S: f64 = 20.0;
+/// How far under the held level a signal falls to be let go of at once,
+/// amplitude: 20 dB. A fade of the carrier leaves the sidebands and takes
+/// the channel's magnitude down some 10 dB; an over ending takes it to the
+/// noise, and the next station's, a weaker one, is heard at its level from
+/// its first word.
+const AM_GONE: f64 = 0.1;
 /// The pilot loop's natural frequency and damping: narrow enough to ignore
 /// the programme around the pilot, wide enough to lock in a tenth of a second.
 const PILOT_LOOP_HZ: f64 = 10.0;
@@ -200,9 +211,54 @@ fn turn_hz(z: Complex<f32>, previous: Complex<f32>, rate: f64) -> f64 {
     (p.im as f64).atan2(p.re as f64) * rate / std::f64::consts::TAU
 }
 
+/// The level an AM gain is set from, held a while when it falls: a
+/// selective fade takes the carrier out for a moment, and the programme
+/// around it is not brought up meanwhile; a signal that has really gone
+/// quieter is followed once [`AM_HANG_S`] has passed, at
+/// [`AM_FALL_DB_S`]. A louder one is followed at once, and so is one that
+/// has gone, [`AM_GONE`] under it.
+#[derive(Clone, Debug)]
+struct Hold {
+    level: Option<f64>,
+    held: usize,
+    hang: usize,
+    fall: f64,
+}
+
+impl Hold {
+    fn new(rate: f64) -> Self {
+        Self {
+            level: None,
+            held: 0,
+            hang: (AM_HANG_S * rate).round() as usize,
+            fall: 10f64.powf(-AM_FALL_DB_S / 20.0 / rate),
+        }
+    }
+
+    /// The held level, `now` being the level as it is.
+    fn follow(&mut self, now: f64) -> f64 {
+        let level = self.level.get_or_insert(now);
+        if now >= *level {
+            *level = now;
+            self.held = self.hang;
+        } else if now < AM_GONE * *level {
+            *level = now;
+            self.held = 0;
+        } else if self.held > 0 {
+            self.held -= 1;
+        } else {
+            *level = (*level * self.fall).max(now);
+        }
+        *level
+    }
+}
+
 pub(crate) struct Am {
     carrier: Option<f64>,
     follow: f64,
+    /// The level the gain is set from, held through a fade; none where the
+    /// gain is to follow the carrier as it is.
+    hold: Option<Hold>,
 }
 
 impl Am {
@@ -211,6 +267,16 @@ impl Am {
         Self {
             carrier: None,
             follow: one_pole(rate, AM_CARRIER_HZ),
+            hold: None,
+        }
+    }
+
+    /// An envelope detector as the listener hears AM: its gain held
+    /// through a fade.
+    fn held(rate: f64) -> Self {
+        Self {
+            hold: Some(Hold::new(rate)),
+            ..Self::envelope(rate)
         }
     }
 
@@ -233,11 +299,20 @@ impl Am {
         let envelope = z.norm() as f64;
         let carrier = self.carrier.get_or_insert(envelope);
         *carrier += self.follow * (envelope - *carrier);
-        (envelope - *carrier) * Self::gain(*carrier)
+        let carrier = *carrier;
+        let scale = match &mut self.hold {
+            Some(hold) => hold.follow(carrier),
+            None => carrier,
+        };
+        (envelope - carrier) * Self::gain(scale)
     }
 
     fn gain_db(&self) -> Option<f32> {
-        self.carrier.map(|c| (20.0 * Self::gain(c).log10()) as f32)
+        let scale = match &self.hold {
+            Some(hold) => hold.level,
+            None => self.carrier,
+        };
+        scale.map(|c| (20.0 * Self::gain(c).log10()) as f32)
     }
 }
 
@@ -266,16 +341,15 @@ struct Sam {
     i: f64,
     q: f64,
     mean: f64,
+    /// The level the loop's sound is set from, held through a fade.
+    hold: Hold,
 }
 
 impl Sam {
     fn new(rate: f64) -> Self {
         let wn = std::f64::consts::TAU * SAM_LOOP_HZ / rate;
         Self {
-            envelope: Am {
-                carrier: None,
-                follow: one_pole(rate, AM_CARRIER_HZ),
-            },
+            envelope: Am::held(rate),
             phase: 0.0,
             step: 0.0,
             kp: 2.0 * SAM_LOOP_DAMPING * wn,
@@ -286,6 +360,7 @@ impl Sam {
             i: 0.0,
             q: 0.0,
             mean: one_pole(rate, SAM_LOCK_HZ),
+            hold: Hold::new(rate),
         }
     }
 
@@ -321,8 +396,9 @@ impl Sam {
         let carrier = self.carrier.get_or_insert(yr);
         *carrier += self.follow * (yr - *carrier);
         let carrier = *carrier;
+        let scale = self.hold.follow(self.scale(carrier));
         if self.locked() {
-            (yr - carrier) * Am::gain(self.scale(carrier))
+            (yr - carrier) * Am::gain(scale)
         } else {
             heard
         }
@@ -337,8 +413,7 @@ impl Sam {
 
     fn gain_db(&self) -> Option<f32> {
         if self.locked() {
-            self.carrier
-                .map(|c| (20.0 * Am::gain(self.scale(c)).log10()) as f32)
+            self.hold.level.map(|c| (20.0 * Am::gain(c).log10()) as f32)
         } else {
             self.envelope.gain_db()
         }
@@ -567,13 +642,7 @@ impl Demodulator {
         let rate = channel_rate_hz;
         let (kind, audio_hz) = match mode {
             ListenMode::Sam => (Kind::Sam(Box::new(Sam::new(rate))), rate),
-            ListenMode::Am => (
-                Kind::Am(Am {
-                    carrier: None,
-                    follow: one_pole(rate, AM_CARRIER_HZ),
-                }),
-                rate,
-            ),
+            ListenMode::Am => (Kind::Am(Am::held(rate)), rate),
             ListenMode::Lsb | ListenMode::Usb | ListenMode::Cw => (
                 Kind::Product(Box::new(Product {
                     passband: (mode != ListenMode::Cw).then(|| {
@@ -857,7 +926,7 @@ impl Demodulator {
         }
         let rate = self.rate_hz;
         match &mut self.kind {
-            Kind::Am(am) => am.carrier = None,
+            Kind::Am(am) => *am = Am::held(rate),
             Kind::Sam(sam) => **sam = Sam::new(rate),
             Kind::Product(ssb) => {
                 if let Some(filter) = &mut ssb.passband {
@@ -889,7 +958,7 @@ impl Demodulator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::f64::consts::TAU;
+    use std::f64::consts::{PI, TAU};
 
     /// An FM signal at `rate` whose deviation in Hz at each sample is `dev(t)`.
     fn fm(rate: f64, seconds: f64, dev: impl Fn(f64) -> f64) -> Vec<Complex<f32>> {
@@ -1564,7 +1633,7 @@ mod tests {
 
     /// **A selective fade does not blow the programme up**: the carrier
     /// fading 30 dB under steady sidebands, sync AM's sound peaks under 2
-    /// (1.7 measured) where a programme of 0.5 normally does, and still
+    /// (1.5 measured) where a programme of 0.5 normally does, and still
     /// with at least 5 dB less distortion than the envelope's (6.7
     /// measured). Set from the carrier alone, its gain followed the fade
     /// and the sound peaked at 5.4, clipped hard.
@@ -1607,5 +1676,87 @@ mod tests {
         };
         let (sync, plain) = (distortion(&heard), distortion(&envelope));
         assert!(sync < plain - 5.0, "{sync:.1} dB against {plain:.1} dB");
+    }
+
+    /// **A short dip of the carrier leaves the programme at its level**:
+    /// the carrier 30 dB down for 0.3 s of every second, its edges 50 ms
+    /// long, the sidebands steady. AM and sync AM hold their gain through
+    /// it, and the programme stays within 1 dB of its level (0.1 measured);
+    /// their gain following the carrier, it came up 6.4 dB in every dip.
+    #[test]
+    fn a_short_dip_of_the_carrier_leaves_the_programme_at_its_level() {
+        let rate = 24_000.0;
+        let floor = 10f64.powf(-30.0 / 20.0);
+        let (mut sam, mut am) = (Sam::new(rate), Am::held(rate));
+        let (mut heard, mut envelope) = (Vec::new(), Vec::new());
+        for k in 0..(8.0 * rate) as usize {
+            let t = k as f64 / rate;
+            let (u, edge, dip) = (t.fract(), 0.05, 0.3);
+            let down = if u < edge {
+                0.5 - 0.5 * (PI * u / edge).cos()
+            } else if u < edge + dip {
+                1.0
+            } else if u < 2.0 * edge + dip {
+                0.5 + 0.5 * (PI * (u - edge - dip) / edge).cos()
+            } else {
+                0.0
+            };
+            let a = 0.01 * (1.0 - (1.0 - floor) * down + 0.5 * (TAU * 1_000.0 * t).sin());
+            let phase = TAU * 13.0 * t;
+            let z = Complex::new((a * phase.cos()) as f32, (a * phase.sin()) as f32);
+            let (s, e) = (sam.sample(z), am.sample(z));
+            if t > 3.0 {
+                heard.push((t, s));
+                envelope.push((t, e));
+            }
+        }
+        // The tone's amplitude in each 20 ms, at its loudest.
+        let loudest = |x: &[(f64, f64)]| {
+            x.chunks(480)
+                .map(|w| {
+                    let z: Complex<f64> = w
+                        .iter()
+                        .map(|&(t, v)| Complex::from_polar(v, -TAU * 1_000.0 * t))
+                        .sum();
+                    2.0 * z.norm() / w.len() as f64
+                })
+                .fold(0f64, f64::max)
+        };
+        for (name, x) in [("sync AM", &heard), ("AM", &envelope)] {
+            let over = db(loudest(x) / 0.5);
+            assert!(over < 1.0, "{name}: the programme {over:.1} dB up");
+        }
+    }
+
+    /// **The next over is heard at its level from its first word**: a
+    /// strong station's over ends, and after 0.3 s of noise one 30 dB
+    /// weaker answers; within 0.1 s of its carrier its tone is within 1 dB
+    /// of where it belongs. The gain held through a fade is let go of as
+    /// the first over ends.
+    #[test]
+    fn the_next_over_is_heard_at_its_level_from_its_first_word() {
+        let rate = 24_000.0;
+        let hiss = monas_dsp::testkit::Rng::new(4).noise((3.0 * rate) as usize, 1e-11);
+        let mut am = Am::held(rate);
+        let mut heard = Vec::new();
+        for (k, h) in hiss.iter().enumerate() {
+            let t = k as f64 / rate;
+            let carrier = if t < 1.0 {
+                0.3
+            } else if t < 1.3 {
+                0.0
+            } else {
+                0.3 * 10f64.powf(-30.0 / 20.0)
+            };
+            let a = carrier * (1.0 + 0.5 * (TAU * 1_000.0 * t).sin());
+            let z = Complex::new(a as f32, 0.0) + h;
+            let v = am.sample(z);
+            if (1.4..1.6).contains(&t) {
+                heard.push(Complex::from_polar(v, -TAU * 1_000.0 * t));
+            }
+        }
+        let tone = 2.0 * heard.iter().sum::<Complex<f64>>().norm() / heard.len() as f64;
+        let off = db(tone / 0.5);
+        assert!(off.abs() < 1.0, "{off:.1} dB off its level");
     }
 }
