@@ -119,6 +119,12 @@ impl ListenMode {
         !matches!(self, Self::Nfm | Self::Wfm)
     }
 
+    /// Whether a transmission keeps a carrier on throughout, its pauses
+    /// included: AM and FM do, a sideband and Morse do not.
+    pub fn keeps_a_carrier(self) -> bool {
+        matches!(self, Self::Am | Self::Sam | Self::Nfm | Self::Wfm)
+    }
+
     /// The passband the channel filter keeps, as its lower and upper edges
     /// in Hz from the listening frequency, for a channel `bandwidth_hz`
     /// wide: centred for AM and FM, one-sided for a sideband, which starts

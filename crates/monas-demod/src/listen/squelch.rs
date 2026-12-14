@@ -31,6 +31,9 @@ const HYSTERESIS_DB: f64 = 3.0;
 const HANG_S: f64 = 0.3;
 /// How long opening or closing takes: a ramp, not a click.
 const RAMP_S: f64 = 0.005;
+/// Under this, dB over the noise, a channel holds nothing a carrier would:
+/// on a mode with one, the transmission has ended.
+const GONE_DB: f64 = 3.0;
 
 /// The gate itself, block after block.
 pub struct Squelch {
@@ -40,6 +43,9 @@ pub struct Squelch {
     step: f32,
     hang: usize,
     quiet_for: usize,
+    /// Whether the mode keeps a carrier on through a transmission, so the
+    /// carrier gone is the transmission ended.
+    carrier: bool,
 }
 
 impl Squelch {
@@ -54,6 +60,17 @@ impl Squelch {
             step: (1.0 / (RAMP_S * rate_hz)).min(1.0) as f32,
             hang: (HANG_S * rate_hz).round() as usize,
             quiet_for: 0,
+            carrier: false,
+        }
+    }
+
+    /// The same squelch for a mode whose transmissions keep a carrier on
+    /// (AM and FM): it closes as soon as the carrier has gone, rather than
+    /// waiting out the hang a sideband's pauses between words need.
+    pub fn with_carrier(self) -> Self {
+        Self {
+            carrier: true,
+            ..self
         }
     }
 
@@ -73,8 +90,13 @@ impl Squelch {
     pub fn gate(&mut self, snr_db: Option<f64>, sound: &mut Sound) -> SquelchState {
         let (wanted, why) = self.judge(snr_db, sound.tone_hz);
         let n = sound.left.len();
+        let gone = self.carrier
+            && matches!(self.kind, SquelchKind::Snr { .. })
+            && snr_db.is_some_and(|snr| snr < GONE_DB);
         if wanted {
             (self.open, self.quiet_for) = (true, 0);
+        } else if gone {
+            self.open = false;
         } else if self.open {
             self.quiet_for += n;
             self.open = self.quiet_for < self.hang;
@@ -277,5 +299,26 @@ mod tests {
         assert!(!open(
             &Squelch::new(SquelchKind::Tone { hz: 100.0 }, RATE).gate(Some(30.0), &mut silent)
         ));
+    }
+
+    /// On a mode with a carrier, the carrier gone is the over ended: the
+    /// squelch closes at once, where waiting its hang out let 300 ms of the
+    /// empty channel's noise through after every over, three times as loud
+    /// as the voice in FM. A dip that leaves the signal over the noise is
+    /// still waited out.
+    #[test]
+    fn a_carrier_gone_closes_at_once_and_a_dip_still_hangs() {
+        let kind = SquelchKind::Snr { open_db: 12.0 };
+        let mut squelch = Squelch::new(kind, RATE).with_carrier();
+        squelch.gate(Some(20.0), &mut block(0.5));
+        assert!(open(&squelch.gate(Some(6.0), &mut block(0.5))));
+        let mut gone = block(0.5);
+        assert!(!open(&squelch.gate(Some(0.5), &mut gone)));
+        let ramp = (RAMP_S * RATE).ceil() as usize;
+        assert!(gone.left[ramp..].iter().all(|&v| v == 0.0));
+        // Without a carrier, a pause in the words is noise alone too.
+        let mut words = Squelch::new(kind, RATE);
+        words.gate(Some(20.0), &mut block(0.5));
+        assert!(open(&words.gate(Some(0.5), &mut block(0.5))));
     }
 }

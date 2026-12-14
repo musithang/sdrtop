@@ -113,10 +113,16 @@ impl Chain {
         let channel = Channel::new(rate_hz, offset, t.mode, t.bandwidth_hz)?;
         let demod = Demodulator::new(t.mode, channel.rate_hz(), t.bandwidth_hz, t.deemphasis)?;
         let audio_hz = demod.audio_rate_hz();
+        // A mode that keeps a carrier on has ended its transmission when
+        // the carrier goes, and is shut then rather than after a hang.
+        let squelch = match t.mode.keeps_a_carrier() {
+            true => Squelch::new(squelch, audio_hz).with_carrier(),
+            false => Squelch::new(squelch, audio_hz),
+        };
         Ok(Self {
             channel,
             demod,
-            squelch: Squelch::new(squelch, audio_hz),
+            squelch,
             rate: RateConverter::new(audio_hz, RATE_HZ)?,
             narrow: Vec::new(),
             sound: Sound::default(),
@@ -1566,5 +1572,46 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// An FM over ends with its last word and not with the empty
+    /// channel's noise: the squelch shuts as the carrier goes. It let 300
+    /// ms of noise through first, at 1.3 RMS against the voice's 0.42.
+    #[test]
+    fn an_over_ends_without_a_burst_of_noise() {
+        use crate::signal::listen::SquelchKind;
+        let noise =
+            monas_dsp::testkit::Rng::new(2).noise((4.0 * RATE) as usize, 1e-8 * RATE / 12_500.0);
+        let mut phase = 0.0f64;
+        let iq: Vec<Complex<f32>> = noise
+            .iter()
+            .enumerate()
+            .map(|(n, z)| {
+                let t = n as f64 / RATE;
+                phase += TAU * (20_000.0 + 1_500.0 * (TAU * 1_000.0 * t).sin()) / RATE;
+                let a = if t < 2.0 { 0.0032 } else { 0.0 };
+                z + Complex::from_polar(a, phase as f32)
+            })
+            .collect();
+        let mut m = listening(CENTRE + 20_000);
+        m.listen.squelch = SquelchKind::Snr { open_db: 10.0 };
+        let (sound, _) = run_in(formats()[2], m, &iq);
+        let rms: Vec<f32> = sound
+            .chunks(2_400)
+            .map(|c| (c.iter().map(|v| v * v).sum::<f32>() / c.len() as f32).sqrt())
+            .collect();
+        // The over is 2 s, 40 of these from its first; past its last, and
+        // the one it ends in, nothing.
+        let first = rms
+            .iter()
+            .position(|&r| r > 0.3)
+            .expect("the over was heard");
+        let after = rms[first + 41..first + 47]
+            .iter()
+            .fold(0f32, |m, &r| m.max(r));
+        assert!(
+            after < 0.05,
+            "{after:.2} RMS after the over, per 50 ms: {rms:.2?}"
+        );
     }
 }
