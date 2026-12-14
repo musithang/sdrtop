@@ -1447,4 +1447,124 @@ mod tests {
         assert!(heard.is_empty());
         assert_eq!(m.listen.feed.blocks_in, 0);
     }
+    /// `iq` in `g`'s format, rounded and clamped as a converter would.
+    fn bytes_in(iq: &[Complex<f32>], g: SampleGeometry) -> Vec<u8> {
+        let fs = g.full_scale;
+        iq.iter()
+            .flat_map(|z| [z.re, z.im])
+            .flat_map(|v| -> Vec<u8> {
+                match g.format {
+                    SampleFormat::Uint8 => {
+                        let c = (v * (fs - 0.5) + fs - 0.5).round().clamp(0.0, 255.0);
+                        vec![c as u8]
+                    }
+                    SampleFormat::Int8 => vec![(v * fs).round().clamp(-128.0, 127.0) as i8 as u8],
+                    SampleFormat::Int16 => ((v * fs).round().clamp(-32768.0, 32767.0) as i16)
+                        .to_le_bytes()
+                        .to_vec(),
+                    SampleFormat::Int32 => ((f64::from(v) * f64::from(fs)).round() as i32)
+                        .to_le_bytes()
+                        .to_vec(),
+                }
+            })
+            .collect()
+    }
+
+    fn run_in(g: SampleGeometry, m: SdrMetrics, iq: &[Complex<f32>]) -> (Vec<f32>, SdrMetrics) {
+        let state = Mutex::new(m);
+        let ring = SoundRing::new();
+        let mut session = Session::new(g);
+        let mut heard = Vec::new();
+        for (n, c) in iq.chunks(PAIRS).enumerate() {
+            let b = StreamBlock {
+                seq: n as u64,
+                gap_before: false,
+                bytes: bytes_in(c, g),
+                first_pair: (n * PAIRS) as u64,
+                centre_hz: CENTRE,
+                rate_hz: RATE,
+            };
+            session.block(&b, &state, &ring);
+            let fill = ring.count(Instant::now()).fill;
+            let mut out = vec![0.0f32; 2 * fill];
+            ring.pull(&mut out, Instant::now());
+            heard.extend(out.as_chunks::<2>().0.iter().map(|f| f[0]));
+        }
+        (heard, state.into_inner().unwrap())
+    }
+
+    fn formats() -> [SampleGeometry; 4] {
+        let g = |format, full_scale| SampleGeometry {
+            format,
+            full_scale,
+            converter_bits: None,
+        };
+        [
+            g(SampleFormat::Uint8, 128.0),
+            g(SampleFormat::Int8, 128.0),
+            g(SampleFormat::Int16, 32768.0),
+            g(SampleFormat::Int32, 2_147_483_648.0),
+        ]
+    }
+
+    /// A tone at -6 dBFS reads the same whatever the radio's sample format:
+    /// -6.000 dBFS in every one but eight-bit signed, whose full scale is a
+    /// count further from zero on one side than the other (-6.006).
+    #[test]
+    fn every_format_reads_a_tone_at_the_same_level() {
+        let a = 10f32.powf(-6.0 / 20.0);
+        let iq: Vec<Complex<f32>> = (0..(RATE as usize))
+            .map(|n| Complex::from_polar(a, (TAU * 21_000.0 * n as f64 / RATE) as f32))
+            .collect();
+        for g in formats() {
+            let (_, m) = run_in(g, listening(CENTRE + 20_000), &iq);
+            let l = m.listen.heard.and_then(|h| h.level).unwrap();
+            assert!(
+                (l.channel_dbfs + 6.0).abs() < 0.05,
+                "{:?}: {:.3} dBFS",
+                g.format,
+                l.channel_dbfs
+            );
+        }
+    }
+
+    /// Nothing at all, and a station four times over full scale flattened
+    /// on the rails, in every format and every kind of mode: never a sample
+    /// that is not a number, never one past full scale by more than the
+    /// filters' overshoot on a station's arrival (1.11 measured, sync AM).
+    /// AM came up at 853 times full scale, the gain the empty channel had
+    /// left it.
+    #[test]
+    fn silence_and_the_rails_never_make_nan_or_a_burst() {
+        for g in formats() {
+            for (mode, width) in [
+                (ListenMode::Am, 9_000.0),
+                (ListenMode::Sam, 9_000.0),
+                (ListenMode::Nfm, 12_500.0),
+                (ListenMode::Usb, 2_700.0),
+                (ListenMode::Cw, 500.0),
+                (ListenMode::Wfm, 200_000.0),
+            ] {
+                for v in [0.0f32, 4.0] {
+                    let iq: Vec<Complex<f32>> = (0..RATE as usize)
+                        .map(|n| Complex::from_polar(v, (TAU * 20_700.0 * n as f64 / RATE) as f32))
+                        .collect();
+                    let mut m = listening(CENTRE + 20_000);
+                    if let Some(t) = &mut m.listen.tuning {
+                        t.mode = mode;
+                        t.bandwidth_hz = width;
+                    }
+                    let (sound, _) = run_in(g, m, &iq);
+                    assert!(!sound.is_empty(), "{:?} {mode:?}: no sound", g.format);
+                    assert!(
+                        sound.iter().all(|v| v.is_finite()),
+                        "{:?} {mode:?}",
+                        g.format
+                    );
+                    let peak = sound.iter().fold(0.0f32, |p, v| p.max(v.abs()));
+                    assert!(peak < 1.2, "{:?} {mode:?} at {v}: {peak:.2}", g.format);
+                }
+            }
+        }
+    }
 }

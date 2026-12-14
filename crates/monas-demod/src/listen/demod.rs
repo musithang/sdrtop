@@ -137,6 +137,11 @@ const AM_CARRIER_HZ: f64 = 5.0;
 /// then follows it down, dB a second: a selective fade's dip is over within
 /// the hold, a signal really gone quieter is followed after it.
 const AM_HANG_S: f64 = 0.5;
+/// How long the envelope stays over twice its carrier before AM takes it
+/// for a station that has come up, seconds: long against noise reaching
+/// that far (a few tens of microseconds in a broadcast channel), short
+/// against the ear.
+const AM_ARRIVAL_S: f64 = 0.001;
 /// Where AM's sound is cut underneath, Hz: the carrier, taken off at
 /// [`AM_CARRIER_HZ`], leaves its fades in the sound as pushes of a few
 /// hertz that nobody hears and that take the headroom of what they do.
@@ -267,6 +272,11 @@ impl Hold {
 pub(crate) struct Am {
     carrier: Option<f64>,
     follow: f64,
+    /// How long the envelope has been over twice the carrier, samples,
+    /// and how long that has to last before a station is taken to have
+    /// come up.
+    above: usize,
+    arrival: usize,
     /// The level the gain is set from, held through a fade; none where the
     /// gain is to follow the carrier as it is.
     hold: Option<Hold>,
@@ -278,6 +288,8 @@ impl Am {
         Self {
             carrier: None,
             follow: one_pole(rate, AM_CARRIER_HZ),
+            above: 0,
+            arrival: (AM_ARRIVAL_S * rate).ceil() as usize,
             hold: None,
         }
     }
@@ -310,12 +322,27 @@ impl Am {
         let envelope = z.norm() as f64;
         let carrier = self.carrier.get_or_insert(envelope);
         *carrier += self.follow * (envelope - *carrier);
+        // No modulation takes the envelope over twice its carrier, and noise
+        // does not stay there: a station that has just come up does, and
+        // its carrier is taken from where its envelope now is, off by no
+        // more than the modulation.
+        self.above = if envelope > 2.0 * *carrier {
+            self.above + 1
+        } else {
+            0
+        };
+        if self.above >= self.arrival {
+            *carrier = envelope;
+            self.above = 0;
+        }
         let carrier = *carrier;
         let scale = match &mut self.hold {
             Some(hold) => hold.follow(carrier),
             None => carrier,
         };
-        (envelope - carrier) * Self::gain(scale)
+        // Until then, set from the envelope over the carrier, so the
+        // station is not brought up by the gain the noise had.
+        (envelope - carrier) * Self::gain(scale.max(envelope - carrier))
     }
 
     fn gain_db(&self) -> Option<f32> {
@@ -1896,6 +1923,50 @@ mod tests {
             demod.process(&iq, &mut sound);
             let heard = db(level(&sound.left, rate, hz) / 0.3);
             assert!((lo..hi).contains(&heard), "{hz} Hz at {heard:.2} dB");
+        }
+    }
+    /// A station coming up out of the noise, as it does when it is tuned
+    /// in or starts to send: its first moments are no louder than the
+    /// programme that follows. The gain had been set by the noise, and the
+    /// carrier it is set from follows at a few hertz, so the station's
+    /// first tenth of a second came out at up to 853 times full scale
+    /// through the worker, 494 here; caught, the programme is at its level
+    /// (0.30) from its first millisecond.
+    #[test]
+    fn a_station_coming_up_out_of_the_noise_does_not_crack() {
+        let rate = 24_000.0;
+        let mut rng = monas_dsp::testkit::Rng::new(5);
+        let noise = rng.noise((3.0 * rate) as usize, 1e-7);
+        let iq: Vec<Complex<f32>> = noise
+            .iter()
+            .enumerate()
+            .map(|(n, z)| {
+                let t = n as f64 / rate;
+                let on = if t < 1.0 {
+                    0.0
+                } else {
+                    0.5 * (1.0 + 0.3 * (TAU * 1_000.0 * t).sin())
+                };
+                z + Complex::from_polar(on as f32, (TAU * 900.0 * t) as f32)
+            })
+            .collect();
+        for (mode, denoise) in [ListenMode::Am, ListenMode::Sam]
+            .into_iter()
+            .flat_map(|m| [(m, false), (m, true)])
+        {
+            let mut demod = Demodulator::new(mode, rate, 9_000.0, Deemphasis::Us50).unwrap();
+            demod.set_denoise(denoise);
+            demod.set_noise_power(Some(1e-7));
+            let mut sound = Sound::default();
+            demod.process(&iq, &mut sound);
+            let peak = sound.left.iter().fold(0f32, |p, v| p.max(v.abs()));
+            let settled = sound.left[(2.5 * rate) as usize..]
+                .iter()
+                .fold(0f32, |p, v| p.max(v.abs()));
+            assert!(
+                peak < 1.02,
+                "{mode:?}, noise reduction {denoise}: {peak:.1} at the start, {settled:.2} settled"
+            );
         }
     }
 }
