@@ -92,6 +92,11 @@ const WFM_SOUND_HZ: f64 = 48_000.0;
 /// (CTCSS), which is for the receiver and not for the ear.
 const VOICE_LOW_HZ: f64 = 300.0;
 const VOICE_HIGH_HZ: f64 = 3_000.0;
+/// Land-mobile and amateur FM transmitters lift their voice 6 dB an octave
+/// across it (TIA-603, ETSI EN 300 086); a one-pole low-pass this slow,
+/// its corner at 212 Hz, lowers it again by as much all the way from
+/// 300 Hz to 3 kHz.
+const NFM_DEEMPHASIS_S: f64 = 750e-6;
 /// The most AM's carrier is ever amplified: a carrier further down is noise
 /// as much as signal, and is heard as quiet as it is rather than made loud.
 const AM_MAX_GAIN_DB: f64 = 60.0;
@@ -215,6 +220,13 @@ impl Biquad {
 
 /// A fourth-order Butterworth section pair: the Q of its two halves.
 const BUTTERWORTH_4: [f64; 2] = [0.541_196_100_146_197, 1.306_562_964_876_376_7];
+/// A sixth-order Butterworth: the Q of its three sections, 1 / (2 sin(k pi
+/// / 12)) for k = 5, 3, 1.
+const BUTTERWORTH_6: [f64; 3] = [
+    0.517_638_090_205_041_5,
+    std::f64::consts::FRAC_1_SQRT_2,
+    1.931_851_652_578_136_6,
+];
 
 /// A one-pole low-pass at `hz`, as the share of the step each sample takes.
 fn one_pole(rate: f64, hz: f64) -> f64 {
@@ -496,7 +508,13 @@ impl Sam {
 struct Nfm {
     rated_hz: f64,
     previous: Option<Complex<f32>>,
-    filters: [Biquad; 3],
+    filters: [Biquad; 4],
+    /// The transmitter's lift undone: a one-pole low-pass, its share of the
+    /// step each sample, what it held, and the gain that leaves 1 kHz where
+    /// it was.
+    deemphasis: f64,
+    lowered: f64,
+    level_1k: f64,
     tone: Tone,
 }
 
@@ -758,10 +776,21 @@ impl Demodulator {
                     rated_hz: bandwidth_hz / 5.0,
                     previous: None,
                     filters: [
-                        Biquad::new(rate, VOICE_LOW_HZ, BUTTERWORTH_4[0], true),
-                        Biquad::new(rate, VOICE_LOW_HZ, BUTTERWORTH_4[1], true),
+                        // Sixth order: the tone squelch's tones are lifted
+                        // with the voice's lows, and stay 60 dB under it.
+                        Biquad::new(rate, VOICE_LOW_HZ, BUTTERWORTH_6[0], true),
+                        Biquad::new(rate, VOICE_LOW_HZ, BUTTERWORTH_6[1], true),
+                        Biquad::new(rate, VOICE_LOW_HZ, BUTTERWORTH_6[2], true),
                         Biquad::new(rate, VOICE_HIGH_HZ, std::f64::consts::FRAC_1_SQRT_2, false),
                     ],
+                    deemphasis: one_pole(rate, 1.0 / (std::f64::consts::TAU * NFM_DEEMPHASIS_S)),
+                    lowered: 0.0,
+                    level_1k: {
+                        let a = one_pole(rate, 1.0 / (std::f64::consts::TAU * NFM_DEEMPHASIS_S));
+                        let w = std::f64::consts::TAU * 1_000.0 / rate;
+                        let back = Complex::from_polar(1.0 - a, -w);
+                        (Complex::new(1.0, 0.0) - back).norm() / a
+                    },
                     tone: Tone::new(rate),
                 })),
                 rate,
@@ -944,7 +973,8 @@ impl Demodulator {
                     };
                     let hz = turn_hz(z, previous, rate);
                     nfm.tone.take(hz);
-                    let mut x = hz / nfm.rated_hz;
+                    nfm.lowered += nfm.deemphasis * (hz / nfm.rated_hz - nfm.lowered);
+                    let mut x = nfm.lowered * nfm.level_1k;
                     for filter in &mut nfm.filters {
                         x = filter.run(x);
                     }
@@ -1019,6 +1049,7 @@ impl Demodulator {
             }
             Kind::Nfm(nfm) => {
                 nfm.previous = None;
+                nfm.lowered = 0.0;
                 nfm.filters.iter_mut().for_each(Biquad::reset);
                 nfm.tone = Tone::new(rate);
             }
@@ -2018,5 +2049,136 @@ mod tests {
             peak < 0.05,
             "{peak:.2} of full scale, locked at {locked_at:.2} s"
         );
+    }
+
+    /// A 240 kS/s stream with an NFM station 20 kHz up, deviating `dev(t)`,
+    /// and noise putting it `cnr_db` over the noise in 12.5 kHz; through the
+    /// channel and the demodulator.
+    fn nfm_heard(
+        seconds: f64,
+        cnr_db: Option<f64>,
+        dev: impl Fn(f64) -> f64,
+        carrier: bool,
+        blocks: Option<u64>,
+    ) -> Sound {
+        use super::super::Channel;
+        let rate = 240_000.0;
+        let n = (rate * seconds) as usize;
+        let noise_power = cnr_db.map_or(0.0, |c| 10f64.powf(-c / 10.0) * rate / 12_500.0);
+        let noise = monas_dsp::testkit::Rng::new(11).noise(n, noise_power.max(1e-30));
+        let mut phase = 0.0f64;
+        let iq: Vec<Complex<f32>> = noise
+            .iter()
+            .enumerate()
+            .map(|(k, z)| {
+                let t = k as f64 / rate;
+                phase += TAU * (20_000.0 + dev(t)) / rate;
+                let a = if carrier { 1.0 } else { 0.0 };
+                z + Complex::from_polar(a, phase as f32)
+            })
+            .collect();
+        let mut channel = Channel::new(rate, 20_000.0, ListenMode::Nfm, 12_500.0).unwrap();
+        let mut demod = Demodulator::new(
+            ListenMode::Nfm,
+            channel.rate_hz(),
+            12_500.0,
+            Deemphasis::Us50,
+        )
+        .unwrap();
+        let (mut narrow, mut out, mut all) = (Vec::new(), Sound::default(), Sound::default());
+        let sizes = match blocks {
+            Some(seed) => monas_dsp::testkit::ragged(n, seed),
+            None => vec![4_800; n / 4_800],
+        };
+        let mut at = 0;
+        for size in sizes {
+            channel.process(&iq[at..at + size], &mut narrow);
+            demod.process(&narrow, &mut out);
+            all.left.extend_from_slice(&out.left);
+            all.rate_hz = out.rate_hz;
+            all.tone_hz = out.tone_hz;
+            at += size;
+        }
+        all
+    }
+
+    /// Fed in blocks of any size, through the channel and all, NFM gives
+    /// the very sound it gives fed in even ones.
+    #[test]
+    fn nfm_is_the_same_in_any_blocks() {
+        let tone = |t: f64| 1_500.0 * (TAU * 1_000.0 * t).sin();
+        let even = nfm_heard(1.0, Some(20.0), tone, true, None);
+        let ragged = nfm_heard(1.0, Some(20.0), tone, true, Some(3));
+        assert_eq!(even.left, ragged.left);
+    }
+
+    /// A land-mobile or amateur FM transmitter lifts its voice 6 dB an
+    /// octave from 300 Hz to 3 kHz (TIA-603, ETSI EN 300 086) and the
+    /// receiver lowers it again: a voice so sent is heard flat (-0.5 dB at
+    /// 500 Hz and 2 kHz, -3 at 3 kHz, -4.5 at 300 Hz, three of them the
+    /// tone squelch's high-pass) and 1 kHz at the level it had. FM's hiss
+    /// rises with pitch and goes down with it: 7 to 8 dB more SINAD from 9
+    /// dB over the noise up (18.7 dB at 12, was 10.8). Heard without, 300
+    /// Hz came out 13.4 dB under 1 kHz and 3 kHz 6.4 over. The tone
+    /// squelch's tone, lifted with the lows, is 64 dB under the voice (was
+    /// 55), its high-pass now of the sixth order.
+    #[test]
+    fn nfm_undoes_the_transmitters_pre_emphasis() {
+        let at_1k = |s: &Sound| level(&s.left, s.rate_hz, 1_000.0);
+        let one = nfm_heard(
+            1.0,
+            None,
+            |t| 1_500.0 * (TAU * 1_000.0 * t).sin(),
+            true,
+            None,
+        );
+        assert!(
+            (db(at_1k(&one) / 0.6)).abs() < 0.2,
+            "1 kHz at {:.2} dB",
+            db(at_1k(&one) / 0.6)
+        );
+        for (f, lo, hi) in [
+            (300.0, -5.0, 2.0),
+            (500.0, -2.0, 2.0),
+            (2_000.0, -2.0, 2.0),
+            (3_000.0, -5.0, 2.0),
+        ] {
+            let s = nfm_heard(
+                1.0,
+                None,
+                |t| 1_500.0 * f / 1_000.0 * (TAU * f * t).sin(),
+                true,
+                None,
+            );
+            let heard = db(level(&s.left, s.rate_hz, f) / at_1k(&one));
+            assert!((lo..hi).contains(&heard), "{f} Hz at {heard:+.1} dB");
+        }
+        // The tone squelch's tone, under the voice it rides with, is lifted
+        // by the lowering as much as the voice's lows are, and stays out.
+        let both = nfm_heard(
+            2.0,
+            None,
+            |t| 1_500.0 * (TAU * 1_000.0 * t).sin() + 375.0 * (TAU * 88.5 * t).sin(),
+            true,
+            None,
+        );
+        let hum =
+            db(level(&both.left, both.rate_hz, 88.5) / level(&both.left, both.rate_hz, 1_000.0));
+        assert!(hum < -50.0, "the 88.5 Hz tone {hum:.1} dB under the voice");
+        for cnr in [9.0, 12.0, 15.0, 20.0] {
+            let s = nfm_heard(
+                2.0,
+                Some(cnr),
+                |t| 1_500.0 * (TAU * 1_000.0 * t).sin(),
+                true,
+                None,
+            );
+            let h = &s.left[s.left.len() / 2..];
+            let sinad = monas_dsp::testkit::sinad_db(h, s.rate_hz, 1_000.0);
+            assert!(
+                sinad > cnr + 5.0,
+                "{sinad:.1} dB SINAD at {cnr} dB over the noise"
+            );
+        }
     }
 }
