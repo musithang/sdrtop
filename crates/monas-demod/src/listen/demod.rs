@@ -388,6 +388,10 @@ struct Sam {
     /// held back as long, so either is heard as late.
     sides: Sides,
     envelope_late: std::collections::VecDeque<f64>,
+    /// How long the loop has held the carrier, samples: its sound is heard
+    /// once what the sidebands' weighing holds back was all taken while it
+    /// held.
+    held_for: usize,
 }
 
 impl Sam {
@@ -410,6 +414,7 @@ impl Sam {
             hold: Hold::new(rate),
             sides,
             envelope_late,
+            held_for: 0,
         }
     }
 
@@ -442,8 +447,17 @@ impl Sam {
         self.phase = (self.phase + self.step + self.kp * error).rem_euclid(std::f64::consts::TAU);
         self.i += self.mean * (yr - self.i);
         self.q += self.mean * (yi - self.q);
+        let locked = self.locked();
+        self.held_for = if locked { self.held_for + 1 } else { 0 };
         let carrier = self.carrier.get_or_insert(yr);
         *carrier += self.follow * (yr - *carrier);
+        // Turning, the real part has no carrier to follow; once held it is
+        // the carrier's magnitude, which the envelope has been following
+        // all along, and taken from there the loop's sound starts with no
+        // step in it.
+        if !locked {
+            *carrier = self.envelope.carrier.unwrap_or(*carrier);
+        }
         let carrier = *carrier;
         let scale = self.hold.follow(self.scale(carrier));
         // Both run all the time, so the switch from one to the other is
@@ -453,7 +467,7 @@ impl Sam {
             .push(Complex::new((yr - carrier) as f32, yi as f32));
         self.envelope_late.push_back(heard);
         let heard = self.envelope_late.pop_front().unwrap_or(0.0);
-        if self.locked() {
+        if self.held_for > self.sides.latency() {
             f64::from(mixed) * Am::gain(scale)
         } else {
             heard
@@ -1968,5 +1982,41 @@ mod tests {
                 "{mode:?}, noise reduction {denoise}: {peak:.1} at the start, {settled:.2} settled"
             );
         }
+    }
+    /// A carrier with nothing on it is silence in sync AM, through the
+    /// moment the loop takes hold of it as much as before and after: 0.008
+    /// of full scale. The loop's sound used to start from a carrier it had
+    /// not been following, and with what the sidebands' weighing had held
+    /// back from before it held: a thump at 0.45 of full scale, every time
+    /// a station was tuned.
+    #[test]
+    fn sync_am_takes_hold_without_a_thump() {
+        let rate = 24_000.0;
+        let noise = monas_dsp::testkit::Rng::new(6).noise((4.0 * rate) as usize, 1e-7);
+        let iq: Vec<Complex<f32>> = noise
+            .iter()
+            .enumerate()
+            .map(|(n, z)| z + Complex::from_polar(0.5, (TAU * 700.0 * n as f64 / rate) as f32))
+            .collect();
+        let mut demod = Demodulator::new(ListenMode::Sam, rate, 9_000.0, Deemphasis::Us50).unwrap();
+        demod.set_denoise(false);
+        let mut sound = Sound::default();
+        let mut locked_at = None;
+        let mut heard = Vec::new();
+        for (k, block) in iq.chunks(240).enumerate() {
+            demod.process(block, &mut sound);
+            if locked_at.is_none() && sound.sync.is_some_and(|s| s.locked) {
+                locked_at = Some(k as f64 * 0.01);
+            }
+            heard.extend_from_slice(&sound.left);
+        }
+        let locked_at = locked_at.expect("the loop never took hold");
+        let peak = heard[(0.1 * rate) as usize..]
+            .iter()
+            .fold(0f32, |p, v| p.max(v.abs()));
+        assert!(
+            peak < 0.05,
+            "{peak:.2} of full scale, locked at {locked_at:.2} s"
+        );
     }
 }
