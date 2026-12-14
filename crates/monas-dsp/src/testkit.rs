@@ -101,6 +101,60 @@ pub fn at_snr(signal: &[Complex<f32>], snr_db: f64, rng: &mut Rng) -> Vec<Comple
     signal.iter().zip(n.iter()).map(|(s, z)| s + z).collect()
 }
 
+/// Block sizes adding up to `len`, the way a radio hands a stream over:
+/// the awkward sizes first (one sample, seven, a prime past a power of
+/// two, a power of two), then sizes drawn from `seed` up to 5000. A
+/// streaming stage fed in these must give what it gives fed whole.
+pub fn ragged(len: usize, seed: u64) -> Vec<usize> {
+    let mut rng = Rng::new(seed);
+    let mut sizes = Vec::new();
+    let mut left = len;
+    let mut awkward = [1usize, 2, 7, 257, 4096].into_iter();
+    while left > 0 {
+        let want = awkward
+            .next()
+            .unwrap_or_else(|| 1 + (rng.next_u64() % 5_000) as usize);
+        let n = want.min(left);
+        sizes.push(n);
+        left -= n;
+    }
+    sizes
+}
+
+/// The amplitude of a real tone at `hz` in `x`, by its correlation with a
+/// sine and a cosine over the whole of `x`.
+pub fn tone_level(x: &[f32], rate_hz: f64, hz: f64) -> f64 {
+    let (a, b) = fit(x, rate_hz, hz);
+    a.hypot(b)
+}
+
+/// The tone at `hz` over everything else in `x`, dB: the tone fitted at its
+/// best amplitude and phase, and what is left after taking it out counted
+/// as noise and distortion.
+pub fn sinad_db(x: &[f32], rate_hz: f64, hz: f64) -> f64 {
+    let (a, b) = fit(x, rate_hz, hz);
+    let w = TAU * hz / rate_hz;
+    let (mut tone, mut rest) = (0.0, 0.0);
+    for (n, &v) in x.iter().enumerate() {
+        let t = a * (w * n as f64).cos() + b * (w * n as f64).sin();
+        tone += t * t;
+        rest += (f64::from(v) - t).powi(2);
+    }
+    10.0 * (tone / rest.max(f64::MIN_POSITIVE)).log10()
+}
+
+/// The cosine and sine amplitudes of the tone at `hz` in `x`.
+fn fit(x: &[f32], rate_hz: f64, hz: f64) -> (f64, f64) {
+    let w = TAU * hz / rate_hz;
+    let (mut c, mut s) = (0.0, 0.0);
+    for (n, &v) in x.iter().enumerate() {
+        c += f64::from(v) * (w * n as f64).cos();
+        s += f64::from(v) * (w * n as f64).sin();
+    }
+    let scale = 2.0 / x.len().max(1) as f64;
+    (c * scale, s * scale)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -160,5 +214,41 @@ mod tests {
         let b = Rng::new(7).noise(1000, 1.0);
         assert_eq!(a, b);
         assert_ne!(a, Rng::new(8).noise(1000, 1.0));
+    }
+    #[test]
+    fn ragged_sizes_add_up_and_include_the_awkward_ones() {
+        for len in [0usize, 1, 5_000, 1_000_000] {
+            let sizes = ragged(len, 3);
+            assert_eq!(sizes.iter().sum::<usize>(), len, "len {len}");
+            assert!(sizes.iter().all(|&n| n > 0), "len {len}: an empty block");
+            if len >= 5_000 {
+                assert!(sizes.contains(&1) && sizes.contains(&7), "len {len}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_pure_tone_has_its_level_and_a_great_sinad() {
+        let rate = 48_000.0;
+        let x: Vec<f32> = (0..48_000)
+            .map(|n| (0.3 * (TAU * 1_000.0 * n as f64 / rate + 0.4).sin()) as f32)
+            .collect();
+        assert!((tone_level(&x, rate, 1_000.0) - 0.3).abs() < 1e-3);
+        assert!(sinad_db(&x, rate, 1_000.0) > 100.0);
+    }
+
+    #[test]
+    fn noise_lowers_the_sinad_as_it_should() {
+        let rate = 48_000.0;
+        let noise = Rng::new(4).noise(48_000, 2.0 * 0.045 / 100.0);
+        // A tone of 0.3 has power 0.045; the noise's real part has half its
+        // complex power, 0.045 / 100: 20 dB under.
+        let x: Vec<f32> = noise
+            .iter()
+            .enumerate()
+            .map(|(n, z)| (0.3 * (TAU * 1_000.0 * n as f64 / rate).sin()) as f32 + z.re)
+            .collect();
+        let sinad = sinad_db(&x, rate, 1_000.0);
+        assert!((sinad - 20.0).abs() < 0.5, "{sinad:.2} dB");
     }
 }
