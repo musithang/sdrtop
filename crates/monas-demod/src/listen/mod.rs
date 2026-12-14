@@ -135,4 +135,40 @@ mod tests {
         let heard = level(&sound.left, sound.rate_hz, 1_000.0);
         assert!((20.0 * heard.log10()).abs() < 1.0, "{heard}");
     }
+
+    /// What a second of the radio costs each mode, channel and demodulator
+    /// with everything on, as a share of one core: what a change to either
+    /// is held to. Run with `--release --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn a_second_of_the_radio_costs_each_mode_this_much() {
+        for rate in [2_400_000.0, 20_000_000.0] {
+            let x = monas_dsp::testkit::Rng::new(1).noise(rate as usize, 1e-6);
+            for mode in [
+                ListenMode::Am,
+                ListenMode::Sam,
+                ListenMode::Nfm,
+                ListenMode::Wfm,
+                ListenMode::Usb,
+                ListenMode::Cw,
+            ] {
+                let bw = mode.default_bandwidth_hz();
+                let mut channel = Channel::new(rate, 150_000.0, mode, bw).unwrap();
+                let mut demod =
+                    Demodulator::new(mode, channel.rate_hz(), bw, Deemphasis::Us50).unwrap();
+                let (mut narrow, mut sound) = (Vec::new(), Sound::default());
+                let start = std::time::Instant::now();
+                for block in x.chunks(65_536) {
+                    channel.process(block, &mut narrow);
+                    demod.set_noise_power(channel.level().map(|l| 10f64.powf(l.noise_dbfs / 10.0)));
+                    demod.process(&narrow, &mut sound);
+                }
+                eprintln!(
+                    "{:>5.1} MS/s {mode:?}: {:.1} % of one core",
+                    rate / 1e6,
+                    100.0 * start.elapsed().as_secs_f64()
+                );
+            }
+        }
+    }
 }

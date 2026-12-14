@@ -820,23 +820,116 @@ mod tests {
         assert!(gain_db(&through(&mut channel, &input)) < -55.0);
     }
 
+    /// Fed in blocks of one sample, seven, 257, 4096 and any other size,
+    /// every mode's channel gives out the very samples it gives fed whole.
     #[test]
     fn blocks_of_any_size_make_the_same_stream_as_one() {
-        let rate = 2_400_000.0;
-        let input = tone(rate, 23_000.0, 0.05);
-        let mut whole = Channel::new(rate, 20_000.0, ListenMode::Am, 8_000.0).unwrap();
-        let mut once = Vec::new();
-        whole.process(&input, &mut once);
-        let mut pieces = Channel::new(rate, 20_000.0, ListenMode::Am, 8_000.0).unwrap();
-        let (mut joined, mut out) = (Vec::new(), Vec::new());
-        for chunk in input.chunks(7_777) {
-            pieces.process(chunk, &mut out);
-            joined.extend_from_slice(&out);
+        let rate = 768_000.0;
+        let mut x = monas_dsp::testkit::Rng::new(3).noise((rate * 0.2) as usize, 1e-4);
+        for (z, t) in x.iter_mut().zip(tone(rate, 151_000.0, 0.2)) {
+            *z += t * 0.3;
         }
-        assert!(!once.is_empty());
-        assert_eq!(once.len(), joined.len());
-        for (a, b) in once.iter().zip(&joined) {
-            assert!((a - b).norm() < 1e-5);
+        for mode in MODES {
+            let bw = mode.default_bandwidth_hz();
+            let mut whole = Channel::new(rate, 150_000.0, mode, bw).unwrap();
+            let mut once = Vec::new();
+            whole.process(&x, &mut once);
+            let mut pieces = Channel::new(rate, 150_000.0, mode, bw).unwrap();
+            let (mut joined, mut out, mut at) = (Vec::new(), Vec::new(), 0);
+            for n in monas_dsp::testkit::ragged(x.len(), 3) {
+                pieces.process(&x[at..at + n], &mut out);
+                joined.extend_from_slice(&out);
+                at += n;
+            }
+            assert!(!once.is_empty(), "{mode:?}");
+            assert_eq!(once, joined, "{mode:?}");
+        }
+    }
+
+    /// Nothing folds onto the channel from where either decimation folds
+    /// from: the coarse stage's nearest folds 70 dB down at the worst (70.0
+    /// in Morse, 71 to 77 elsewhere, on every radio rate from 768 kS/s to
+    /// 20 MS/s), the channel filter's own 80 to 100.
+    #[test]
+    fn nothing_folds_onto_the_channel() {
+        for rate in [768_000.0, 2_500_000.0] {
+            for mode in [
+                ListenMode::Am,
+                ListenMode::Nfm,
+                ListenMode::Usb,
+                ListenMode::Cw,
+            ] {
+                let bw = mode.default_bandwidth_hz();
+                let made = Channel::new(rate, 150_000.0, mode, bw).unwrap();
+                let centre = 150_000.0 + mode.passband_centre_hz(bw);
+                for (step, bar) in [(made.middle_hz, -68.0), (made.rate_hz, -75.0)] {
+                    for k in [-1.0, 1.0] {
+                        let hz = centre + k * step + 0.3 * bw;
+                        let mut c = Channel::new(rate, 150_000.0, mode, bw).unwrap();
+                        let g = gain_db(&through(&mut c, &tone(rate, hz, 0.02f64.max(40.0 / bw))));
+                        assert!(
+                            g < bar,
+                            "{rate} {mode:?}: {g:.1} dB from {:+.0} Hz",
+                            hz - centre
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// Flat across the whole of the bandwidth: 0.013 dB from end to end at
+    /// the most, 0.01 down at its very edges.
+    #[test]
+    fn the_passband_is_flat_to_its_edges() {
+        let rate = 2_400_000.0;
+        for mode in MODES {
+            let bw = mode.default_bandwidth_hz();
+            let centre = 150_000.0 + mode.passband_centre_hz(bw);
+            let gains: Vec<f64> = (0..=20)
+                .map(|i| {
+                    let mut c = Channel::new(rate, 150_000.0, mode, bw).unwrap();
+                    let hz = centre + (-0.5 + i as f64 / 20.0) * bw;
+                    gain_db(&through(&mut c, &tone(rate, hz, 0.1)))
+                })
+                .collect();
+            let (lo, hi) = gains
+                .iter()
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), &g| {
+                    (l.min(g), h.max(g))
+                });
+            assert!(
+                hi - lo < 0.05 && lo > -0.1,
+                "{mode:?}: {lo:.3} to {hi:.3} dB"
+            );
+        }
+    }
+
+    /// After a reset the channel is a new one: what came before leaves
+    /// nothing in its samples or its meter (the oscillator's phase goes on,
+    /// which no mode hears).
+    #[test]
+    fn a_reset_channel_is_a_new_channel() {
+        let rate = 768_000.0;
+        let x = monas_dsp::testkit::Rng::new(4).noise((rate * 0.3) as usize, 1e-4);
+        for mode in [ListenMode::Am, ListenMode::Usb, ListenMode::Nfm] {
+            let bw = mode.default_bandwidth_hz();
+            let (mut used, mut fresh) = (
+                Channel::new(rate, 150_000.0, mode, bw).unwrap(),
+                Channel::new(rate, 150_000.0, mode, bw).unwrap(),
+            );
+            let mut out = Vec::new();
+            used.process(&tone(rate, 150_000.0, 0.2), &mut out);
+            used.reset();
+            let (mut a, mut b) = (Vec::new(), Vec::new());
+            used.process(&x, &mut a);
+            fresh.process(&x, &mut b);
+            assert_eq!(a.len(), b.len(), "{mode:?}");
+            for (u, v) in a.iter().zip(&b) {
+                assert!((u.norm() - v.norm()).abs() < 1e-6, "{mode:?}");
+            }
+            let level = |c: &Channel| c.level().map(|l| l.channel_dbfs).unwrap();
+            assert!((level(&used) - level(&fresh)).abs() < 1e-6, "{mode:?}");
         }
     }
 
