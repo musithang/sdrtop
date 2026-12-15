@@ -749,6 +749,54 @@ impl Blend {
     }
 }
 
+/// The transmitter's lift undone for one ear: the standard's one-pole
+/// circuit, with a zero beside the pole. Sampled at some 50 kHz the pole
+/// alone stops falling toward the top of the sound and leaves 15 kHz 1.3 dB
+/// bright; the zero is placed so 15 kHz comes out as the circuit has it.
+#[derive(Clone, Copy)]
+struct Lowering {
+    step: f64,
+    zero: f64,
+    before: f64,
+    held: f64,
+}
+
+impl Lowering {
+    fn new(tau: f64, rate: f64) -> Self {
+        let pole = (-1.0 / (tau * rate)).exp();
+        let w = std::f64::consts::TAU * WFM_AUDIO_HZ / rate;
+        let circuit = 1.0 / (1.0 + (std::f64::consts::TAU * WFM_AUDIO_HZ * tau).powi(2));
+        let alone = (1.0 - pole).powi(2) / (1.0 + pole * pole - 2.0 * pole * w.cos());
+        // What the zero has to bring at 15 kHz, power, and the zero that
+        // does: (1 + z^2 + 2 z cos w) / (1 + z)^2 = wanted.
+        let wanted = circuit / alone;
+        let (a, b) = (1.0 - wanted, wanted - w.cos());
+        let root = b * b - a * a;
+        let zero = if a > 0.0 && root >= 0.0 {
+            (b - root.sqrt()) / a
+        } else {
+            0.0
+        };
+        Self {
+            step: (1.0 - pole) / (1.0 + zero),
+            zero,
+            before: 0.0,
+            held: 0.0,
+        }
+    }
+
+    fn run(&mut self, x: f64) -> f64 {
+        let pole = 1.0 - self.step * (1.0 + self.zero);
+        self.held = pole * self.held + self.step * (x + self.zero * self.before);
+        self.before = x;
+        self.held
+    }
+
+    fn reset(&mut self) {
+        (self.before, self.held) = (0.0, 0.0);
+    }
+}
+
 struct Wfm {
     previous: Option<Complex<f32>>,
     pilot: Pilot,
@@ -761,8 +809,7 @@ struct Wfm {
     audio: StreamingDecimator,
     packed: Vec<Complex<f32>>,
     filtered: Vec<Complex<f32>>,
-    deemphasis: f64,
-    held: [f64; 2],
+    lowering: [Lowering; 2],
 }
 
 /// A product detector, for a sideband and for Morse: the channel shifted so
@@ -935,8 +982,7 @@ impl Demodulator {
                         ),
                         packed: Vec::new(),
                         filtered: Vec::new(),
-                        deemphasis: 1.0 - (-1.0 / (tau * audio_hz)).exp(),
-                        held: [0.0; 2],
+                        lowering: [Lowering::new(tau, audio_hz); 2],
                     })),
                     audio_hz,
                 )
@@ -1125,10 +1171,9 @@ impl Demodulator {
                 wfm.audio.process(&wfm.packed, &mut wfm.filtered);
                 for z in &wfm.filtered {
                     let (sum, difference) = (z.re as f64, z.im as f64);
-                    wfm.held[0] += wfm.deemphasis * (sum + difference - wfm.held[0]);
-                    wfm.held[1] += wfm.deemphasis * (sum - difference - wfm.held[1]);
-                    sound.left.push(wfm.held[0] as f32);
-                    sound.right.push(wfm.held[1] as f32);
+                    let [left, right] = &mut wfm.lowering;
+                    sound.left.push(left.run(sum + difference) as f32);
+                    sound.right.push(right.run(sum - difference) as f32);
                 }
                 sound.pilot_hz = wfm.pilot.locked_hz().map(|hz| hz as f32);
                 sound.stereo = sound
@@ -1181,7 +1226,7 @@ impl Demodulator {
                 wfm.pilot = Pilot::new(rate);
                 wfm.blend = Blend::new(rate);
                 wfm.audio.reset();
-                wfm.held = [0.0; 2];
+                wfm.lowering.iter_mut().for_each(Lowering::reset);
             }
         }
     }
@@ -2412,5 +2457,24 @@ mod tests {
         let of = |x: &[f32]| tone_level(&half(x), s.rate_hz, 1_000.0);
         let apart = db(of(&s.left) / of(&s.right));
         assert!(apart > 35.0, "{apart:.1} dB apart with the pilot leaning");
+    }
+
+    /// A broadcast lifted by either standard's time constant is heard flat
+    /// to the top of its 15 kHz: within 0.13 dB, where it was 0.6 dB bright
+    /// at 10 kHz and 1.3 at 15.
+    #[test]
+    fn wfm_de_emphasis_is_flat_to_15_khz() {
+        for (de, tau) in [(Deemphasis::Us50, 50e-6), (Deemphasis::Us75, 75e-6)] {
+            for rate in [768_000.0, 2_400_000.0, 2_500_000.0] {
+                for hz in [100.0, 1_000.0, 5_000.0, 10_000.0, 12_000.0, 15_000.0] {
+                    let lift = (1.0 + (TAU * hz * tau).powi(2)).sqrt();
+                    let (s, _) = wfm_heard(rate, 0.2, None, de, None, |t| {
+                        5_000.0 * lift * (TAU * hz * t).sin()
+                    });
+                    let heard = db(level(&s.left, s.rate_hz, hz) / (5.0 / 75.0));
+                    assert!(heard.abs() < 0.3, "{tau} s, {hz} Hz at {heard:+.2} dB");
+                }
+            }
+        }
     }
 }
