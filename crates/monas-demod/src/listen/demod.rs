@@ -2616,4 +2616,60 @@ mod tests {
         };
         assert!(heard(vec![iq.len()]) == heard(monas_dsp::testkit::ragged(iq.len(), 3)));
     }
+
+    /// Every mode with all it has switched on gives the same sound however
+    /// its stream is cut up, and after a break starts as a new one would that
+    /// has been told the channel's noise, sample for sample.
+    #[test]
+    fn every_mode_is_the_same_in_any_blocks_and_after_a_break() {
+        use monas_dsp::testkit::{ragged, Rng};
+        let run = |demod: &mut Demodulator, iq: &[Complex<f32>], sizes: &[usize]| {
+            let (mut at, mut out, mut all) = (0, Sound::default(), [Vec::new(), Vec::new()]);
+            for &n in sizes {
+                demod.process(&iq[at..at + n], &mut out);
+                all[0].extend_from_slice(&out.left);
+                all[1].extend_from_slice(&out.right);
+                at += n;
+            }
+            all
+        };
+        for mode in [
+            ListenMode::Am,
+            ListenMode::Sam,
+            ListenMode::Lsb,
+            ListenMode::Usb,
+            ListenMode::Nfm,
+            ListenMode::Wfm,
+            ListenMode::Cw,
+        ] {
+            let (rate, bw) = (mode.channel_rate_hz(), mode.default_bandwidth_hz());
+            let new = || {
+                let mut demod = Demodulator::new(mode, rate, bw, Deemphasis::Us50).unwrap();
+                demod.set_noise_power(Some(1e-4));
+                demod
+            };
+            let n = (2.0 * rate) as usize;
+            let noise = Rng::new(2).noise(n, 1e-4);
+            let strong: Vec<Complex<f32>> = noise
+                .iter()
+                .enumerate()
+                .map(|(k, z)| {
+                    let t = k as f64 / rate;
+                    let a = 0.3 * (1.0 + 0.8 * (TAU * 400.0 * t).sin());
+                    z + Complex::from_polar(a as f32, (TAU * (10.0 * t).fract()) as f32)
+                })
+                .collect();
+            let mut used = new();
+            let whole = run(&mut used, &strong, &[n]);
+            assert!(
+                whole == run(&mut new(), &strong, &ragged(n, 3)),
+                "{mode:?} in blocks"
+            );
+            used.reset();
+            assert!(
+                run(&mut used, &noise, &[n]) == run(&mut new(), &noise, &[n]),
+                "{mode:?} after a break"
+            );
+        }
+    }
 }
