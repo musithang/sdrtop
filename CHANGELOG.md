@@ -36,6 +36,7 @@ field falls back to a default rather than refusing to start.
 
 ### Fixed
 
+- The squelch opens with the first dot of Morse on CW, where it could miss the first 0.6 s, and the hiss after tuning in settles in a quarter of a second.
 - WFM's de-emphasis follows its curve to the top of the sound, where it left 15 kHz 1.3 dB too bright.
 - A focused panel's footer lights both brackets of the `[ ]` key, where it lit `[` and left `]` with the description (#30).
 - AM and sync AM no longer crack when a station is tuned or comes up out of the noise: its first tenth of a second came out at hundreds of times full scale, at the gain the empty channel had left.

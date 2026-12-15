@@ -5,6 +5,7 @@
 
 use num_complex::Complex;
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 
 use rustfft::{Fft, FftPlanner};
@@ -33,6 +34,12 @@ const FINAL_FACTOR: usize = 4;
 const METER_BINS_PER_BANDWIDTH: f64 = 16.0;
 /// Spectra averaged into one reading of the level.
 const METER_FRAMES: usize = 16;
+/// A new reading comes at least this often where the spectra are that quick,
+/// and with every spectrum where one alone takes longer: on Morse the
+/// sixteen take 0.7 s.
+const METER_EVERY_S: f64 = 0.05;
+/// The fewest spectra a first reading is made of.
+const METER_FIRST_FRAMES: usize = 4;
 /// The floor beside the channel is this quantile of its bins, low enough
 /// that stations next to the channel (a full broadcast band, say) do not lift
 /// it, and corrected for its bias on pure noise.
@@ -247,8 +254,13 @@ struct Meter {
     rate_hz: f64,
     bandwidth_hz: f64,
     frame: Vec<Complex<f32>>,
+    /// The spectra since the last reading, summed, and how many.
     sum: Vec<f64>,
     frames: usize,
+    /// How many spectra there are from one reading to the next, and the sums
+    /// of the runs before, which a reading still averages over.
+    every: usize,
+    runs: VecDeque<Vec<f64>>,
     level: Option<Level>,
 }
 
@@ -260,6 +272,10 @@ impl Meter {
         let window: Vec<f32> = (0..size)
             .map(|i| (0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / size as f64).cos()) as f32)
             .collect();
+        let mut every = METER_FRAMES;
+        while every > 1 && (every * size) as f64 / rate_hz > METER_EVERY_S {
+            every /= 2;
+        }
         let energy: f64 = window.iter().map(|&w| (w * w) as f64).sum();
         Self {
             fft: FftPlanner::new().plan_fft_forward(size),
@@ -270,6 +286,8 @@ impl Meter {
             frame: Vec::with_capacity(size),
             sum: vec![0.0; size],
             frames: 0,
+            every,
+            runs: VecDeque::with_capacity(METER_FRAMES / every),
             level: None,
         }
     }
@@ -293,26 +311,37 @@ impl Meter {
         }
         self.frame.clear();
         self.frames += 1;
-        if self.frames == METER_FRAMES {
-            self.level = self.read();
-            self.sum.iter_mut().for_each(|s| *s = 0.0);
+        if self.frames == self.every {
             self.frames = 0;
+            // The oldest run makes room, and its storage takes the next.
+            let next = if self.runs.len() == METER_FRAMES / self.every {
+                self.runs.pop_front()
+            } else {
+                None
+            };
+            let mut next = next.unwrap_or_else(|| vec![0.0; self.sum.len()]);
+            next.iter_mut().for_each(|s| *s = 0.0);
+            self.runs.push_back(std::mem::replace(&mut self.sum, next));
+            if self.runs.len() * self.every >= METER_FIRST_FRAMES {
+                self.level = self.read();
+            }
         }
     }
 
     fn read(&self) -> Option<Level> {
         let n = self.sum.len();
+        let frames = (self.runs.len() * self.every) as f64;
         let bin = self.rate_hz / n as f64;
         let half = self.bandwidth_hz / 2.0;
         let beside = half + EDGE_SHARE * self.bandwidth_hz;
         let (mut inside, mut inside_bins, mut floor) = (0.0, 0usize, Vec::new());
-        for (k, &s) in self.sum.iter().enumerate() {
+        for k in 0..n {
             let f = if k < n / 2 {
                 k as f64
             } else {
                 k as f64 - n as f64
             } * bin;
-            let p = s / METER_FRAMES as f64;
+            let p = self.runs.iter().map(|run| run[k]).sum::<f64>() / frames;
             if f.abs() <= half {
                 inside += p;
                 inside_bins += 1;
@@ -327,7 +356,7 @@ impl Meter {
         let quantile = floor[((floor.len() - 1) as f64 * NOISE_QUANTILE) as usize];
         // An average of K spectra of noise is Gamma-distributed with shape K;
         // its quantile over its mean, by Wilson and Hilferty.
-        let k = METER_FRAMES as f64;
+        let k = frames;
         let bias = (1.0 - 1.0 / (9.0 * k) + NOISE_QUANTILE_Z * (1.0 / (9.0 * k)).sqrt()).powi(3);
         let noise = quantile / bias * inside_bins as f64;
         if inside <= 0.0 || noise <= 0.0 {
@@ -345,6 +374,7 @@ impl Meter {
         self.frame.clear();
         self.sum.iter_mut().for_each(|s| *s = 0.0);
         self.frames = 0;
+        self.runs.clear();
     }
 }
 

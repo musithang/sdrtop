@@ -2477,4 +2477,143 @@ mod tests {
             }
         }
     }
+
+    /// A keyed carrier as the listener hears it: the channel, the meter's
+    /// noise handed on block by block, the demodulator and the squelch.
+    /// `key(t)` is its amplitude, `snr_db` its power over the noise in the
+    /// mode's own bandwidth.
+    fn keyed_heard(
+        mode: ListenMode,
+        seconds: f64,
+        snr_db: f64,
+        open_db: Option<f64>,
+        blocks: Option<u64>,
+        key: impl Fn(f64) -> f64,
+    ) -> Sound {
+        use super::super::{Channel, Squelch, SquelchKind};
+        let (rate, bw) = (768_000.0, mode.default_bandwidth_hz());
+        let n = (rate * seconds) as usize;
+        let a = 0.01;
+        let p = a * a * 10f64.powf(-snr_db / 10.0) * rate / bw;
+        let at_hz = 100_000.0 + mode.passband_centre_hz(bw);
+        let iq: Vec<Complex<f32>> = monas_dsp::testkit::Rng::new(5)
+            .noise(n, p)
+            .iter()
+            .enumerate()
+            .map(|(k, z)| {
+                let t = k as f64 / rate;
+                z + Complex::from_polar((a * key(t)) as f32, (TAU * (at_hz * t).fract()) as f32)
+            })
+            .collect();
+        let mut channel = Channel::new(rate, 100_000.0, mode, bw).unwrap();
+        let mut demod = Demodulator::new(mode, channel.rate_hz(), bw, Deemphasis::Us50).unwrap();
+        demod.set_notch(false);
+        let kind = open_db.map_or(SquelchKind::Off, |open_db| SquelchKind::Snr { open_db });
+        let mut squelch = Squelch::new(kind, demod.audio_rate_hz());
+        let (mut narrow, mut out, mut all) = (Vec::new(), Sound::default(), Sound::default());
+        let mut at = 0;
+        for size in blocks.map_or_else(
+            || vec![15_360; n / 15_360],
+            |s| monas_dsp::testkit::ragged(n, s),
+        ) {
+            channel.process(&iq[at..at + size], &mut narrow);
+            demod.set_noise_power(channel.level().map(|l| 10f64.powf(l.noise_dbfs / 10.0)));
+            demod.process(&narrow, &mut out);
+            squelch.gate(channel.level().map(|l| l.snr_db), &mut out);
+            all.left.extend_from_slice(&out.left);
+            all.rate_hz = out.rate_hz;
+            at += size;
+        }
+        all
+    }
+    /// Dots at 20 words a minute, 60 ms on and off with 5 ms edges, from `from`.
+    fn dots(t: f64, from: f64) -> f64 {
+        if t < from {
+            return 0.0;
+        }
+        let u = (t - from) % 0.12;
+        let edge = |x: f64| 0.5 - 0.5 * (PI * (x / 0.005).clamp(0.0, 1.0)).cos();
+        edge(u) * edge(0.06 - u)
+    }
+
+    /// Morse opens the squelch as it starts, wherever it starts: with its
+    /// first dot from 20 dB over the noise, where up to 0.6 s of it was
+    /// lost. At 10 dB, keyed half the time, it stands barely over the 6 dB
+    /// the squelch opens at and takes up to half a second, where it took one.
+    #[test]
+    fn morse_opens_the_squelch_as_it_starts() {
+        for (snr, bar) in [(10.0, 0.6), (20.0, 0.06), (30.0, 0.06)] {
+            for from in [2.0, 2.2, 2.4, 2.6] {
+                let s = keyed_heard(ListenMode::Cw, 4.5, snr, Some(6.0), None, |t| dots(t, from));
+                let first = s.left.iter().position(|v| v.abs() > 0.1);
+                let late = first.map_or(f64::INFINITY, |k| k as f64 / s.rate_hz - from);
+                assert!(
+                    late < bar,
+                    "{snr} dB, dots from {from} s heard {late:.3} s late"
+                );
+            }
+        }
+    }
+
+    /// The hiss of an empty channel is at its level a quarter of a second
+    /// after tuning in; on Morse it was 9 dB louder than that for 0.7 s.
+    #[test]
+    fn the_hiss_settles_soon_after_tuning_in() {
+        for mode in [ListenMode::Cw, ListenMode::Usb] {
+            let s = keyed_heard(mode, 3.0, 20.0, None, None, |_| 0.0);
+            let rms = |from: f64, to: f64| {
+                let x = &s.left[(from * s.rate_hz) as usize..(to * s.rate_hz) as usize];
+                (x.iter().map(|v| f64::from(v * v)).sum::<f64>() / x.len() as f64).sqrt()
+            };
+            let over = db(rms(0.25, 0.65) / rms(1.5, 2.9));
+            assert!(over < 3.0, "{mode:?}: {over:+.1} dB over the settled hiss");
+        }
+    }
+
+    /// Morse keyed with 5 ms edges stays at its pitch, 44 dB over what is
+    /// heard a kilohertz up, and the first dot after a silence is as loud
+    /// as the tenth.
+    #[test]
+    fn morse_neither_clicks_nor_starts_loud() {
+        use monas_dsp::testkit::tone_level;
+        let s = keyed_heard(ListenMode::Cw, 5.0, 30.0, None, None, |t| dots(t, 2.0));
+        let at = |t: f64| (t * s.rate_hz) as usize;
+        let peak = |k: f64| {
+            s.left[at(2.0 + 0.12 * k)..at(2.12 + 0.12 * k)]
+                .iter()
+                .fold(0f32, |m, v| m.max(v.abs()))
+        };
+        let first = db(f64::from(peak(0.0) / peak(9.0)));
+        assert!(
+            first.abs() < 1.0,
+            "the first dot {first:+.1} dB off the tenth"
+        );
+        let power = |from_hz: f64| -> f64 {
+            (0..1_000)
+                .map(|k| {
+                    let hz = from_hz + 0.5 * f64::from(k);
+                    tone_level(&s.left[at(3.0)..at(4.92)], s.rate_hz, hz).powi(2)
+                })
+                .sum()
+        };
+        let click = 10.0 * (power(CW_PITCH_HZ + 1_000.0) / power(CW_PITCH_HZ - 250.0)).log10();
+        assert!(click < -40.0, "{click:.1} dB a kilohertz up");
+    }
+
+    #[test]
+    fn morse_is_the_same_in_any_blocks() {
+        let iq = monas_dsp::testkit::Rng::new(1).noise(20_000, 1e-4);
+        let heard = |sizes: Vec<usize>| {
+            let mut demod =
+                Demodulator::new(ListenMode::Cw, 6_000.0, 500.0, Deemphasis::Us50).unwrap();
+            let (mut at, mut out, mut all) = (0, Sound::default(), Vec::new());
+            for n in sizes {
+                demod.process(&iq[at..at + n], &mut out);
+                all.extend_from_slice(&out.left);
+                at += n;
+            }
+            all
+        };
+        assert!(heard(vec![iq.len()]) == heard(monas_dsp::testkit::ragged(iq.len(), 3)));
+    }
 }
