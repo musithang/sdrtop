@@ -12,6 +12,10 @@ field falls back to a default rather than refusing to start.
 
 ## [Unreleased]
 
+## [0.8.4] - 2026-12-15
+
+The airband and the ham bands get a screen of their own, with what was said kept to play again, and every mode of the receiver sounds cleaner: less hiss, no bursts over full scale, weak stations easier to follow. Config files carry over unchanged; two optional blocks are added, `[airband]` and `[ham]`.
+
 ### Added
 
 - Radio › Aviation: the frequencies of the nearest airport with a controller from OurAirports watched at once, the sound following whoever talks, every frequency on one timeline, and every over of the session kept in memory to play again (`Shift+R`, `Esc` back to live). The airports within 250 km are offered towers first, closed fields never; the one chosen is kept in `[airband]`.
@@ -37,9 +41,6 @@ field falls back to a default rather than refusing to start.
 
 ### Fixed
 
-- Airband overs are played back as they sound live: the noise reduction takes 9 dB off the hiss between words on a weak one, and the gain holds through a fade.
-- What is kept to replay is turned down where it is over full scale, not cut off.
-- The replay of the last two minutes and the airband overs keep the top of the voice, 3 dB of it lost at 3 kHz on FM, and no longer fold what is above it back into it.
 - Sound louder than full scale is turned down, not cut off: an empty NFM channel with the squelch off had 44 % of its samples clipped and is now 10 dB quieter.
 - The squelch opens with the first dot of Morse on CW, where it could miss the first 0.6 s, and the hiss after tuning in settles in a quarter of a second.
 - WFM's de-emphasis follows its curve to the top of the sound, where it left 15 kHz 1.3 dB too bright.
@@ -1678,7 +1679,8 @@ sdrtop stopped being a one-radio program.
   image rejection ratio, wavelength and antenna metrics.
 - Config file with atomic save on quit, and the CLI flags that override it.
 
-[Unreleased]: https://github.com/musithang/sdrtop/compare/v0.8.3...HEAD
+[Unreleased]: https://github.com/musithang/sdrtop/compare/v0.8.4...HEAD
+[0.8.4]: https://github.com/musithang/sdrtop/compare/v0.8.3...v0.8.4
 [0.8.3]: https://github.com/musithang/sdrtop/compare/v0.8.2...v0.8.3
 [0.8.2]: https://github.com/musithang/sdrtop/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/musithang/sdrtop/compare/v0.8.0...v0.8.1
