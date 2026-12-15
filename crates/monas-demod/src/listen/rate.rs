@@ -7,7 +7,9 @@
 /// Kernel phases between two input samples; the kernel between two phases
 /// is interpolated.
 const PHASES: usize = 256;
-/// Input samples the kernel spans.
+/// Samples the kernel spans, of the slower of the two rates: the filter's
+/// edge is as steep as the slower side needs, however far the sound comes
+/// down.
 const TAPS: usize = 32;
 /// How deep the kernel stops images and aliases, dB.
 const STOPBAND_DB: f64 = 70.0;
@@ -28,9 +30,12 @@ pub struct RateConverter {
     in_hz: f64,
     out_hz: f64,
     adjust_ppm: f64,
-    /// `PHASES + 1` kernels of `TAPS` taps; the last is the first moved on
+    /// Input samples the kernel spans, even: [`TAPS`] going up, more going
+    /// down.
+    taps: usize,
+    /// `PHASES + 1` kernels of `taps` taps; the last is the first moved on
     /// by one sample, so interpolation never wraps.
-    table: Vec<[f32; TAPS]>,
+    table: Vec<Vec<f32>>,
     /// The input not yet past the kernel, left and right.
     held: Vec<[f32; 2]>,
     /// The next output's place on the input's time line, in input samples
@@ -44,10 +49,11 @@ impl RateConverter {
         if !(in_hz.is_finite() && out_hz.is_finite() && in_hz > 0.0 && out_hz > 0.0) {
             return Err(format!("no conversion from {in_hz} Hz to {out_hz} Hz"));
         }
+        let taps = 2 * ((TAPS / 2) as f64 * (in_hz / out_hz).max(1.0)).ceil() as usize;
         let cutoff = CUTOFF_SHARE * 0.5 * (out_hz / in_hz).min(1.0);
         let beta = monas_dsp::fir::kaiser_beta(STOPBAND_DB);
         let window = |t: f64| {
-            let r = t / (TAPS as f64 / 2.0);
+            let r = t / (taps as f64 / 2.0);
             if r.abs() >= 1.0 {
                 0.0
             } else {
@@ -66,21 +72,21 @@ impl RateConverter {
         let table = (0..=PHASES)
             .map(|p| {
                 let mu = p as f64 / PHASES as f64;
-                let mut taps = [0.0f64; TAPS];
-                for (j, tap) in taps.iter_mut().enumerate() {
-                    *tap = kernel(j as f64 - (TAPS / 2) as f64 + 1.0 - mu);
-                }
-                let sum: f64 = taps.iter().sum();
-                taps.map(|t| (t / sum) as f32)
+                let row: Vec<f64> = (0..taps)
+                    .map(|j| kernel(j as f64 - (taps / 2) as f64 + 1.0 - mu))
+                    .collect();
+                let sum: f64 = row.iter().sum();
+                row.iter().map(|t| (t / sum) as f32).collect()
             })
             .collect();
         Ok(Self {
             in_hz,
             out_hz,
             adjust_ppm: 0.0,
+            taps,
             table,
             held: Vec::new(),
-            at: (TAPS / 2 - 1) as f64,
+            at: (taps / 2 - 1) as f64,
         })
     }
 
@@ -114,8 +120,8 @@ impl RateConverter {
         let step = self.in_hz / self.out_hz / (1.0 + self.adjust_ppm * 1e-6);
         loop {
             let i = self.at.floor();
-            let first = i as usize + 1 - TAPS / 2;
-            if first + TAPS > self.held.len() {
+            let first = i as usize + 1 - self.taps / 2;
+            if first + self.taps > self.held.len() {
                 break;
             }
             let place = (self.at - i) * PHASES as f64;
@@ -123,8 +129,9 @@ impl RateConverter {
             let frac = (place - p as f64) as f32;
             let (a, b) = (&self.table[p], &self.table[p + 1]);
             let (mut l, mut r) = (0.0f32, 0.0f32);
-            for (k, x) in self.held[first..first + TAPS].iter().enumerate() {
-                let h = a[k] + frac * (b[k] - a[k]);
+            let held = &self.held[first..first + self.taps];
+            for ((x, a), b) in held.iter().zip(a).zip(b) {
+                let h = a + frac * (b - a);
                 l += h * x[0];
                 r += h * x[1];
             }
@@ -134,7 +141,7 @@ impl RateConverter {
         }
         // Drop what no later output will reach.
         let keep_from = (self.at.floor() as usize + 1)
-            .saturating_sub(TAPS / 2)
+            .saturating_sub(self.taps / 2)
             .min(self.held.len());
         self.held.drain(..keep_from);
         self.at -= keep_from as f64;
@@ -143,7 +150,7 @@ impl RateConverter {
     /// Forget the stream so far.
     pub fn reset(&mut self) {
         self.held.clear();
-        self.at = (TAPS / 2 - 1) as f64;
+        self.at = (self.taps / 2 - 1) as f64;
     }
 }
 
@@ -264,5 +271,31 @@ mod tests {
     fn a_rate_that_is_not_one_is_refused() {
         assert!(RateConverter::new(0.0, 48_000.0).is_err());
         assert!(RateConverter::new(48_000.0, f64::NAN).is_err());
+    }
+
+    /// Sound kept at 8 kHz, as the last two minutes are, keeps its voice to
+    /// 3 kHz and takes in nothing from over its own top: from 48 kHz, 3 kHz
+    /// was 3.3 dB down and 4.7 kHz folded onto 3.3 only 14 dB under it.
+    #[test]
+    fn sound_brought_down_to_8_khz_is_flat_and_folds_nothing() {
+        for rate in [12_000.0, 18_750.0, 24_000.0, 48_000.0, 52_083.25] {
+            let heard = |hz: f64, at: f64| {
+                let mut converter = RateConverter::new(rate, 8_000.0).unwrap();
+                let x = tone(rate, hz, 1.0, 0.5);
+                let (y, _) = convert(&mut converter, &x, &x);
+                20.0 * (level(&y, 8_000.0, at) / 0.5).log10()
+            };
+            for hz in [300.0, 1_000.0, 2_000.0, 3_000.0] {
+                let off = heard(hz, hz);
+                assert!(off.abs() < 0.3, "{rate}: {hz} Hz at {off:+.1} dB");
+            }
+            for hz in [4_700.0, 5_000.0, 5_900.0, 7_000.0, 13_000.0] {
+                if hz < 0.49 * rate {
+                    let at = ((hz + 4_000.0) % 8_000.0 - 4_000.0).abs();
+                    let folded = heard(hz, at);
+                    assert!(folded < -60.0, "{rate}: {hz} Hz on {at} at {folded:.1} dB");
+                }
+            }
+        }
     }
 }
