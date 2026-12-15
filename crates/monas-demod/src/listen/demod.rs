@@ -81,6 +81,21 @@ const PILOT_STEREO_HZ: f64 = 0.04 * WFM_PEAK_HZ;
 /// Below this the pilot is not followed at all (the measurement's
 /// "marginal" line, 1.5 %).
 const PILOT_FOLLOWED_HZ: f64 = 0.015 * WFM_PEAK_HZ;
+/// The loudest hiss the difference between left and right may bring into a
+/// broadcast, RMS against full scale, as read in the band under it: what a
+/// station 30 dB over the noise in its channel brings.
+const STEREO_HISS: f64 = 0.005;
+/// The hiss is read this far to each side of the subcarrier, and the filter
+/// that reads it stops where the decoder's nearest neighbour, RDS, starts.
+const BLEND_BAND_HZ: f64 = 4_000.0;
+const BLEND_STOP_HZ: f64 = 16_000.0;
+/// How many samples of the baseband are read at a time, over how long the
+/// hiss is followed, and how fast the stereo opens and closes.
+const BLEND_RUN: usize = 1_024;
+const BLEND_FOLLOW_S: f64 = 0.2;
+const BLEND_FADE_S: f64 = 0.05;
+/// How long the pilot's loop takes to come to rest once it has been found.
+const BLEND_SETTLE_S: f64 = 0.1;
 /// Broadcast audio ends at 15 kHz and the pilot sits at 19: the audio filter
 /// passes the first and stops before the second.
 const WFM_AUDIO_HZ: f64 = 15_000.0;
@@ -610,14 +625,14 @@ impl Pilot {
     }
 
     /// Follow one sample of the baseband; the subcarrier at twice the pilot,
-    /// in phase with it.
-    fn follow(&mut self, mpx: f64) -> f64 {
+    /// in phase with it and a quarter turn off.
+    fn follow(&mut self, mpx: f64) -> (f64, f64) {
         let (sin, cos) = self.phase.sin_cos();
         let error = mpx * cos;
         self.integral += self.ki * error;
         self.i += self.level * (mpx * sin - self.i);
         self.q += self.level * (error - self.q);
-        let subcarrier = (2.0 * self.phase).sin();
+        let subcarrier = (2.0 * sin * cos, 1.0 - 2.0 * sin * sin);
         self.phase = (self.phase + self.step + self.kp * error + self.integral)
             .rem_euclid(std::f64::consts::TAU);
         subcarrier
@@ -630,9 +645,114 @@ impl Pilot {
     }
 }
 
+/// How much of a broadcast's stereo is let in.
+///
+/// FM's noise rises with pitch, and the difference between left and right
+/// rides up at 38 kHz: a station hears some 20 dB more hiss in stereo than
+/// in mono. A quarter turn off that subcarrier the broadcast puts nothing,
+/// so what is found there is the hiss the difference brings with it, and
+/// the difference is turned down until that is no louder than
+/// [`STEREO_HISS`]: a strong station keeps its stereo whole, a weak one
+/// narrows toward mono.
+struct Blend {
+    /// The baseband turned down by the subcarrier, in phase (the
+    /// difference) and a quarter turn off, not yet filtered: whole runs of
+    /// [`BLEND_RUN`], so blocks of any size are measured alike.
+    run: Vec<Complex<f32>>,
+    low: StreamingDecimator,
+    filtered: Vec<Complex<f32>>,
+    /// The powers of the difference and of what is beside it, and what the
+    /// two have in common, followed.
+    powers: Option<[f64; 3]>,
+    follow: f64,
+    /// Samples since the pilot was last found, and how many it takes the
+    /// loop to come to rest on it: until then the difference itself lies
+    /// beside the subcarrier, and would be read as hiss.
+    held: usize,
+    settle: usize,
+    wanted: f64,
+    gain: f64,
+    fade: f64,
+}
+
+impl Blend {
+    fn new(rate: f64) -> Self {
+        let (pass, stop) = (BLEND_BAND_HZ, BLEND_STOP_HZ);
+        Self {
+            run: Vec::with_capacity(BLEND_RUN),
+            low: StreamingDecimator::new(
+                design_lowpass_to_spec((pass + stop) / 2.0 / rate, (stop - pass) / rate, 60.0),
+                ((rate / (2.0 * BLEND_STOP_HZ)).floor() as usize).max(1),
+            ),
+            filtered: Vec::new(),
+            powers: None,
+            follow: 1.0 - (-(BLEND_RUN as f64) / (BLEND_FOLLOW_S * rate)).exp(),
+            held: 0,
+            settle: (BLEND_SETTLE_S * rate) as usize,
+            wanted: 0.0,
+            gain: 0.0,
+            fade: 1.0 - (-1.0 / (BLEND_FADE_S * rate)).exp(),
+        }
+    }
+
+    /// The share of the difference to let in for this sample: `difference`
+    /// and `beside` are the baseband on the subcarrier and a quarter turn
+    /// off it.
+    fn share(&mut self, difference: f64, beside: f64, stereo: bool) -> f64 {
+        if stereo {
+            self.held += 1;
+        } else {
+            (self.held, self.powers, self.wanted) = (0, None, 0.0);
+        }
+        self.run
+            .push(Complex::new(difference as f32, beside as f32));
+        if self.run.len() == BLEND_RUN {
+            self.measure();
+        }
+        let wanted = if stereo { self.wanted } else { 0.0 };
+        self.gain += self.fade * (wanted - self.gain);
+        if wanted == 0.0 && self.gain < 1e-5 {
+            self.gain = 0.0;
+        }
+        self.gain
+    }
+
+    fn measure(&mut self) {
+        self.low.process(&self.run, &mut self.filtered);
+        self.run.clear();
+        if self.filtered.is_empty() || self.held < self.settle {
+            return;
+        }
+        let mut now = [0.0; 3];
+        for z in &self.filtered {
+            let (d, b) = (f64::from(z.re), f64::from(z.im));
+            now[0] += d * d;
+            now[1] += b * b;
+            now[2] += d * b;
+        }
+        let n = self.filtered.len() as f64;
+        let now = now.map(|v| v / n);
+        let powers = self.powers.get_or_insert(now);
+        for (p, v) in powers.iter_mut().zip(now) {
+            *p += self.follow * (v - *p);
+        }
+        // A pilot sent or followed a little out of phase leans the
+        // difference over: what moves with it is programme, the rest hiss.
+        let [d, b, both] = *powers;
+        let leaned = if d > 0.0 { both * both / d } else { 0.0 };
+        let hiss = (b - leaned).max(0.0).sqrt();
+        self.wanted = if hiss > STEREO_HISS {
+            STEREO_HISS / hiss
+        } else {
+            1.0
+        };
+    }
+}
+
 struct Wfm {
     previous: Option<Complex<f32>>,
     pilot: Pilot,
+    blend: Blend,
     /// Sum in the real part, difference in the imaginary: one filter for
     /// both keeps them in phase, which is what keeps left and right apart.
     /// A mono broadcast's difference is zero, so its left and right come out
@@ -808,6 +928,7 @@ impl Demodulator {
                     Kind::Wfm(Box::new(Wfm {
                         previous: None,
                         pilot: Pilot::new(rate),
+                        blend: Blend::new(rate),
                         audio: StreamingDecimator::new(
                             design_lowpass_to_spec(cutoff, edge, 60.0),
                             d,
@@ -991,13 +1112,15 @@ impl Demodulator {
                     let hz = turn_hz(z, previous, rate);
                     sound.mpx.push(hz as f32);
                     let mpx = hz / WFM_PEAK_HZ;
-                    let subcarrier = wfm.pilot.follow(mpx);
+                    let (on, beside) = wfm.pilot.follow(mpx);
+                    let difference = 2.0 * mpx * on;
                     let stereo = wfm
                         .pilot
                         .locked_hz()
                         .is_some_and(|hz| hz >= PILOT_STEREO_HZ);
-                    let difference = if stereo { 2.0 * mpx * subcarrier } else { 0.0 };
-                    wfm.packed.push(Complex::new(mpx as f32, difference as f32));
+                    let share = wfm.blend.share(difference, 2.0 * mpx * beside, stereo);
+                    wfm.packed
+                        .push(Complex::new(mpx as f32, (share * difference) as f32));
                 }
                 wfm.audio.process(&wfm.packed, &mut wfm.filtered);
                 for z in &wfm.filtered {
@@ -1056,6 +1179,7 @@ impl Demodulator {
             Kind::Wfm(wfm) => {
                 wfm.previous = None;
                 wfm.pilot = Pilot::new(rate);
+                wfm.blend = Blend::new(rate);
                 wfm.audio.reset();
                 wfm.held = [0.0; 2];
             }
@@ -2180,5 +2304,113 @@ mod tests {
                 "{sinad:.1} dB SINAD at {cnr} dB over the noise"
             );
         }
+    }
+
+    /// A broadcast through the channel and the demodulator: `mpx(t)` is its
+    /// baseband in Hz of deviation, `cnr_db` its carrier over the noise in
+    /// 200 kHz.
+    fn wfm_heard(
+        rate: f64,
+        seconds: f64,
+        cnr_db: Option<f64>,
+        de: Deemphasis,
+        blocks: Option<u64>,
+        mpx: impl Fn(f64) -> f64,
+    ) -> (Sound, Vec<bool>) {
+        use super::super::Channel;
+        let mut iq = fm(rate, seconds, |t| 200_000.0 + mpx(t));
+        if let Some(c) = cnr_db {
+            let p = 10f64.powf(-c / 10.0) * rate / 200_000.0;
+            for (z, n) in iq
+                .iter_mut()
+                .zip(monas_dsp::testkit::Rng::new(11).noise((rate * seconds) as usize, p))
+            {
+                *z += n;
+            }
+        }
+        let mut channel = Channel::new(rate, 200_000.0, ListenMode::Wfm, 200_000.0).unwrap();
+        let mut demod =
+            Demodulator::new(ListenMode::Wfm, channel.rate_hz(), 200_000.0, de).unwrap();
+        let (mut narrow, mut out, mut all, mut st) =
+            (Vec::new(), Sound::default(), Sound::default(), Vec::new());
+        let sizes = blocks.map_or_else(
+            || vec![24_000; iq.len() / 24_000],
+            |s| monas_dsp::testkit::ragged(iq.len(), s),
+        );
+        let mut at = 0;
+        for n in sizes {
+            channel.process(&iq[at..at + n], &mut narrow);
+            demod.process(&narrow, &mut out);
+            all.left.extend_from_slice(&out.left);
+            all.right.extend_from_slice(&out.right);
+            all.mpx.extend_from_slice(&out.mpx);
+            (all.rate_hz, all.mpx_rate_hz, all.stereo, all.pilot_hz) =
+                (out.rate_hz, out.mpx_rate_hz, out.stereo, out.pilot_hz);
+            st.push(out.stereo);
+            at += n;
+        }
+        (all, st)
+    }
+    fn mpx_of(t: f64, l: f64, r: f64, pilot: f64) -> f64 {
+        let w = TAU * 19_000.0 * t;
+        (l + r) / 2.0 + pilot * w.sin() + (l - r) / 2.0 * (2.0 * w).sin()
+    }
+
+    /// The pilot and its subcarrier stay out of the sound: -115 dBFS.
+    #[test]
+    fn the_pilot_is_not_heard() {
+        let (s, _) = wfm_heard(2_400_000.0, 0.5, None, Deemphasis::Us50, None, |t| {
+            mpx_of(t, 0.0, 0.0, 6_750.0)
+        });
+        assert!(s.stereo);
+        let peak = s.left[s.left.len() / 2..]
+            .iter()
+            .fold(0f32, |m, v| m.max(v.abs()));
+        assert!(
+            db(f64::from(peak)) < -80.0,
+            "{:.1} dBFS",
+            db(f64::from(peak))
+        );
+    }
+
+    /// Stereo brings the hiss around its subcarrier into the sound, and a
+    /// weak station's is turned down to where the hiss is a 30 dB one's:
+    /// 36.8 dB SINAD at 10 dB over the noise and 39.6 at 20, where it was
+    /// 20 and 30. A strong station stays 41 dB apart, its pilot sent three
+    /// degrees off or not.
+    #[test]
+    fn a_weak_stereo_station_is_blended_toward_mono() {
+        use monas_dsp::testkit::{sinad_db, tone_level};
+        let half = |x: &[f32]| x[x.len() / 2..].to_vec();
+        let heard = |cnr, both: bool| {
+            wfm_heard(2_400_000.0, 2.0, cnr, Deemphasis::Us50, None, |t| {
+                let a = 40_000.0 * (TAU * 1_000.0 * t).sin();
+                mpx_of(t, a, if both { a } else { 0.0 }, 6_750.0)
+            })
+            .0
+        };
+        for (cnr, bar) in [(10.0, 35.0), (20.0, 38.0), (30.0, 38.0)] {
+            let s = heard(Some(cnr), true);
+            let sinad = sinad_db(&half(&s.left), s.rate_hz, 1_000.0);
+            assert!(
+                sinad > bar,
+                "{sinad:.1} dB SINAD at {cnr} dB over the noise"
+            );
+        }
+        for (cnr, bar) in [(None, 35.0), (Some(40.0), 35.0)] {
+            let s = heard(cnr, false);
+            let of = |x: &[f32]| tone_level(&half(x), s.rate_hz, 1_000.0);
+            let apart = db(of(&s.left) / of(&s.right));
+            assert!(apart > bar, "{apart:.1} dB apart at {cnr:?}");
+        }
+        let (s, _) = wfm_heard(2_400_000.0, 2.0, None, Deemphasis::Us50, None, |t| {
+            let side = |hz: f64| 12_000.0 * (TAU * hz * t).sin();
+            let w = TAU * 19_000.0 * t;
+            let left = side(400.0) + side(1_000.0) + side(7_300.0);
+            left / 2.0 + 6_750.0 * (w + 3f64.to_radians()).sin() + left / 2.0 * (2.0 * w).sin()
+        });
+        let of = |x: &[f32]| tone_level(&half(x), s.rate_hz, 1_000.0);
+        let apart = db(of(&s.left) / of(&s.right));
+        assert!(apart > 35.0, "{apart:.1} dB apart with the pilot leaning");
     }
 }

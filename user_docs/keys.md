@@ -212,6 +212,13 @@ for the arrows (it gets a ▸), and `a` turns the amplifier on or off. In
 LISTEN's focus the arrows belong to the digits, so set the gain with nothing
 in focus.
 
+A weak FM broadcast comes out closer to mono than it was sent. Stereo picks
+up about 20 dB more hiss than mono does, so sdrtop measures that hiss and
+narrows the stereo until it is out of the way. From about 30 dB over the
+noise you get the full width; under that you get the music and lose some of
+the distance between the violins, which on a station that weak I could never
+hear for the hiss anyway.
+
 The waterfall here colours from the band's own noise up to its strongest
 station, and its scale says so: with one band to look at, a fixed
 -120 to 0 dB scale spent most of the palette on levels nothing reached,

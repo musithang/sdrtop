@@ -29,6 +29,7 @@ field falls back to a default rather than refusing to start.
 - AM and sync AM hold their gain for half a second when the signal dips, so a fade that takes the carrier out for a moment no longer brings the programme up meanwhile; an over that ends lets it go at once.
 - Sync AM weighs its two sidebands against each other at every pitch and leaves out the side a neighbour spills onto: a station 5 kHz up, as loud as the one listened to, goes from 6 dB under the programme to over 30 under it; the shortwave screen's NOW says which side it leans on.
 - AM and sync AM cut their sound under 30 Hz, so the carrier dipping in a fade is no longer heard as a thump that took twice the programme's headroom.
+- WFM narrows a weak station's stereo toward mono by the hiss it measures around the subcarrier: 16 dB less hiss at 10 dB over the noise, 9 dB less at 20, full stereo from about 30.
 - NFM lowers the voice 6 dB an octave as land-mobile and amateur transmitters lift it, so a voice is heard flat instead of 20 dB brighter at 3 kHz than at 300 Hz, with 7 to 8 dB less hiss; the tone squelch's tone stays 64 dB under it.
 - The Ham bands screen replaces 2 m FM and 70 cm FM.
 - Radio › Aviation opens the airband screen in place of the Listen screen on the airband; the Listen screen still tunes anywhere on it with `f`.
