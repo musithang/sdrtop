@@ -102,6 +102,8 @@ pub struct Denoiser {
     /// piece before it.
     least_now: Vec<f32>,
     least: Vec<Vec<f32>>,
+    /// The least over the pieces before, per bin.
+    least_before: Vec<f32>,
     /// The least of each bin over all of it.
     lows: Vec<f32>,
     frames_in_piece: usize,
@@ -152,6 +154,7 @@ impl Denoiser {
             smoothed: vec![0.0; size],
             least_now: vec![f32::INFINITY; size],
             least: Vec::with_capacity(PIECES),
+            least_before: vec![f32::INFINITY; size],
             lows: vec![0.0; size],
             frames_in_piece: 0,
             per_piece: ((MEMORY_S * frames_per_s / PIECES as f64).round() as usize).max(1),
@@ -240,22 +243,34 @@ impl Denoiser {
                 vec![f32::INFINITY; size],
             ));
             self.frames_in_piece = 0;
+            for (k, least) in self.least_before.iter_mut().enumerate() {
+                let pieces = self.least.iter().map(|piece| piece[k]);
+                *least = pieces.fold(f32::INFINITY, f32::min);
+            }
         }
-        for k in 0..size {
-            self.lows[k] = self
-                .least
-                .iter()
-                .map(|piece| piece[k])
-                .fold(self.least_now[k], f32::min);
+        for ((low, now), before) in self
+            .lows
+            .iter_mut()
+            .zip(&self.least_now)
+            .zip(&self.least_before)
+        {
+            *low = now.min(*before);
         }
+        // The bins around each, in order of size: from one bin to the next
+        // one leaves and one comes in.
+        let mut around: [f32; 2 * AROUND + 1] = [0.0; 2 * AROUND + 1];
+        for (j, a) in around.iter_mut().enumerate() {
+            *a = self.lows[(size + j - AROUND) % size];
+        }
+        around.sort_unstable_by(f32::total_cmp);
         for k in 0..size {
+            if k > 0 {
+                let gone = self.lows[(k + size - 1 - AROUND) % size];
+                let come = self.lows[(k + AROUND) % size];
+                replace_sorted(&mut around, gone, come);
+            }
             // A steady carrier is the least of its own bin: no bin's noise
             // stands more than NEIGHBOURS over its neighbours' middle.
-            let mut around: [f32; 2 * AROUND + 1] = [0.0; 2 * AROUND + 1];
-            for (j, a) in around.iter_mut().enumerate() {
-                *a = self.lows[(k + size + j - AROUND) % size];
-            }
-            around.sort_unstable_by(f32::total_cmp);
             let least = self.lows[k].min(NEIGHBOURS * around[AROUND]);
             let noise = self
                 .known
@@ -305,6 +320,20 @@ impl Denoiser {
         self.on = on;
         self.heard = if on { 1.0 } else { 0.0 };
     }
+}
+
+/// `gone` out of `sorted` and `come` in, kept in order.
+fn replace_sorted(sorted: &mut [f32], gone: f32, come: f32) {
+    let mut at = sorted.iter().position(|v| *v >= gone).unwrap_or(0);
+    while at + 1 < sorted.len() && sorted[at + 1] < come {
+        sorted[at] = sorted[at + 1];
+        at += 1;
+    }
+    while at > 0 && sorted[at - 1] > come {
+        sorted[at] = sorted[at - 1];
+        at -= 1;
+    }
+    sorted[at] = come;
 }
 
 #[cfg(test)]

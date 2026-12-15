@@ -37,6 +37,8 @@ field falls back to a default rather than refusing to start.
 
 ### Fixed
 
+- Airband overs are played back as they sound live: the noise reduction takes 9 dB off the hiss between words on a weak one, and the gain holds through a fade.
+- What is kept to replay is turned down where it is over full scale, not cut off.
 - The replay of the last two minutes and the airband overs keep the top of the voice, 3 dB of it lost at 3 kHz on FM, and no longer fold what is above it back into it.
 - Sound louder than full scale is turned down, not cut off: an empty NFM channel with the squelch off had 44 % of its samples clipped and is now 10 dB quieter.
 - The squelch opens with the first dot of Morse on CW, where it could miss the first 0.6 s, and the hiss after tuning in settles in a quarter of a second.

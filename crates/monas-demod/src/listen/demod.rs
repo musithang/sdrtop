@@ -898,6 +898,23 @@ impl Demodulator {
                 channel_rate_hz / 1e3
             ));
         }
+        Self::at_rate(mode, channel_rate_hz, bandwidth_hz, deemphasis)
+    }
+
+    /// AM as it is listened to, for a channel `bandwidth_hz` wide already
+    /// cut at `rate_hz`, which may be slower than [`Self::new`] asks for: a
+    /// desk's lanes are filtered to their own width first.
+    pub(crate) fn am_lane(rate_hz: f64, bandwidth_hz: f64) -> Self {
+        Self::at_rate(ListenMode::Am, rate_hz, bandwidth_hz, Deemphasis::Us50)
+            .expect("AM is made at any rate")
+    }
+
+    fn at_rate(
+        mode: ListenMode,
+        channel_rate_hz: f64,
+        bandwidth_hz: f64,
+        deemphasis: Deemphasis,
+    ) -> Result<Self, String> {
         let rate = channel_rate_hz;
         let (kind, audio_hz) = match mode {
             ListenMode::Sam => (Kind::Sam(Box::new(Sam::new(rate))), rate),

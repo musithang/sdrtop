@@ -10,7 +10,7 @@ use monas_dsp::fir::design_lowpass_to_spec;
 use num_complex::Complex;
 use rustfft::{Fft, FftPlanner};
 
-use crate::listen::{Am, RateConverter};
+use crate::listen::{Demodulator, Limiter, RateConverter, Sound};
 
 /// The rate each lane's sound comes out at, Hz.
 pub const LANE_AUDIO_HZ: f64 = 8_000.0;
@@ -30,8 +30,9 @@ const STOP_SHARE: f64 = 1.1;
 /// One lane: its place in the band's spectrum and what turns it to sound.
 struct Lane {
     bin: usize,
-    am: Am,
+    am: Demodulator,
     rate: RateConverter,
+    limiter: Limiter,
 }
 
 /// Cuts each channel of a band to its own sound.
@@ -45,9 +46,9 @@ struct Lane {
 /// transform of the band however many lanes there are, and a small one a
 /// lane, never a mixer a lane at the band's rate.
 ///
-/// **Then as AM is heard**: each lane's envelope, its carrier taken out and
-/// its level brought to full scale, as the listener's AM does, then
-/// converted to [`LANE_AUDIO_HZ`]. A lane sounds as its channel did live.
+/// **Then as AM is heard**: each lane through the listener's own AM, its
+/// noise reduction, held gain and limiter included, and converted to
+/// [`LANE_AUDIO_HZ`]. A lane sounds as its channel did live.
 pub struct LaneCutter {
     n: usize,
     k: usize,
@@ -59,11 +60,15 @@ pub struct LaneCutter {
     held: Vec<Complex<f32>>,
     spectrum: Vec<Complex<f32>>,
     narrow: Vec<Complex<f32>>,
-    envelope: Vec<f32>,
+    heard: Sound,
     sound: Vec<f32>,
     right: Vec<f32>,
     lanes: Vec<Option<Lane>>,
     lane_hz: f64,
+    /// Blocks taken so far, modulo four: each starts three quarters of a
+    /// transform after the last, so a lane's phase stands some quarter
+    /// turns on from block to block, and is turned back by them.
+    block: usize,
 }
 
 impl LaneCutter {
@@ -101,7 +106,8 @@ impl LaneCutter {
             .map(|off| {
                 off.map(|off| Lane {
                     bin: (off / band_rate_hz * n as f64).round().rem_euclid(n as f64) as usize,
-                    am: Am::envelope(lane_hz),
+                    am: Demodulator::am_lane(lane_hz, width_hz),
+                    limiter: Limiter::new(LANE_AUDIO_HZ),
                     rate: RateConverter::new(lane_hz, LANE_AUDIO_HZ)
                         .expect("a lane's rate and the sound's are both positive"),
                 })
@@ -117,11 +123,12 @@ impl LaneCutter {
             held: vec![Complex::new(0.0, 0.0); n / 4],
             spectrum: Vec::with_capacity(n),
             narrow: Vec::with_capacity(k),
-            envelope: Vec::new(),
+            heard: Sound::default(),
             sound: Vec::new(),
             right: Vec::new(),
             lanes,
             lane_hz,
+            block: 0,
         }
     }
 
@@ -138,6 +145,15 @@ impl LaneCutter {
     /// The rate a lane is cut to before its sound is made, Hz.
     pub fn lane_rate_hz(&self) -> f64 {
         self.lane_hz
+    }
+
+    /// The band's noise in a channel's width, power on the band's scale, or
+    /// None while it is not known: what each lane's noise reduction takes
+    /// for noise, as listening does its channel's.
+    pub fn set_noise_power(&mut self, power: Option<f64>) {
+        for lane in self.lanes.iter_mut().flatten() {
+            lane.am.set_noise_power(power);
+        }
     }
 
     /// The next block of the band; each lane's sound since the last, in
@@ -163,20 +179,24 @@ impl LaneCutter {
                     self.spectrum[b] * self.filter[j]
                 }));
                 self.back.process(&mut self.narrow);
-                self.envelope.clear();
-                self.envelope.extend(
-                    self.narrow[self.k / 4..]
-                        .iter()
-                        .map(|&z| lane.am.sample(z) as f32),
-                );
+                let back = match (3 * lane.bin * self.block) % 4 {
+                    0 => Complex::new(1.0, 0.0),
+                    1 => Complex::new(0.0, -1.0),
+                    2 => Complex::new(-1.0, 0.0),
+                    _ => Complex::new(0.0, 1.0),
+                };
+                self.narrow.iter_mut().for_each(|z| *z *= back);
+                lane.am.process(&self.narrow[self.k / 4..], &mut self.heard);
                 lane.rate.process(
-                    &self.envelope,
-                    &self.envelope,
+                    &self.heard.left,
+                    &self.heard.right,
                     &mut self.sound,
                     &mut self.right,
                 );
+                lane.limiter.process(&mut self.sound, &mut self.right);
                 o.extend_from_slice(&self.sound);
             }
+            self.block = (self.block + 1) % 4;
             from += self.hop;
         }
         self.held.drain(..from);
@@ -186,9 +206,11 @@ impl LaneCutter {
     pub fn reset(&mut self) {
         self.held.clear();
         self.held.resize(self.n / 4, Complex::new(0.0, 0.0));
+        self.block = 0;
         for lane in self.lanes.iter_mut().flatten() {
-            lane.am = Am::envelope(self.lane_hz);
+            lane.am.reset();
             lane.rate.reset();
+            lane.limiter.reset();
         }
     }
 }
@@ -207,7 +229,7 @@ mod tests {
             .map(|i| {
                 let t = i as f64 / RATE;
                 let env = a * (1.0 + depth * (TAU * 1_000.0 * t).cos());
-                Complex::from_polar(env as f32, (TAU * off * t) as f32)
+                Complex::from_polar(env as f32, (TAU * (off * t).fract()) as f32)
             })
             .collect()
     }
@@ -235,6 +257,8 @@ mod tests {
 
     fn cut(offsets: &[Option<f64>], iq: &[Complex<f32>], chunk: usize) -> Vec<Vec<f32>> {
         let mut c = LaneCutter::new(offsets, RATE, WIDTH);
+        // A band as good as without noise, and told so.
+        c.set_noise_power(Some(1e-9));
         let mut all = vec![Vec::new(); offsets.len()];
         let mut out = vec![Vec::new(); offsets.len()];
         for block in iq.chunks(chunk) {
@@ -322,6 +346,7 @@ mod tests {
         let a = am(600_000.0, 0.8, 0.2, 0.5);
         let b = am(600_000.0, 0.3, 0.01, 1.0);
         let mut c = LaneCutter::new(&[Some(600_000.0)], RATE, WIDTH);
+        c.set_noise_power(Some(1e-9));
         let mut out = vec![Vec::new()];
         c.push(&a, &mut out);
         c.reset();
@@ -331,5 +356,100 @@ mod tests {
             after.extend_from_slice(&out[0]);
         }
         assert_eq!(after, cut(&[Some(600_000.0)], &b, 50_000)[0]);
+    }
+
+    /// A weak over, 10 dB over the noise, sounds on its lane as it does
+    /// listened to: the voice as loud within 1 dB, the pauses as quiet
+    /// within 2, where the lane's were 8.5 dB noisier; and nothing on it
+    /// passes full scale, where the over's end peaked at 1.16.
+    #[test]
+    fn an_over_sounds_on_its_lane_as_it_does_live() {
+        use crate::listen::{Channel, Deemphasis, Demodulator, ListenMode, Sound};
+        let noise = 0.01f64.powi(2) / 10.0;
+        // From 2 to 5 s, half a second in two of it voice.
+        let iq: Vec<Complex<f32>> = monas_dsp::testkit::Rng::new(7)
+            .noise((6.0 * RATE) as usize, noise * RATE / WIDTH)
+            .iter()
+            .enumerate()
+            .map(|(i, z)| {
+                let t = i as f64 / RATE;
+                if !(2.0..5.0).contains(&t) {
+                    return *z;
+                }
+                let voiced = (t * 2.0).fract() < 0.5;
+                let m = if voiced {
+                    0.6 * (TAU * 1_000.0 * t).sin()
+                } else {
+                    0.0
+                };
+                let turn = TAU * (600_000.0 * t).fract();
+                z + Complex::from_polar((0.01 * (1.0 + m)) as f32, turn as f32)
+            })
+            .collect();
+        let mut cutter = LaneCutter::new(&[Some(600_000.0)], RATE, WIDTH);
+        let mut out = vec![Vec::new()];
+        let mut lane = Vec::new();
+        let mut channel = Channel::new(RATE, 600_000.0, ListenMode::Am, WIDTH).unwrap();
+        let rate = channel.rate_hz();
+        let mut demod = Demodulator::new(ListenMode::Am, rate, WIDTH, Deemphasis::Us50).unwrap();
+        let mut down = RateConverter::new(rate, LANE_AUDIO_HZ).unwrap();
+        let (mut narrow, mut sound) = (Vec::new(), Sound::default());
+        let (mut l, mut r, mut live) = (Vec::new(), Vec::new(), Vec::new());
+        for block in iq.chunks(50_000) {
+            cutter.set_noise_power(Some(noise));
+            cutter.push(block, &mut out);
+            lane.extend_from_slice(&out[0]);
+            channel.process(block, &mut narrow);
+            demod.set_noise_power(Some(noise));
+            demod.process(&narrow, &mut sound);
+            down.process(&sound.left, &sound.left, &mut l, &mut r);
+            live.extend_from_slice(&l);
+        }
+        let at = |t: f64| (t * LANE_AUDIO_HZ) as usize;
+        let pause = |x: &[f32]| {
+            let p = [3.3, 3.8, 4.3]
+                .iter()
+                .map(|&t| rms(&x[at(t)..at(t + 0.15)]).powi(2));
+            10.0 * (p.sum::<f64>() / 3.0).log10()
+        };
+        let voiced = |x: &[f32]| {
+            let p = [3.05, 3.55, 4.05]
+                .iter()
+                .map(|&t| tone(&x[at(t)..at(t + 0.15)], 1_000.0).powi(2));
+            10.0 * (p.sum::<f64>() / 3.0).log10()
+        };
+        let peak = lane.iter().fold(0f32, |p, v| p.max(v.abs()));
+        assert!((voiced(&lane) - voiced(&live)).abs() < 1.0);
+        let over = pause(&lane) - pause(&live);
+        assert!(over < 2.0, "the pauses {over:.1} dB over the live ones");
+        assert!(peak < 1.0001, "{peak:.2}");
+    }
+
+    /// A lane anywhere in the band runs on from one block to the next: its
+    /// bin decides how many quarter turns each block starts after the last,
+    /// and a carrier that jumps spreads over the noise, which is then let
+    /// through with it: up to 15 dB more of it, on three lanes in four.
+    #[test]
+    fn the_noise_is_brought_down_alike_on_any_lane() {
+        let bin = RATE / LaneCutter::new(&[], RATE, WIDTH).n as f64;
+        let noise = 0.05f64.powi(2) / 100.0;
+        let left: Vec<f64> = (0..4)
+            .map(|k| {
+                let off = 600_000.0 + f64::from(k) * bin;
+                let mut iq = am(off, 0.0, 0.05, 3.0);
+                let n = iq.len();
+                let hiss = monas_dsp::testkit::Rng::new(5).noise(n, noise * RATE / WIDTH);
+                add(&mut iq, &hiss);
+                let mut c = LaneCutter::new(&[Some(off)], RATE, WIDTH);
+                c.set_noise_power(Some(noise));
+                let (mut out, mut all) = (vec![Vec::new()], Vec::new());
+                for block in iq.chunks(50_000) {
+                    c.push(block, &mut out);
+                    all.extend_from_slice(&out[0]);
+                }
+                20.0 * rms(settled(&all)).log10()
+            })
+            .collect();
+        assert!(left.iter().all(|l| (l - left[0]).abs() < 1.5), "{left:.1?}");
     }
 }

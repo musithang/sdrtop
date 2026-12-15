@@ -450,6 +450,10 @@ impl Session {
         };
         let levels = watch.push(&self.iq);
         if let Some(lanes) = &mut self.lanes {
+            if let Some(l) = &levels {
+                let noise = 10f64.powf(l.floor_dbfs / 10.0);
+                lanes.cutter.set_noise_power(Some(noise));
+            }
             lanes.push(watch.band_iq(), &asked.overs);
         }
         let Some(levels) = levels else {
@@ -2019,5 +2023,30 @@ mod tests {
             at(7_400),
             "heard first"
         );
+    }
+
+    /// The lanes are told the band's noise: without it the noise reduction
+    /// takes a strong carrier's own skirts for noise, and a pause on the
+    /// over kept is a buzz at -31 dBFS.
+    #[test]
+    fn a_strong_overs_pause_is_kept_silent() {
+        let mut iq = vec![Complex::new(0.0f32, 0.0); (5.0 * RATE) as usize];
+        let noise = monas_dsp::testkit::Rng::new(5).noise(iq.len(), 1e-7);
+        for (n, (z, w)) in iq.iter_mut().zip(&noise).enumerate() {
+            let t = n as f64 / RATE;
+            let on = if (0.5..4.5).contains(&t) { 0.05 } else { 0.0 };
+            let turn = std::f64::consts::TAU * ((119_400_000.0 - AIR_CENTRE as f64) * t).fract();
+            *z = w + Complex::from_polar(on, turn as f32);
+        }
+        let m = run(on_desk(), &blocks(&iq, AIR_CENTRE));
+        let list = m.overs.list();
+        assert_eq!(list.len(), 1, "{list:?}");
+        let audio = m.overs.audio(list[0].id).unwrap();
+        // Past the second and a half the noise reduction remembers from
+        // before the over.
+        let pause = &audio[20_000..32_000];
+        let power = pause.iter().map(|&v| (f64::from(v) / 32_767.0).powi(2));
+        let level = 10.0 * (power.sum::<f64>() / pause.len() as f64).log10();
+        assert!(level < -35.0, "{level:.1} dBFS");
     }
 }

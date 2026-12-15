@@ -478,6 +478,29 @@ mod tests {
         }
     }
 
+    /// The floor is on the scale of the stream the lanes are cut from, in
+    /// a channel's width: it is the noise their noise reduction is told.
+    #[test]
+    fn the_floor_is_the_band_streams_own_noise() {
+        let centre = 445_600_000.0;
+        let mut w = BandWatch::new(pmr(), centre, RATE);
+        let floor = last_levels(&mut w, &stream(centre, &[], 0.6)).floor_dbfs;
+        let iq = w.band_iq();
+        // The middle of the band alone: the watch's own filter slopes off
+        // toward its edges.
+        let mut narrow = Vec::new();
+        StreamingDecimator::new(design_lowpass_to_spec(0.1, 0.05, 60.0), 1)
+            .process(iq, &mut narrow);
+        let tail = &narrow[narrow.len() / 4..];
+        let power = tail.iter().map(|z| f64::from(z.norm_sqr())).sum::<f64>() / tail.len() as f64;
+        let density = power / (0.2 * w.rate_hz());
+        let expected = 10.0 * (density * 12_500.0).log10();
+        assert!(
+            (floor - expected).abs() < 1.0,
+            "{floor:.1} against {expected:.1}"
+        );
+    }
+
     /// What the watch slows the band to is what the lanes are cut from:
     /// channel three's station comes out of lane three, and only there.
     #[test]

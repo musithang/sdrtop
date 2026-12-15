@@ -308,7 +308,7 @@ struct Session {
     clock_s: f64,
     /// What takes the sound heard to the last two minutes' rate, built for
     /// the sound's rate, and its output.
-    to_earlier: Option<(f64, RateConverter)>,
+    to_earlier: Option<(f64, RateConverter, Limiter)>,
     earlier_sound: Vec<f32>,
     earlier_spare: Vec<f32>,
 }
@@ -497,19 +497,20 @@ impl Session {
                 if self
                     .to_earlier
                     .as_ref()
-                    .is_none_or(|(r, _)| *r != s.rate_hz)
+                    .is_none_or(|(r, _, _)| *r != s.rate_hz)
                 {
                     self.to_earlier = RateConverter::new(s.rate_hz, LANE_AUDIO_HZ)
                         .ok()
-                        .map(|c| (s.rate_hz, c));
+                        .map(|c| (s.rate_hz, c, Limiter::new(LANE_AUDIO_HZ)));
                 }
-                if let Some((_, c)) = &mut self.to_earlier {
+                if let Some((_, c, limiter)) = &mut self.to_earlier {
                     c.process(
                         &self.mono,
                         &self.mono,
                         &mut self.earlier_sound,
                         &mut self.earlier_spare,
                     );
+                    limiter.process(&mut self.earlier_sound, &mut self.earlier_spare);
                     earlier.push(self.clock_s, tuning.hz, &self.earlier_sound);
                 }
                 let peak = s
@@ -1663,5 +1664,25 @@ mod tests {
             let peak = sound.iter().fold(0.0f32, |p, v| p.max(v.abs()));
             assert!((0.3..1.0001).contains(&peak), "{mode:?}: {peak:.2}");
         }
+    }
+
+    /// The last two minutes are kept inside full scale too: an empty NFM
+    /// channel's were cut off as they were stored.
+    #[test]
+    fn what_is_kept_to_replay_is_not_cut_off() {
+        let m = listening(CENTRE);
+        let earlier = Arc::clone(&m.earlier);
+        let noise = monas_dsp::testkit::Rng::new(3).noise((2.0 * RATE) as usize, 1e-4);
+        run_in(formats()[2], m, &noise);
+        let (from, to) = earlier.span().unwrap();
+        let (_, clip) = earlier.cut(from, to).unwrap();
+        // A peak may touch full scale; a stretch lying on it was cut off.
+        let flat = clip.windows(2).filter(|w| w[0] == w[1]).count();
+        let cut_off = clip
+            .windows(2)
+            .filter(|w| w[0] == w[1] && w[0].unsigned_abs() == 32_767)
+            .count();
+        assert!(flat < clip.len() / 10, "the replay is silent");
+        assert!(cut_off < 5, "{cut_off} of {} cut off", clip.len());
     }
 }
