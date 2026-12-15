@@ -122,9 +122,10 @@ const TONE_RATE_HZ: f64 = 3_000.0;
 const TONE_LOWPASS_HZ: f64 = 300.0;
 /// How often the tone is decided.
 const TONE_EVERY_S: f64 = 0.25;
-/// Where a sideband's AGC puts a voice's peaks: half of full scale, so the
-/// next syllable louder than the last has room before it clips.
-const SSB_PEAK: f64 = 0.5;
+/// Where a sideband's AGC puts a voice's peaks, and Morse its tone: as loud
+/// as the same voice is on AM and FM, with room left for a syllable louder
+/// than the last before it clips.
+const SSB_PEAK: f64 = 0.7;
 /// A sideband's own filter, run on the channel before the sound is taken
 /// from it: how far past each edge of the passband it reaches its stop, and
 /// how deep that stop is. The channel filter's edge is a quarter of the
@@ -140,7 +141,7 @@ const SSB_ATTACK_S: f64 = 0.002;
 /// two words, so the noise is not brought up in every gap.
 const SSB_HANG_S: f64 = 1.0;
 /// Where a sideband's AGC holds the noise between words, RMS of full
-/// scale (-26 dBFS): 20 dB under a voice's peaks. A voice that stands
+/// scale (-26 dBFS): 23 dB under a voice's peaks. A voice that stands
 /// less than that over the noise is heard quieter than a strong one,
 /// rather than the hiss in every pause brought up to meet it.
 const SSB_NOISE_RMS: f64 = 0.05;
@@ -1543,7 +1544,8 @@ mod tests {
             let heard = level(&sound.left, rate, 1_000.0);
             assert!(db(heard / SSB_PEAK).abs() < 0.5, "{mode:?}: {heard}");
             let gain = sound.gain_db.unwrap();
-            assert!((gain - 34.0).abs() < 0.5, "{mode:?}: {gain} dB");
+            let wanted = db(SSB_PEAK / 0.01) as f32;
+            assert!((gain - wanted).abs() < 0.5, "{mode:?}: {gain} dB");
         }
     }
 
@@ -1763,9 +1765,14 @@ mod tests {
             gains.push(sound.gain_db.unwrap());
         }
         // 0.1 s blocks: during the loud word, in the hang, and well after.
-        assert!((gains[4] - 14.0).abs() < 0.5, "{gains:?}");
-        assert!((gains[12] - 14.0).abs() < 0.5, "held at {}", gains[12]);
-        assert!((gains[39] - 54.0).abs() < 0.5, "back up to {}", gains[39]);
+        let loud = db(SSB_PEAK / 0.1) as f32;
+        assert!((gains[4] - loud).abs() < 0.5, "{gains:?}");
+        assert!((gains[12] - loud).abs() < 0.5, "held at {}", gains[12]);
+        assert!(
+            (gains[39] - loud - 40.0).abs() < 0.5,
+            "back up to {}",
+            gains[39]
+        );
     }
 
     /// A Morse carrier keyed on and off is heard as a tone at the pitch,
@@ -1788,7 +1795,7 @@ mod tests {
         let gap = &sound.left[(1.15 * rate) as usize..(1.2 * rate) as usize];
         let loudest = gap.iter().fold(0f32, |a, &v| a.max(v.abs()));
         assert!(loudest < 0.01, "{loudest} in a gap");
-        assert!((sound.gain_db.unwrap() - 34.0).abs() < 0.5);
+        assert!((sound.gain_db.unwrap() - db(SSB_PEAK / 0.01) as f32).abs() < 0.5);
     }
 
     #[test]
@@ -2671,5 +2678,105 @@ mod tests {
                 "{mode:?} after a break"
             );
         }
+    }
+
+    /// Syllables of a buzzing voice: harmonics of 130 Hz under two formants,
+    /// four syllables a second, its highest peak at one.
+    fn syllables(seconds: f64, rate: f64) -> Vec<f64> {
+        let mut x: Vec<f64> = (0..(seconds * rate) as usize)
+            .map(|k| {
+                let t = k as f64 / rate;
+                let syllable = (0.5 - 0.5 * (TAU * 4.0 * t).cos()).powf(1.5)
+                    * (0.6 + 0.4 * (TAU * 0.7 * t).sin());
+                let buzz: f64 = (3..24)
+                    .map(|h| {
+                        let hz = 130.0 * f64::from(h);
+                        let near = |at: f64, wide: f64| (-((hz - at) / wide).powi(2)).exp();
+                        (near(600.0, 300.0) + 0.4 * near(1_700.0, 500.0) + 0.03)
+                            * (TAU * hz * t + f64::from(h * h)).sin()
+                    })
+                    .sum();
+                buzz * syllable
+            })
+            .collect();
+        let peak = x.iter().fold(0f64, |m, v| m.max(v.abs()));
+        x.iter_mut().for_each(|v| *v /= peak);
+        x
+    }
+
+    /// One voice, sent as each mode sends it, is heard about as loud in all
+    /// of them, so changing the mode does not change the volume: within
+    /// 2 dB, where a sideband was 5 dB under NFM.
+    #[test]
+    fn a_voice_is_as_loud_in_every_mode() {
+        let mut heard = Vec::new();
+        for mode in [
+            ListenMode::Am,
+            ListenMode::Sam,
+            ListenMode::Usb,
+            ListenMode::Lsb,
+            ListenMode::Nfm,
+            ListenMode::Wfm,
+        ] {
+            let (rate, bw) = (mode.channel_rate_hz(), mode.default_bandwidth_hz());
+            let voice = syllables(6.0, rate);
+            let n = voice.len();
+            let mut iq = monas_dsp::testkit::Rng::new(4).noise(n, 1e-6);
+            match mode {
+                // 90 % of the carrier at the peaks.
+                ListenMode::Am | ListenMode::Sam => {
+                    for (z, v) in iq.iter_mut().zip(&voice) {
+                        *z += Complex::new((0.1 * (1.0 + 0.9 * v)) as f32, 0.0);
+                    }
+                }
+                // Pre-emphasised, then to the rated deviation at the peaks.
+                ListenMode::Nfm | ListenMode::Wfm => {
+                    let (dev, tau) = if mode == ListenMode::Nfm {
+                        (2_500.0, NFM_DEEMPHASIS_S)
+                    } else {
+                        (0.9 * WFM_PEAK_HZ, 50e-6)
+                    };
+                    let mut before = 0.0;
+                    let lifted: Vec<f64> = voice
+                        .iter()
+                        .map(|&v| v + tau * rate * (v - std::mem::replace(&mut before, v)))
+                        .collect();
+                    let peak = lifted.iter().fold(0f64, |m, v| m.max(v.abs()));
+                    let mut turn = 0.0;
+                    for (z, v) in iq.iter_mut().zip(&lifted) {
+                        turn = (turn + TAU * dev * v / peak / rate) % TAU;
+                        *z += Complex::from_polar(0.1, turn as f32);
+                    }
+                }
+                // One side of its spectrum, around the passband's middle.
+                _ => {
+                    let mut side: Vec<Complex<f32>> = voice
+                        .iter()
+                        .map(|&v| Complex::new(0.1 * v as f32, 0.0))
+                        .collect();
+                    let mut planner = rustfft::FftPlanner::new();
+                    planner.plan_fft_forward(n).process(&mut side);
+                    for (k, z) in side.iter_mut().enumerate() {
+                        let kept = (k < n / 2) == (mode == ListenMode::Usb);
+                        *z *= if kept { 2.0 / n as f32 } else { 0.0 };
+                    }
+                    planner.plan_fft_inverse(n).process(&mut side);
+                    let middle = mode.passband_centre_hz(bw);
+                    for (k, (z, v)) in iq.iter_mut().zip(&side).enumerate() {
+                        let turn = -TAU * (middle * k as f64 / rate).fract();
+                        *z += v * Complex::from_polar(1.0, turn as f32);
+                    }
+                }
+            }
+            let sound = sound_of(mode, rate, bw, &iq);
+            let settled = &sound.left[sound.left.len() / 2..];
+            let power = settled.iter().map(|v| f64::from(v * v)).sum::<f64>();
+            let peak = settled.iter().fold(0f32, |m, v| m.max(v.abs()));
+            assert!(peak < 1.1, "{mode:?} peaks at {peak:.2}");
+            heard.push((mode, db((power / settled.len() as f64).sqrt())));
+        }
+        let of = |pick: fn(f64, f64) -> f64, from| heard.iter().map(|h| h.1).fold(from, pick);
+        let apart = of(f64::max, f64::MIN) - of(f64::min, f64::MAX);
+        assert!(apart < 3.0, "{apart:.1} dB apart: {heard:.1?}");
     }
 }

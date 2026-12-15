@@ -173,7 +173,7 @@ impl AutoNotch {
             p.sort_by(f64::total_cmp);
             let median = p[p.len() / 2].max(f64::MIN_POSITIVE);
             // Nothing 60 dB under the passband's strongest line: the AGC
-            // brings that one to half of full scale, and this one would be
+            // brings that one to 0.7 of full scale, and this one would be
             // heard at nothing.
             let least = p[p.len() - 1] * AUDIBLE;
             for &k in &inside {

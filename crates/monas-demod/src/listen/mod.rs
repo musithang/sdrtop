@@ -106,7 +106,7 @@ mod tests {
             .collect();
         let sound = listen(&stream, rate, carrier, ListenMode::Usb);
         let heard = level(&sound.left, sound.rate_hz, 1_000.0);
-        assert!((20.0 * (heard / 0.5).log10()).abs() < 1.0, "{heard}");
+        assert!((20.0 * (heard / 0.7).log10()).abs() < 1.0, "{heard}");
     }
 
     /// A Morse carrier off the centre is heard at the pitch.
@@ -122,7 +122,7 @@ mod tests {
             .collect();
         let sound = listen(&stream, rate, carrier, ListenMode::Cw);
         let heard = level(&sound.left, sound.rate_hz, CW_PITCH_HZ);
-        assert!((20.0 * (heard / 0.5).log10()).abs() < 1.0, "{heard}");
+        assert!((20.0 * (heard / 0.7).log10()).abs() < 1.0, "{heard}");
     }
 
     #[test]
