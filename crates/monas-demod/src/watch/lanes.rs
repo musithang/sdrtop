@@ -48,7 +48,8 @@ struct Lane {
 ///
 /// **Then as AM is heard**: each lane through the listener's own AM, its
 /// noise reduction, held gain and limiter included, and converted to
-/// [`LANE_AUDIO_HZ`]. A lane sounds as its channel did live.
+/// [`LANE_AUDIO_HZ`]. A lane sounds as its channel did live, but for the
+/// noise blanker, which only the listened channel has.
 pub struct LaneCutter {
     n: usize,
     k: usize,

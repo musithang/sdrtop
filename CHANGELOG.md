@@ -46,7 +46,7 @@ field falls back to a default rather than refusing to start.
 - A focused panel's footer lights both brackets of the `[ ]` key, where it lit `[` and left `]` with the description (#30).
 - AM and sync AM no longer crack when a station is tuned or comes up out of the noise: its first tenth of a second came out at hundreds of times full scale, at the gain the empty channel had left.
 - Sync AM no longer thumps when its loop takes hold of the carrier, at half of full scale a second after every station was tuned.
-- The squelch shuts on AM and FM as soon as the carrier goes, where it waited 300 ms and let the empty channel's noise through after every over, in FM three times as loud as the voice.
+- The squelch shuts on AM and FM 0.15 s after the carrier goes, where it let 0.3 s of the empty channel's noise through after every over, and over half a second with a tone squelch; a fading signal is still heard through.
 
 ## [0.8.3] - 2026-12-05
 

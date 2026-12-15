@@ -217,7 +217,8 @@ up about 20 dB more hiss than mono does, so sdrtop measures that hiss and
 narrows the stereo until it is out of the way. From about 30 dB over the
 noise you get the full width; under that you get the music and lose some of
 the distance between the violins, which on a station that weak I could never
-hear for the hiss anyway.
+hear for the hiss anyway. Strong echoes narrow it too, even on a strong
+station.
 
 The waterfall here colours from the band's own noise up to its strongest
 station, and its scale says so: with one band to look at, a fixed

@@ -34,6 +34,13 @@ const RAMP_S: f64 = 0.005;
 /// Under this, dB over the noise, a channel holds nothing a carrier would:
 /// on a mode with one, the transmission has ended.
 const GONE_DB: f64 = 3.0;
+/// How long it has to stay there for that: a signal fading to something
+/// that moves dips under it many times a second and is back in less.
+const GONE_S: f64 = 0.15;
+/// How far over the noise a transmission stood, dB, for its carrier to be
+/// missed on a tone squelch: one that never rose out of the noise is the
+/// tone's to judge.
+const STOOD_DB: f64 = 6.0;
 
 /// The gate itself, block after block.
 pub struct Squelch {
@@ -46,6 +53,14 @@ pub struct Squelch {
     /// Whether the mode keeps a carrier on through a transmission, so the
     /// carrier gone is the transmission ended.
     carrier: bool,
+    /// Samples for which that has been missing, and after which it has gone.
+    missing_for: usize,
+    gone_after: usize,
+    /// Whether the carrier has stood clear of the noise since it opened.
+    stood: bool,
+    /// Samples in which a signal that comes back after closing need only
+    /// reach the level it would have been held open at.
+    back_within: usize,
 }
 
 impl Squelch {
@@ -61,12 +76,17 @@ impl Squelch {
             hang: (HANG_S * rate_hz).round() as usize,
             quiet_for: 0,
             carrier: false,
+            missing_for: 0,
+            gone_after: (GONE_S * rate_hz).round() as usize,
+            stood: false,
+            back_within: 0,
         }
     }
 
     /// The same squelch for a mode whose transmissions keep a carrier on
-    /// (AM and FM): it closes as soon as the carrier has gone, rather than
-    /// waiting out the hang a sideband's pauses between words need.
+    /// (AM and FM): it closes [`GONE_S`] after the carrier has gone, rather
+    /// than waiting out the hang a sideband's pauses between words need, or
+    /// the half second a tone squelch takes to miss its tone.
     pub fn with_carrier(self) -> Self {
         Self {
             carrier: true,
@@ -90,16 +110,34 @@ impl Squelch {
     pub fn gate(&mut self, snr_db: Option<f64>, sound: &mut Sound) -> SquelchState {
         let (wanted, why) = self.judge(snr_db, sound.tone_hz);
         let n = sound.left.len();
-        let gone = self.carrier
-            && matches!(self.kind, SquelchKind::Snr { .. })
-            && snr_db.is_some_and(|snr| snr < GONE_DB);
-        if wanted {
-            (self.open, self.quiet_for) = (true, 0);
-        } else if gone {
+        self.stood |= snr_db.is_some_and(|snr| snr >= STOOD_DB);
+        self.missing_for = match snr_db {
+            Some(snr) if self.carrier && snr < GONE_DB => self.missing_for + n,
+            _ => 0,
+        };
+        let missed = self.missing_for >= self.gone_after;
+        // A threshold set this low wants what is under it; a tone is still
+        // read for half a second after it stopped.
+        let gone = missed
+            && match self.kind {
+                SquelchKind::Off => false,
+                SquelchKind::Snr { .. } => !wanted,
+                SquelchKind::Tone { .. } => self.stood,
+            };
+        self.back_within = self.back_within.saturating_sub(n);
+        if gone {
+            if self.open {
+                self.back_within = self.hang;
+            }
             self.open = false;
+        } else if wanted {
+            (self.open, self.quiet_for) = (true, 0);
         } else if self.open {
             self.quiet_for += n;
             self.open = self.quiet_for < self.hang;
+        }
+        if !self.open && !wanted {
+            self.stood = false;
         }
         let target = if self.open { 1.0 } else { 0.0 };
         for k in 0..n {
@@ -113,7 +151,7 @@ impl Squelch {
                 *r *= self.gain;
             }
         }
-        match (self.open, wanted) {
+        match (self.open, wanted && !gone) {
             (true, true) => SquelchState::Open(why),
             (true, false) => SquelchState::Open(format!("{why}; closing after {HANG_S} s")),
             (false, _) => SquelchState::Closed(why),
@@ -133,13 +171,17 @@ impl Squelch {
                     true,
                     format!("{snr:.1} dB over the noise, open from {open_db:.1}"),
                 ),
-                Some(snr) if self.open && snr >= open_db - HYSTERESIS_DB => (
-                    true,
-                    format!(
-                        "{snr:.1} dB over the noise, held open down to {:.1}",
-                        open_db - HYSTERESIS_DB
-                    ),
-                ),
+                Some(snr)
+                    if (self.open || self.back_within > 0) && snr >= open_db - HYSTERESIS_DB =>
+                {
+                    (
+                        true,
+                        format!(
+                            "{snr:.1} dB over the noise, held open down to {:.1}",
+                            open_db - HYSTERESIS_DB
+                        ),
+                    )
+                }
                 Some(snr) => (
                     false,
                     format!("{snr:.1} dB over the noise, under the {open_db:.1} it opens at"),
@@ -158,7 +200,10 @@ impl Squelch {
 
 #[cfg(test)]
 mod tests {
+    use super::super::{Channel, Deemphasis, Demodulator, ListenMode};
     use super::*;
+    use num_complex::Complex;
+    use std::f64::consts::TAU;
 
     const RATE: f64 = 48_000.0;
 
@@ -302,16 +347,17 @@ mod tests {
     }
 
     /// On a mode with a carrier, the carrier gone is the over ended: the
-    /// squelch closes at once, where waiting its hang out let 300 ms of the
-    /// empty channel's noise through after every over, three times as loud
-    /// as the voice in FM. A dip that leaves the signal over the noise is
-    /// still waited out.
+    /// squelch closes on it, where waiting its hang out let 300 ms of the
+    /// empty channel's noise through after every over. A dip that leaves
+    /// the signal over the noise is still waited out.
     #[test]
-    fn a_carrier_gone_closes_at_once_and_a_dip_still_hangs() {
+    fn a_carrier_gone_closes_early_and_a_dip_still_hangs() {
         let kind = SquelchKind::Snr { open_db: 12.0 };
         let mut squelch = Squelch::new(kind, RATE).with_carrier();
         squelch.gate(Some(20.0), &mut block(0.5));
         assert!(open(&squelch.gate(Some(6.0), &mut block(0.5))));
+        squelch.gate(Some(20.0), &mut block(0.5));
+        assert!(open(&squelch.gate(Some(0.5), &mut block(0.5))));
         let mut gone = block(0.5);
         assert!(!open(&squelch.gate(Some(0.5), &mut gone)));
         let ramp = (RAMP_S * RATE).ceil() as usize;
@@ -320,5 +366,112 @@ mod tests {
         let mut words = Squelch::new(kind, RATE);
         words.gate(Some(20.0), &mut block(0.5));
         assert!(open(&words.gate(Some(0.5), &mut block(0.5))));
+    }
+
+    /// A carrier fading as it does to something that moves (Rayleigh, `hz`
+    /// its rate), `snr_db` over the noise on average and gone after
+    /// `seconds`, through `mode`'s chain 13 ms at a time: the share of the
+    /// over that is shut out once it has opened, how many times the squelch
+    /// closed on it, and how long it stayed open after, seconds.
+    fn faded(
+        mode: ListenMode,
+        hz: f64,
+        snr_db: f64,
+        seconds: f64,
+        squelch: Squelch,
+    ) -> (f64, usize, f64) {
+        let (rate, width) = (240_000.0, mode.default_bandwidth_hz());
+        let n = (rate * (seconds + 1.0)) as usize;
+        let noise = 1e-4 * 10f64.powf(-snr_db / 10.0) * rate / width;
+        let mut iq = monas_dsp::testkit::Rng::new(8).noise(n, noise);
+        // Waves from all round it, each with its own Doppler shift.
+        for (k, z) in iq.iter_mut().take((seconds * rate) as usize).enumerate() {
+            let t = k as f64 / rate;
+            let mut path = Complex::new(0.0f64, 0.0);
+            for w in 0..8 {
+                let w = f64::from(w);
+                let doppler = hz * (TAU * (w + 0.37) / 8.0).cos();
+                path += Complex::from_polar(1.0 / 8f64.sqrt(), TAU * doppler * t + w * w * 1.9);
+            }
+            let path = if hz > 0.0 {
+                path
+            } else {
+                Complex::new(1.0, 0.0)
+            };
+            let at = path * Complex::from_polar(0.01, TAU * (20_000.0 * t).fract());
+            *z += Complex::new(at.re as f32, at.im as f32);
+        }
+        let mut channel = Channel::new(rate, 20_000.0, mode, width).unwrap();
+        let mut demod = Demodulator::new(mode, channel.rate_hz(), width, Deemphasis::Us50).unwrap();
+        let (mut squelch, mut narrow, mut sound) = (squelch, Vec::new(), Sound::default());
+        let (mut opened, mut was, mut closed, mut shut, mut of, mut tail) =
+            (false, false, 0, 0, 0, 0.0);
+        let block = 3_120;
+        for (b, iq) in iq.chunks(block).enumerate() {
+            channel.process(iq, &mut narrow);
+            demod.process(&narrow, &mut sound);
+            let now = open(&squelch.gate(channel.level().map(|l| l.snr_db), &mut sound));
+            let end = ((b + 1) * block) as f64 / rate;
+            if end <= seconds {
+                opened |= now;
+                of += usize::from(opened);
+                shut += usize::from(opened && !now);
+                closed += usize::from(was && !now);
+            } else if now {
+                tail = end - seconds;
+            }
+            was = now;
+        }
+        (shut as f64 / of.max(1) as f64, closed, tail)
+    }
+
+    /// A fading signal is not chopped: closing on the first reading under
+    /// 3 dB shut out 12 % of the first over here and 32 % of the second,
+    /// which the hang alone heard whole. Gone for good, it still closes in
+    /// well under the hang's 300 ms.
+    #[test]
+    fn a_fading_carrier_is_not_chopped() {
+        for (mode, hz, snr_db) in [
+            (ListenMode::Nfm, 3.0, 15.0),
+            (ListenMode::Nfm, 8.0, 10.0),
+            (ListenMode::Am, 3.0, 20.0),
+        ] {
+            let rate = mode.channel_rate_hz();
+            let squelch = Squelch::new(SquelchKind::Snr { open_db: 12.0 }, rate).with_carrier();
+            let (shut, closed, tail) = faded(mode, hz, snr_db, 12.0, squelch);
+            let what = format!("{mode:?} {hz} Hz {snr_db} dB");
+            assert!(
+                shut < 0.01,
+                "{what}: {:.1} % shut, {closed} times",
+                100.0 * shut
+            );
+            assert!(tail < 0.2, "{what}: open {tail:.2} s after the over");
+        }
+    }
+
+    /// A tone is still read for half a second after it stopped; the carrier
+    /// gone closes a tone squelch before that. A signal whose carrier never
+    /// stood clear of the noise is left to its tone.
+    #[test]
+    fn a_tone_squelch_closes_with_the_carrier_too() {
+        let toned = || Sound {
+            tone_hz: Some(88.5),
+            ..block(0.5)
+        };
+        let new = || Squelch::new(SquelchKind::Tone { hz: 88.5 }, RATE).with_carrier();
+        let mut squelch = new();
+        assert!(open(&squelch.gate(Some(20.0), &mut toned())));
+        assert!(open(&squelch.gate(Some(0.0), &mut toned())));
+        assert!(!open(&squelch.gate(Some(0.0), &mut toned())));
+        assert!(!open(&squelch.gate(Some(0.0), &mut toned())));
+        // Back on the air: open at once.
+        assert!(open(&squelch.gate(Some(20.0), &mut toned())));
+        // Ended, the tone no longer read, and a weak one with the tone on.
+        for _ in 0..8 {
+            squelch.gate(Some(0.0), &mut block(0.5));
+        }
+        for _ in 0..8 {
+            assert!(open(&squelch.gate(Some(2.0), &mut toned())));
+        }
     }
 }

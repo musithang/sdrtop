@@ -209,6 +209,9 @@ struct Playing {
     at: usize,
     flushed: bool,
     rate: RateConverter,
+    /// What stays inside full scale at the kept sound's samples can pass it
+    /// between them.
+    limiter: Limiter,
     input: Vec<f32>,
     left: Vec<f32>,
     right: Vec<f32>,
@@ -223,6 +226,7 @@ impl Playing {
             at: 0,
             flushed: false,
             rate: RateConverter::new(LANE_AUDIO_HZ, RATE_HZ).ok()?,
+            limiter: Limiter::new(RATE_HZ),
             input: Vec::new(),
             left: Vec::new(),
             right: Vec::new(),
@@ -250,6 +254,7 @@ impl Playing {
             }
             self.rate
                 .process(&self.input, &self.input, &mut self.left, &mut self.right);
+            self.limiter.process(&mut self.left, &mut self.right);
             self.pending.extend(self.left.iter().copied());
         }
         for (l, r) in left.iter_mut().zip(right.iter_mut()) {
@@ -1628,13 +1633,13 @@ mod tests {
             .chunks(2_400)
             .map(|c| (c.iter().map(|v| v * v).sum::<f32>() / c.len() as f32).sqrt())
             .collect();
-        // The over is 2 s, 40 of these from its first; past its last, and
-        // the one it ends in, nothing.
+        // The over is 2 s, 40 of these from its first; 0.2 s past its last,
+        // where a fade would have come back, nothing.
         let first = rms
             .iter()
             .position(|&r| r > 0.3)
             .expect("the over was heard");
-        let after = rms[first + 41..first + 47]
+        let after = rms[first + 45..first + 50]
             .iter()
             .fold(0f32, |m, &r| m.max(r));
         assert!(
@@ -1684,5 +1689,23 @@ mod tests {
             .count();
         assert!(flat < clip.len() / 10, "the replay is silent");
         assert!(cut_off < 5, "{cut_off} of {} cut off", clip.len());
+    }
+
+    /// A clip kept at 8 kHz and full of peaks stays inside full scale as it
+    /// is played: between its samples it went 13 % over.
+    #[test]
+    fn a_replay_is_not_cut_off_as_it_is_played() {
+        let mut m = playing_earlier(2.0, 500.0);
+        let loud: Vec<f32> = monas_dsp::testkit::Rng::new(3)
+            .noise(16_000, 1.0)
+            .iter()
+            .map(|z| z.re.clamp(-1.0, 1.0))
+            .collect();
+        m.earlier.push(4.0, CENTRE - 50_000, &loud);
+        let (id, _) = m.earlier.cut(2.0, 4.0).unwrap();
+        m.listen.playback.as_mut().unwrap().id = id;
+        let (heard, _) = run(m, &blocks(&nfm(-50_000.0, 1.0)));
+        let peak = heard.iter().fold(0.0f32, |p, v| p.max(v.abs()));
+        assert!((0.7..1.0001).contains(&peak), "{peak:.3}");
     }
 }

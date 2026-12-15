@@ -651,7 +651,8 @@ impl Pilot {
 /// FM's noise rises with pitch, and the difference between left and right
 /// rides up at 38 kHz: a station hears some 20 dB more hiss in stereo than
 /// in mono. A quarter turn off that subcarrier the broadcast puts nothing,
-/// so what is found there is the hiss the difference brings with it, and
+/// so what is found there is the hiss the difference brings with it (or,
+/// with echoes or a filter too narrow for the station, its distortion), and
 /// the difference is turned down until that is no louder than
 /// [`STEREO_HISS`]: a strong station keeps its stereo whole, a weak one
 /// narrows toward mono.
