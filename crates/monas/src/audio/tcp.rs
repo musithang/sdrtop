@@ -325,10 +325,9 @@ mod tests {
             s.send(&stretch, &stretch);
             slowest = slowest.max(t.elapsed());
         }
-        assert!(
-            slowest < Duration::from_millis(20),
-            "a send took {slowest:?}"
-        );
+        // A send that waited for the slow client would wait until it is let
+        // go, seconds; a busy machine alone can take tens of milliseconds.
+        assert!(slowest < Duration::from_secs(1), "a send took {slowest:?}");
         let (clients, lost) = s.clients();
         assert_eq!(clients, 2);
         assert!(lost > 0, "the client that never reads lost nothing");

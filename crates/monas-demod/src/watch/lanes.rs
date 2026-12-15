@@ -65,7 +65,6 @@ pub struct LaneCutter {
     sound: Vec<f32>,
     right: Vec<f32>,
     lanes: Vec<Option<Lane>>,
-    lane_hz: f64,
     /// Blocks taken so far, modulo four: each starts three quarters of a
     /// transform after the last, so a lane's phase stands some quarter
     /// turns on from block to block, and is turned back by them.
@@ -128,7 +127,6 @@ impl LaneCutter {
             sound: Vec::new(),
             right: Vec::new(),
             lanes,
-            lane_hz,
             block: 0,
         }
     }
@@ -141,11 +139,6 @@ impl LaneCutter {
         } else {
             n - k + j
         }
-    }
-
-    /// The rate a lane is cut to before its sound is made, Hz.
-    pub fn lane_rate_hz(&self) -> f64 {
-        self.lane_hz
     }
 
     /// The band's noise in a channel's width, power on the band's scale, or
