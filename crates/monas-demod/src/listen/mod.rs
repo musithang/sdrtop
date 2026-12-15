@@ -10,6 +10,7 @@ mod channel;
 mod demod;
 mod denoise;
 pub mod heard;
+mod limit;
 mod notch;
 mod rate;
 mod sides;
@@ -19,6 +20,7 @@ pub use channel::{centre_for, Channel, Level, ListenMode, CW_PITCH_HZ, SSB_LOW_E
 pub(crate) use demod::Am;
 pub use demod::{Deemphasis, Demodulator, Sound, SyncLock};
 pub use heard::Spectrogram;
+pub use limit::Limiter;
 pub use rate::RateConverter;
 pub use squelch::{Squelch, SquelchKind, SquelchState};
 

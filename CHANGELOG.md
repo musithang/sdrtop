@@ -37,6 +37,7 @@ field falls back to a default rather than refusing to start.
 
 ### Fixed
 
+- Sound louder than full scale is turned down, not cut off: an empty NFM channel with the squelch off had 44 % of its samples clipped and is now 10 dB quieter.
 - The squelch opens with the first dot of Morse on CW, where it could miss the first 0.6 s, and the hiss after tuning in settles in a quarter of a second.
 - WFM's de-emphasis follows its curve to the top of the sound, where it left 15 kHz 1.3 dB too bright.
 - A focused panel's footer lights both brackets of the `[ ]` key, where it lit `[` and left `]` with the description (#30).

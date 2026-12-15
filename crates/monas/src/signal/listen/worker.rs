@@ -24,7 +24,7 @@ use rustfft::num_complex::Complex;
 
 use super::clock::ClockFollower;
 use super::ring::{SoundRing, RATE_HZ, TARGET_S};
-use super::{Channel, Demodulator, RateConverter, Sound, Squelch, SquelchKind};
+use super::{Channel, Demodulator, Limiter, RateConverter, Sound, Squelch, SquelchKind};
 use crate::audio::tcp::{TcpSink, TcpTarget};
 use crate::audio::udp::{UdpSink, UdpTarget};
 use crate::audio::wav::{Label, SoundTap};
@@ -96,6 +96,8 @@ struct Chain {
     demod: Demodulator,
     squelch: Squelch,
     rate: RateConverter,
+    /// Last, so that every output gets what is inside full scale.
+    limiter: Limiter,
     narrow: Vec<Complex<f32>>,
     sound: Sound,
     left: Vec<f32>,
@@ -124,6 +126,7 @@ impl Chain {
             demod,
             squelch,
             rate: RateConverter::new(audio_hz, RATE_HZ)?,
+            limiter: Limiter::new(RATE_HZ),
             narrow: Vec::new(),
             sound: Sound::default(),
             left: Vec::new(),
@@ -135,6 +138,7 @@ impl Chain {
         self.channel.reset();
         self.demod.reset();
         self.rate.reset();
+        self.limiter.reset();
     }
 }
 
@@ -529,6 +533,7 @@ impl Session {
                 chain
                     .rate
                     .process(&s.left, &s.right, &mut chain.left, &mut chain.right);
+                chain.limiter.process(&mut chain.left, &mut chain.right);
                 let from = self.left.len();
                 self.left.extend_from_slice(&chain.left);
                 self.right.extend_from_slice(&chain.right);
@@ -1477,6 +1482,16 @@ mod tests {
     }
 
     fn run_in(g: SampleGeometry, m: SdrMetrics, iq: &[Complex<f32>]) -> (Vec<f32>, SdrMetrics) {
+        run_at(RATE, g, m, iq)
+    }
+
+    /// The same from a radio at `rate_hz`.
+    fn run_at(
+        rate_hz: f64,
+        g: SampleGeometry,
+        m: SdrMetrics,
+        iq: &[Complex<f32>],
+    ) -> (Vec<f32>, SdrMetrics) {
         let state = Mutex::new(m);
         let ring = SoundRing::new();
         let mut session = Session::new(g);
@@ -1488,7 +1503,7 @@ mod tests {
                 bytes: bytes_in(c, g),
                 first_pair: (n * PAIRS) as u64,
                 centre_hz: CENTRE,
-                rate_hz: RATE,
+                rate_hz,
             };
             session.block(&b, &state, &ring);
             let fill = ring.count(Instant::now()).fill;
@@ -1497,6 +1512,16 @@ mod tests {
             heard.extend(out.as_chunks::<2>().0.iter().map(|f| f[0]));
         }
         (heard, state.into_inner().unwrap())
+    }
+
+    /// A radio's rate the mode can be heard at: a broadcast needs more than
+    /// the rest.
+    fn rate_for(mode: ListenMode) -> f64 {
+        if mode == ListenMode::Wfm {
+            BROADCAST
+        } else {
+            RATE
+        }
     }
 
     fn formats() -> [SampleGeometry; 4] {
@@ -1552,23 +1577,25 @@ mod tests {
                 (ListenMode::Wfm, 200_000.0),
             ] {
                 for v in [0.0f32, 4.0] {
-                    let iq: Vec<Complex<f32>> = (0..RATE as usize)
-                        .map(|n| Complex::from_polar(v, (TAU * 20_700.0 * n as f64 / RATE) as f32))
+                    let rate = rate_for(mode);
+                    let iq: Vec<Complex<f32>> = (0..rate as usize)
+                        .map(|n| Complex::from_polar(v, (TAU * 20_700.0 * n as f64 / rate) as f32))
                         .collect();
                     let mut m = listening(CENTRE + 20_000);
                     if let Some(t) = &mut m.listen.tuning {
                         t.mode = mode;
                         t.bandwidth_hz = width;
                     }
-                    let (sound, _) = run_in(g, m, &iq);
+                    let (sound, m) = run_at(rate, g, m, &iq);
                     assert!(!sound.is_empty(), "{:?} {mode:?}: no sound", g.format);
+                    assert_eq!(m.listen.silent_why, None, "{mode:?}");
                     assert!(
                         sound.iter().all(|v| v.is_finite()),
                         "{:?} {mode:?}",
                         g.format
                     );
                     let peak = sound.iter().fold(0.0f32, |p, v| p.max(v.abs()));
-                    assert!(peak < 1.2, "{:?} {mode:?} at {v}: {peak:.2}", g.format);
+                    assert!(peak < 1.0001, "{:?} {mode:?} at {v}: {peak:.2}", g.format);
                 }
             }
         }
@@ -1613,5 +1640,28 @@ mod tests {
             after < 0.05,
             "{after:.2} RMS after the over, per 50 ms: {rms:.2?}"
         );
+    }
+
+    /// A channel with nobody on it stays inside full scale: NFM's was 1.3
+    /// RMS with peaks over five times full scale, 44 % of it cut off.
+    #[test]
+    fn an_empty_channel_is_not_cut_off() {
+        for (mode, width) in [
+            (ListenMode::Nfm, 12_500.0),
+            (ListenMode::Am, 8_000.0),
+            (ListenMode::Wfm, 200_000.0),
+        ] {
+            let rate = rate_for(mode);
+            let noise = monas_dsp::testkit::Rng::new(3).noise((2.0 * rate) as usize, 1e-4);
+            let mut m = listening(CENTRE);
+            if let Some(t) = &mut m.listen.tuning {
+                t.mode = mode;
+                t.bandwidth_hz = width;
+            }
+            let (sound, m) = run_at(rate, formats()[2], m, &noise);
+            assert_eq!(m.listen.silent_why, None, "{mode:?}");
+            let peak = sound.iter().fold(0.0f32, |p, v| p.max(v.abs()));
+            assert!((0.3..1.0001).contains(&peak), "{mode:?}: {peak:.2}");
+        }
     }
 }
