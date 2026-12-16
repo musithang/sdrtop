@@ -56,6 +56,9 @@ pub(in crate::app::input) fn end_focus(
     m.ui.focused_panel = None;
     m.ui.focused_panel_bindings = &[];
     m.ui.log_overlay = false;
+    if panel == "watch_activity" {
+        m.ui.watch_row = None;
+    }
     reset_positions(&panel, m);
 }
 
@@ -66,6 +69,31 @@ pub(in crate::app::input) fn end_focus(
 /// list or an arm of [`reset_positions`].
 #[cfg(test)]
 pub(in crate::app::input) const NO_POSITION: &[&str] = &[
+    // The digit LISTEN's arrows move is a choice of how to tune, kept as the
+    // step is; the dial and the sound have no cursor.
+    "listen",
+    "listen_dial",
+    "listen_sound",
+    // NOW has no cursor: its keys follow, lock and step the channel.
+    "watch_now",
+    // The band has nothing to point at; the calls' row is picked by click.
+    "watch_band",
+    "watch_calls",
+    // The airband screen's keys walk the desk and the overs, which are
+    // what is listened to and played, not a cursor left behind.
+    "air_now",
+    "air_desk",
+    "air_talk",
+    "air_overs",
+    "air_band",
+    // The shortwave screen's keys come with the stations' cursor.
+    "sw_now",
+    "sw_stations",
+    "sw_band",
+    // The ham voice screen's keys walk the voices and the bands.
+    "ham_now",
+    "ham_voices",
+    "ham_beacons",
     "iq_diagnostics",
     "rf_chain",
     "timing_vitals",
@@ -121,6 +149,9 @@ pub(in crate::app::input) fn reset_positions(panel: &str, m: &mut crate::state::
         "net_wifi_frames" => m.net.wifi.frames_view.selected = None,
         // The switches are modes, kept in `[ft8]`; a zoom is a place.
         "ft8_map" => m.ft8.view.zoomed = false,
+        // The row ACTIVITY's arrows picked is the screen's own state, not
+        // the engine's: `end_focus` clears it.
+        "watch_activity" => {}
         // The zoom is a mode; where in time the window ends is a position.
         "net_bt_hops" => {
             m.net.bt_view = Default::default();

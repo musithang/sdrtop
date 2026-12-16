@@ -38,9 +38,33 @@ use crate::ui::chrome::frame;
 use crate::ui::panel::{Bond, Bonding, FrameTone, Panel, PanelChrome, Staleness, Tag};
 
 pub(crate) use labels::detect_peaks;
+/// Columns of dBFS gutter left of the spectrum's canvas.
+pub const GUTTER_W: u16 = 6;
+
+/// The window the spectrum draws now, (left edge, span) in Hz, for a panel
+/// standing over the spectrum in the same column to draw the same scale.
+pub fn drawn_window(state: &crate::ui::View<'_>) -> Option<(f64, f64)> {
+    let fft = state.waterfall.last_fft.as_ref()?;
+    let (zoom, focus) = crate::ui::panels::radio::listen::instrument_window(state);
+    let w = fft.window_at(zoom, focus)?;
+    (w.span_hz > 0.0).then_some((w.left_hz, w.span_hz))
+}
+
+/// The column of a `width`-column canvas showing `left`..`left + span` that
+/// the spectrum paints `hz` in; None off it.
+pub fn hz_to_col(hz: f64, width: u16, left: f64, span: f64) -> Option<u16> {
+    let x = scale::freq_to_canvas_x(hz, left, span, 1.0)?;
+    Some(scale::canvas_x_to_col(x, 1.0, width))
+}
+
+/// The frequency a click on column `col` of such a canvas means.
+pub fn col_to_hz(col: u16, width: u16, left: f64, span: f64) -> Option<f64> {
+    scale::col_to_freq(col, width, left, span)
+}
+
 pub use scale::{fmt_spectrum_step, freq_scale_spans, next_spectrum_step, prev_spectrum_step};
 
-use scale::{freq_to_canvas_x, obw_bounds};
+use scale::{col_to_freq, freq_to_canvas_x, obw_bounds};
 use trace::{LabGhosts, Layers, MarkerRules, Rules, Vertical};
 use view::SpectrumView;
 
@@ -80,6 +104,40 @@ impl Panel for SpectrumPanel {
     }
 
     /// The upper half of the spectrum-over-waterfall instrument.
+    /// The plot and its frequency ruler mean the frequency each column
+    /// draws.
+    fn hit(
+        &self,
+        area: Rect,
+        bond: Bond,
+        column: u16,
+        row: u16,
+        state: &crate::ui::View<'_>,
+        focused: bool,
+    ) -> Option<crate::ui::panel::Target> {
+        let inner = match bond {
+            Bond::None => area,
+            _ => chrome::deck_block_borders(Color::Reset, bond_borders(bond)).inner(area),
+        };
+        let rows = Rows::split(inner, focused, bond != Bond::Below);
+        let canvas = rows.canvas;
+        let ruler = rows.frequency.unwrap_or(canvas);
+        let inside_rows =
+            (canvas.y..canvas.bottom()).contains(&row) || (ruler.y..ruler.bottom()).contains(&row);
+        if !inside_rows || !(canvas.x..canvas.right()).contains(&column) {
+            return None;
+        }
+        let fft = state.waterfall.last_fft.as_ref()?;
+        let (zoom, focus) = crate::ui::panels::radio::listen::instrument_window(state);
+        let view = SpectrumView::from_frame(fft, None, zoom, focus)?;
+        col_to_freq(column - canvas.x, canvas.width, view.left_hz, view.bw)
+            .map(crate::ui::panel::Target::Frequency)
+    }
+
+    fn takes_mouse(&self) -> bool {
+        true
+    }
+
     fn bonding(&self) -> Option<Bonding> {
         Some(Bonding {
             role: Bond::Below,
@@ -180,12 +238,151 @@ fn contents(
     // `+` and `-` were dead keys in the standalone `spectrum` preset, and a zoom
     // set on the Command Rail vanished when you pressed `[2]` to look at the same
     // signal larger.
-    let zoom = state.waterfall.hz_zoom as usize;
-    let Some(view) = SpectrumView::from_frame(fft, state.spectrum.hold.clone(), zoom) else {
+    // On the Listen screen the window centres on the listening frequency.
+    let (zoom, focus) = crate::ui::panels::radio::listen::instrument_window(state);
+    let Some(view) = SpectrumView::from_frame(fft, state.spectrum.hold.clone(), zoom, focus) else {
         return;
     };
 
     draw_instrument(f, inner, state, theme, focused, bond, &view, fft, border);
+}
+
+/// On a band's Listen screen, the band and the columns of its edges that
+/// fall inside the window: a clamped edge would draw the band's end at the
+/// window's.
+fn band_edge_cols(
+    canvas: Rect,
+    view: &SpectrumView,
+    state: &crate::ui::View<'_>,
+) -> Option<(
+    &'static crate::signal::listen::bands::Band,
+    [Option<u16>; 2],
+)> {
+    let band = state.ui.listen_band.filter(|_| state.ui.listen_screen)?;
+    let (lo, hi) = band.edges()?;
+    let n = view.n();
+    let col = |hz: f64| {
+        if hz <= view.left_hz || hz >= view.right_hz() {
+            return None;
+        }
+        let x = freq_to_canvas_x(hz, view.left_hz, view.bw, n)?;
+        Some(canvas.x + scale::canvas_x_to_col(x, n, canvas.width))
+    };
+    Some((band, [col(lo), col(hi)]))
+}
+
+/// Where the band begins and ends: a dotted rule down each edge in the
+/// window. Drawn before the passband, which wins where the two meet.
+fn band_edges(
+    f: &mut Frame,
+    canvas: Rect,
+    view: &SpectrumView,
+    state: &crate::ui::View<'_>,
+    theme: &crate::Theme,
+) {
+    let Some((_, cols)) = band_edge_cols(canvas, view, state) else {
+        return;
+    };
+    let rule = Style::default().fg(theme.border_default);
+    let buf = f.buffer_mut();
+    for x in cols.into_iter().flatten() {
+        for y in canvas.top()..canvas.bottom() {
+            buf[(x, y)].set_char('┆').set_style(rule);
+        }
+    }
+}
+
+/// The band's name beside an edge, outside the band, a row under the band
+/// plan's labels; drawn after the passband, so a name is never cut by it.
+fn band_name(
+    f: &mut Frame,
+    canvas: Rect,
+    view: &SpectrumView,
+    state: &crate::ui::View<'_>,
+    theme: &crate::Theme,
+) {
+    let Some((band, [low, high])) = band_edge_cols(canvas, view, state) else {
+        return;
+    };
+    if canvas.height < 3 {
+        return;
+    }
+    let width = band.title.chars().count() as u16;
+    let at = match (low, high) {
+        (Some(a), _) if a >= canvas.x + width => Some(a - width),
+        (_, Some(b)) if b + 1 + width <= canvas.right() => Some(b + 1),
+        _ => None,
+    };
+    let Some(x) = at else {
+        return;
+    };
+    let name = Style::default().fg(theme.label);
+    let buf = f.buffer_mut();
+    for (x, ch) in (x..).zip(band.title.chars()) {
+        buf[(x, canvas.y + 1)].set_char(ch).set_style(name);
+    }
+}
+
+/// On the Listen screen, the pane of glass over the passband: a lighter
+/// field the width of the channel, its two edges, and the squelch as a
+/// dashed line inside it, drawn at the floor of the spectrum plus the margin
+/// it opens at and labelled with that margin over the channel's noise.
+fn passband(
+    f: &mut Frame,
+    canvas: Rect,
+    view: &SpectrumView,
+    vert: &Vertical,
+    state: &crate::ui::View<'_>,
+    floor_dbfs: f32,
+    theme: &crate::Theme,
+) {
+    let Some(t) = state.listen.tuning.filter(|_| state.ui.listen_screen) else {
+        return;
+    };
+    let n = view.n();
+    let col = |hz: f64| {
+        let x = freq_to_canvas_x(
+            hz.clamp(view.left_hz, view.right_hz()),
+            view.left_hz,
+            view.bw,
+            n,
+        )?;
+        Some(canvas.x + scale::canvas_x_to_col(x, n, canvas.width))
+    };
+    // A sideband's glass lies on its own side of the carrier.
+    let (low, high) = t.mode.passband_hz(t.bandwidth_hz);
+    let (Some(a), Some(b)) = (col(t.hz as f64 + low), col(t.hz as f64 + high)) else {
+        return;
+    };
+    let glass = theme.passband();
+    let edge = Style::default().fg(theme.border_default);
+    let buf = f.buffer_mut();
+    for y in canvas.top()..canvas.bottom() {
+        for x in a..=b.min(canvas.right().saturating_sub(1)) {
+            buf[(x, y)].set_bg(glass);
+        }
+        buf[(a, y)].set_char('▏').set_style(edge.bg(glass));
+        if b < canvas.right() {
+            buf[(b, y)].set_char('▕').set_style(edge.bg(glass));
+        }
+    }
+    if let crate::signal::listen::SquelchKind::Snr { open_db } = state.listen.squelch {
+        let level = floor_dbfs + open_db as f32;
+        let frac = ((vert.max - level) / (vert.max - vert.min)).clamp(0.0, 1.0);
+        let y = canvas.y + (frac * canvas.height.saturating_sub(1) as f32).round() as u16;
+        let dash = Style::default().fg(theme.value_hi).bg(glass);
+        for x in a + 1..b.min(canvas.right()) {
+            if buf[(x, y)].symbol() == " " {
+                buf[(x, y)].set_char('╌').set_style(dash);
+            }
+        }
+        let text = format!("SQL +{open_db:.0} dB");
+        for (x, ch) in (b + 2..).zip(text.chars()) {
+            if x < canvas.right() {
+                buf[(x, y)].set_char(ch).set_fg(theme.value_hi);
+            }
+        }
+    }
 }
 
 /// Border set for the spectrum given its bond. `Bond::Below` drops the bottom
@@ -225,7 +422,7 @@ impl Rows {
     fn split(inner: Rect, focused: bool, show_freq: bool) -> Self {
         let cols = Layout::default()
             .direction(Direction::Horizontal)
-            .constraints([Constraint::Length(6), Constraint::Min(1)])
+            .constraints([Constraint::Length(GUTTER_W), Constraint::Min(1)])
             .split(inner);
 
         let mut constraints = vec![Constraint::Min(4)];
@@ -351,6 +548,9 @@ fn draw_instrument(
         theme,
     );
 
+    band_edges(f, rows.canvas, view, state, theme);
+    passband(f, rows.canvas, view, &vert, state, fft.noise_floor, theme);
+    band_name(f, rows.canvas, view, state, theme);
     labels::band_plan(f, rows.canvas, view, theme);
     labels::peak_flags(f, rows.canvas, view, &vert, fft.noise_floor, theme);
     labels::marker_labels(f, rows.canvas, view, state, theme);
@@ -391,6 +591,35 @@ fn draw_instrument(
 
 #[cfg(test)]
 mod tests {
+    /// On a band's Listen screen the spectrum marks where the band begins,
+    /// with its name inside; with no band, no such rule.
+    #[test]
+    fn a_band_draws_its_edges_on_the_spectrum() {
+        let mut m = crate::ui::panels::radio::listen::sample::listening();
+        m.listen.tuning.as_mut().unwrap().hz = 87_600_000;
+        let draw = |band: Option<&str>| {
+            let ui = crate::ui::UiState {
+                listen_screen: true,
+                listen_band: band.and_then(crate::signal::listen::bands::band),
+                ..Default::default()
+            };
+            let view = crate::ui::View::new(&m, &ui);
+            crate::ui::fixture::draw_view(SpectrumPanel, 120, 16, &view)
+        };
+        let rows = draw(Some("fm_broadcast"));
+        let all = rows.join("\n");
+        assert!(all.contains("FM broadcast┆"), "{all}");
+        let edge = |r: &String| r.chars().position(|c| c == '┆');
+        let cols: Vec<_> = rows.iter().filter_map(edge).collect();
+        assert!(cols.len() > 8, "{all}");
+        assert!(
+            cols.iter().all(|&c| c == cols[0]),
+            "the rule wanders: {all}"
+        );
+        let plain = draw(None).join("\n");
+        assert!(!plain.contains('┆'), "{plain}");
+    }
+
     use super::*;
     use std::sync::Arc;
 
@@ -454,7 +683,7 @@ mod tests {
             enbw_hz: 100.0,
             bin_axis: crate::state::BinAxis::MeasuredPoints,
         };
-        let view = SpectrumView::from_frame(&frame, None, 1).unwrap();
+        let view = SpectrumView::from_frame(&frame, None, 1, None).unwrap();
 
         for (index, frequency) in frequencies.into_iter().enumerate() {
             assert_eq!(view.freq_of_bin(index), frequency as f64);

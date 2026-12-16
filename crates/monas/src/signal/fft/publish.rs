@@ -152,7 +152,11 @@ pub(super) fn publish(
     }
 
     // Advance the waterfall every display frame.
-    if m.waterfall.buffer.push(snap.smoothed) {
+    let axis = crate::state::RowAxis {
+        start_hz: snap.center_freq_hz as f64 - snap.sample_rate / 2.0,
+        span_hz: snap.sample_rate,
+    };
+    if m.waterfall.buffer.push_on(snap.smoothed, axis) {
         pacing.rows_since_spectrum += 1;
     }
 
@@ -385,6 +389,38 @@ mod tests {
         update_marker_bandwidths(&mut m, &snap);
 
         assert_eq!(m.spectrum.markers[0].measured_bw_hz, None);
+    }
+
+    /// A row is drawn where it was measured, so it carries the tuning it was
+    /// measured at, not the one the radio has when it is drawn.
+    #[test]
+    fn a_published_row_carries_the_axis_it_was_measured_on() {
+        let smoothed = vec![-90.0f32; 64];
+        let reading = flat_reading(&smoothed);
+        let linear = vec![0.0f32; 64];
+        let state = Arc::new(Mutex::new(SdrMetrics::fixture()));
+        let mut pacing = Pacing::new();
+        publish(
+            &state,
+            Snapshot {
+                reading: &reading,
+                smoothed: &smoothed,
+                peak: &smoothed,
+                linear: &linear,
+                center_freq_hz: 100_000_000,
+                sample_rate: 2_000_000.0,
+                enbw_hz: 1.0,
+            },
+            &mut pacing,
+        );
+        let m = state.lock().unwrap();
+        assert_eq!(
+            m.waterfall.buffer.rows[0].2,
+            Some(crate::state::RowAxis {
+                start_hz: 99_000_000.0,
+                span_hz: 2_000_000.0,
+            })
+        );
     }
 
     /// A marker the current band does not contain has no measurement, not the

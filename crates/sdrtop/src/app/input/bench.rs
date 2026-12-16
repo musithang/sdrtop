@@ -185,7 +185,10 @@ pub(super) fn rf_chain(key: KeyEvent, ctx: &mut InputCtx<'_>) -> KeyAction {
             // A target in dB means nothing where a stage's dB was not measured.
             // The latch goes off too: tracking on figures that do not hold is
             // the same decision made forty times a second.
-            if let Some(why) = metrics(state).chain_db_refusal() {
+            // Read apart: a guard in the `if let` itself lives through its
+            // block, and the block locks the state again.
+            let refusal = metrics(state).chain_db_refusal();
+            if let Some(why) = refusal {
                 let mut m = metrics(state);
                 m.lab.rf_autotrack = false;
                 m.push_log(format!(
@@ -523,6 +526,43 @@ mod tests {
         let log = &m.log.back().unwrap().text;
         assert!(
             log.starts_with("Noise sweep: ATT is digital gain after the converter"),
+            "{log}"
+        );
+    }
+
+    /// Auto-gain refused where a stage's dB was not measured says so and
+    /// comes back: the state was still locked while it wrote the log, and
+    /// the app froze on the key.
+    #[test]
+    fn auto_gain_refused_off_the_measured_band_says_why() {
+        let mut m = SdrMetrics::fixture().streaming().band_measured_chain();
+        m.lab.rf_autotrack = true;
+        let shared = std::sync::Arc::new(std::sync::Mutex::new(m));
+        let state = crate::ui::Screen::new(shared.clone(), Default::default());
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let pressed = state;
+            let mut engine =
+                LayoutEngine::new(LayoutConfig::default_config(), PanelRegistry::new());
+            let mut show_footer = true;
+            let focus_keys = HashMap::new();
+            let mut ctx = InputCtx {
+                state: &pressed,
+                core: None,
+                engine: &mut engine,
+                show_footer: &mut show_footer,
+                focus_keys: &focus_keys,
+            };
+            super::rf_chain(KeyEvent::from(KeyCode::Char('a')), &mut ctx);
+            let _ = tx.send(());
+        });
+        rx.recv_timeout(std::time::Duration::from_secs(5))
+            .expect("the key never came back");
+        let m = shared.lock().unwrap_or_else(|e| e.into_inner());
+        assert!(!m.lab.rf_autotrack, "the latch goes off");
+        let log = &m.log.back().unwrap().text;
+        assert!(
+            log.starts_with("Auto-gain: LNA's gain in dB was measured from 88 to 170 MHz only"),
             "{log}"
         );
     }

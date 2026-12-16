@@ -98,6 +98,14 @@ pub enum Tag {
     Survey,
     /// `[LOCK]` - parked on one channel: complete inside it, blind outside it.
     Lock,
+    /// `[MUTED]` - the sound is muted: what is drawn is still what is heard
+    /// on the channel, only the speakers are quiet.
+    Muted,
+    /// `[NR]` - the noise reduction is on: what is heard is the voice with
+    /// the noise under it brought down, not the channel as it came.
+    Denoised,
+    /// `[NO SINK]` - nothing takes the sound: no speakers, no client.
+    NoSink,
     /// `[↓PKTS]` - what orders a table, and which way.
     ///
     /// The sort key is shown in the chrome so the panel says how it is ordered
@@ -391,6 +399,49 @@ impl PanelChrome {
     }
 }
 
+/// What a cell of a panel means to the mouse.
+///
+/// A panel says what its cells are, and only that: the input layer turns a
+/// click, a wheel or a drag on a target into the command a key would send,
+/// so whatever the mouse does, a key does too.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Target {
+    /// A frequency on a plot's axis, Hz: the one the column under the
+    /// pointer draws.
+    Frequency(f64),
+    /// A digit of a frequency readout, by its place in Hz (a power of ten):
+    /// the wheel over it moves that digit alone.
+    Digit(u64),
+    /// A mode chip: clicking it listens in that mode.
+    Mode(crate::signal::listen::settings::Demodulation),
+    /// The band watch's FOLLOW or LOCK chip.
+    Follow(crate::signal::watch::FollowMode),
+    /// A channel of the watched band, by its index from 0: clicking listens
+    /// there and locks.
+    WatchChannel(usize),
+    /// The code heard on the channel listened to: clicking keeps to that
+    /// group, as a handheld set to the code does.
+    WatchCode,
+    /// A shortwave band's tile, by its id: clicking watches that band.
+    Band(&'static str),
+    /// A station of the shortwave band, kHz: clicking listens there.
+    Station(u32),
+    /// A width chip, Hz: clicking listens that wide.
+    Width(u32),
+    /// The AM or SYNC chip: clicking detects so.
+    Sync(bool),
+    /// An airport near the station, by its ident: clicking watches it.
+    Airport(&'static str),
+    /// A frequency of the airport's desk, by its index from 0: clicking
+    /// listens there and locks, a right click skips it.
+    Lane(usize),
+    /// An over kept this session, by its id: clicking plays it back.
+    Over(u64),
+    /// A moment of the listened frequency's last two minutes, seconds
+    /// back: clicking plays from there to now.
+    Earlier(f64),
+}
+
 pub trait Panel: Send + Sync {
     fn name(&self) -> &'static str;
     #[cfg_attr(
@@ -451,6 +502,36 @@ pub trait Panel: Send + Sync {
     ) {
     }
 
+    /// What the cell at `column`, `row` means, or `None` where it means
+    /// nothing. `area` and `bond` are what [`Self::render`] (`Bond::None`,
+    /// the inner rect) or [`Self::render_bonded`] (the outer rect) was given,
+    /// so a panel answers from the same geometry it draws with.
+    #[allow(clippy::too_many_arguments)]
+    fn hit(
+        &self,
+        _area: Rect,
+        _bond: Bond,
+        _column: u16,
+        _row: u16,
+        _state: &crate::ui::View<'_>,
+        _focused: bool,
+    ) -> Option<Target> {
+        None
+    }
+
+    /// Whether [`Self::hit`] answers anywhere: a layout that captures the
+    /// mouse must show at least one panel that does.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the layout tests hold mouse layouts to it; the engine asks hit itself"
+        )
+    )]
+    fn takes_mouse(&self) -> bool {
+        false
+    }
+
     /// Single character that activates panel-focus mode for this panel.
     /// Returns `None` for panels that don't support focus mode.
     fn focus_key(&self) -> Option<char> {
@@ -489,6 +570,21 @@ pub trait Panel: Send + Sync {
     /// preset's share.
     fn column_width(&self, _body: u16) -> Option<u16> {
         None
+    }
+
+    /// The columns this top panel takes beside the top panel before it, at
+    /// the right of that panel's row, on a screen `screen` columns wide;
+    /// `Some(0)` gives the place up, and the panel is not drawn. `None`, the
+    /// default, stands on a row of its own.
+    fn beside_width(&self, _screen: u16) -> Option<u16> {
+        None
+    }
+
+    /// Whether the panel is drawn at all on a screen of `screen`'s size; a
+    /// panel that gives way on a small screen says false, and the layout
+    /// goes on as if it were not listed. True by default.
+    fn shown_on(&self, _screen: Rect) -> bool {
+        true
     }
 
     /// Preferred rendered height in rows, given the available terminal width and current state.

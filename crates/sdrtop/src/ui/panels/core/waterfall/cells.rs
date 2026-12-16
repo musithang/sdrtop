@@ -10,8 +10,6 @@
 //! them up scrolls at half or double speed.
 
 use std::collections::VecDeque;
-use std::sync::Arc;
-use std::time::Instant;
 
 use ratatui::{
     layout::Rect,
@@ -23,7 +21,7 @@ use ratatui::{
 
 use crate::palette::{magnitude_to_color_palette, ColorDepth};
 use crate::state::WaterfallPalette;
-use crate::state::{BinAxis, BinWindow};
+use crate::state::{BinAxis, BinWindow, WaterfallRow};
 
 /// Max dB over the bin range `[start, end)` of one waterfall row, clamped to the
 /// row's own length. Rows are normally all the (fixed) FFT bin count, but reading
@@ -48,6 +46,11 @@ pub(super) struct Columns {
     pub window: BinWindow,
     cols: usize,
     bin_axis: BinAxis,
+    /// For a row measured on another axis than the window's: where the
+    /// window's left edge falls in the row, in its bins (fractional, and
+    /// off the row where the window reaches past what it caught), how many
+    /// of its bins a column covers, and how many it has.
+    remap: Option<(f64, f64, usize)>,
 }
 
 impl Columns {
@@ -57,12 +60,43 @@ impl Columns {
             window,
             cols: cols.max(1),
             bin_axis,
+            remap: None,
+        }
+    }
+
+    /// The window drawn from a row of `row_bins` bins measured from
+    /// `row_start_hz`, `row_bin_hz` apart: each column reads the bins under
+    /// its own hertz, and none where the row did not reach.
+    pub fn remapped(
+        window: BinWindow,
+        cols: usize,
+        row_start_hz: f64,
+        row_bin_hz: f64,
+        row_bins: usize,
+    ) -> Self {
+        let cols = cols.max(1);
+        let first = (window.left_hz - row_start_hz) / row_bin_hz;
+        let per_col = window.span_hz / cols as f64 / row_bin_hz;
+        Self {
+            window,
+            cols,
+            bin_axis: BinAxis::FftBins,
+            remap: Some((first, per_col, row_bins)),
         }
     }
 
     /// The `[start, end)` bin span column `col` reads. Always non-empty, so a
     /// wide panel over few bins still gets one bin per column rather than none.
     pub fn range(&self, col: usize) -> (usize, usize) {
+        if let Some((first, per_col, n)) = self.remap {
+            let lo = (first + col as f64 * per_col).floor();
+            let hi = (first + (col + 1) as f64 * per_col).floor().max(lo + 1.0);
+            // Off the row: an empty span, which reads as the floor.
+            if hi <= 0.0 || lo >= n as f64 {
+                return (n, n);
+            }
+            return (lo.max(0.0) as usize, (hi as usize).min(n));
+        }
         let visible_n = self.window.bin_count;
         let (start, end) = match self.bin_axis {
             BinAxis::FftBins => (
@@ -86,13 +120,64 @@ impl Columns {
     }
 }
 
+/// The fitted range's floor: this share of the drawn cells is at or below
+/// it, which puts the band's own noise at the cold end.
+const FIT_FLOOR_SHARE: f64 = 0.10;
+/// The fitted range's top: this share of the drawn cells is at or below it,
+/// so a lone hot cell does not flatten everything under it.
+const FIT_TOP_SHARE: f64 = 0.998;
+/// Room the fitted range leaves under the floor and over the top, dB.
+const FIT_MARGIN_DB: f32 = 3.0;
+/// The narrowest fitted range, dB: with nothing on the band, the noise
+/// stays noise instead of being stretched into weather.
+const FIT_MIN_SPAN_DB: f32 = 30.0;
+
+/// The range of what the grid will draw, from its own cells: the floor at
+/// the band's noise, the top at its strongest signal. Drawn over it, a
+/// signal a few dB over the noise stands apart from it, and a strong one
+/// shows its shape rather than a block of one colour. `None` with nothing
+/// to fit.
+pub(super) fn fitted_range(
+    rows: &VecDeque<WaterfallRow>,
+    columns_for_row: impl Fn(&WaterfallRow) -> Option<Columns>,
+    skip_data: usize,
+    data_rows: usize,
+    cols: usize,
+) -> Option<(f32, f32)> {
+    let mut cells = Vec::with_capacity(data_rows * cols);
+    for r in rows.iter().skip(skip_data).take(data_rows) {
+        let row = &r.1;
+        let Some(columns) = columns_for_row(r) else {
+            continue;
+        };
+        cells.extend(
+            (0..cols)
+                .map(|col| {
+                    let (lo, hi) = columns.range(col);
+                    band_max(row, lo, hi)
+                })
+                .filter(|db| db.is_finite()),
+        );
+    }
+    if cells.is_empty() {
+        return None;
+    }
+    let mut at = |share: f64| {
+        let i = ((cells.len() - 1) as f64 * share).round() as usize;
+        *cells.select_nth_unstable_by(i, f32::total_cmp).1
+    };
+    let floor = at(FIT_FLOOR_SHARE) - FIT_MARGIN_DB;
+    let top = (at(FIT_TOP_SHARE) + FIT_MARGIN_DB).max(floor + FIT_MIN_SPAN_DB);
+    Some((floor, top))
+}
+
 /// Paint the history grid. `skip_data` is in *data rows*, not character rows.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw(
     f: &mut Frame,
     area: Rect,
-    rows: &VecDeque<(Instant, Arc<Vec<f32>>)>,
-    columns_for_row: impl Fn(usize) -> Option<Columns>,
+    rows: &VecDeque<WaterfallRow>,
+    columns_for_row: impl Fn(&WaterfallRow) -> Option<Columns>,
     cursor_col: Option<usize>,
     skip_data: usize,
     db_min: f32,
@@ -107,10 +192,12 @@ pub(super) fn draw(
 
     let mut lines: Vec<Line> = Vec::with_capacity(area.height as usize);
     let mut data = rows.iter().skip(skip_data).take(area.height as usize * 2);
-    while let Some((_ts, top_row)) = data.next() {
-        let bot_row = data.next().map(|(_ts, r)| r.as_ref());
-        let top_columns = columns_for_row(top_row.len());
-        let bot_columns = bot_row.and_then(|row| columns_for_row(row.len()));
+    while let Some(top) = data.next() {
+        let top_row = &top.1;
+        let bot = data.next();
+        let bot_row = bot.map(|r| r.1.as_ref());
+        let top_columns = columns_for_row(top);
+        let bot_columns = bot.and_then(&columns_for_row);
         let row_color = |row: &[f32], columns: Option<&Columns>, col| {
             columns.map_or(floor, |columns| {
                 let (lo, hi) = columns.range(col);
@@ -141,6 +228,8 @@ pub(super) fn draw(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
+    use std::time::Instant;
 
     fn columns(row_bins: usize, zoom: usize, cols: usize) -> Columns {
         let axis = BinAxis::FftBins;
@@ -149,11 +238,67 @@ mod tests {
             .unwrap();
         Columns::new(window, cols, axis)
     }
+    /// Noise around -100 dB with a carrier at -50: the range starts just
+    /// under the noise and ends just over the carrier.
+    #[test]
+    fn the_fitted_range_runs_from_the_noise_to_the_strongest_signal() {
+        let row: Vec<f32> = (0..256)
+            .map(|i| {
+                if (120..124).contains(&i) {
+                    -50.0
+                } else {
+                    -100.0 + (i % 5) as f32 * 0.5
+                }
+            })
+            .collect();
+        let rows: VecDeque<_> = (0..40)
+            .map(|_| (Instant::now(), Arc::new(row.clone()), None))
+            .collect();
+        let (lo, hi) = fitted_range(
+            &rows,
+            |r: &WaterfallRow| Some(columns(r.1.len(), 1, 128)),
+            0,
+            40,
+            128,
+        )
+        .unwrap();
+        assert!((-104.0..=-101.0).contains(&lo), "floor {lo}");
+        assert!((-48.0..=-46.0).contains(&hi), "top {hi}");
+    }
+
+    /// With only noise, the range does not stretch it across the palette.
+    #[test]
+    fn noise_alone_is_not_stretched_into_weather() {
+        let rows: VecDeque<_> = (0..10)
+            .map(|_| (Instant::now(), Arc::new(vec![-100.0f32; 64]), None))
+            .collect();
+        let (lo, hi) = fitted_range(
+            &rows,
+            |r: &WaterfallRow| Some(columns(r.1.len(), 1, 32)),
+            0,
+            10,
+            32,
+        )
+        .unwrap();
+        assert_eq!(hi - lo, FIT_MIN_SPAN_DB);
+        let empty = VecDeque::new();
+        assert_eq!(
+            fitted_range(
+                &empty,
+                |r: &WaterfallRow| Some(columns(r.1.len(), 1, 32)),
+                0,
+                10,
+                32
+            ),
+            None
+        );
+    }
+
     #[test]
     fn cell_colors_use_the_configured_ceiling() {
         let theme = crate::Theme::sdr();
         let palette = WaterfallPalette::default();
-        let rows = VecDeque::from([(Instant::now(), Arc::new(vec![-10.0]))]);
+        let rows = VecDeque::from([(Instant::now(), Arc::new(vec![-10.0]), None)]);
         for max in [0.0, -10.0] {
             let mut terminal =
                 ratatui::Terminal::new(ratatui::backend::TestBackend::new(1, 1)).unwrap();
@@ -163,7 +308,7 @@ mod tests {
                         f,
                         f.area(),
                         &rows,
-                        |row_bins| Some(columns(row_bins, 1, 1)),
+                        |r: &WaterfallRow| Some(columns(r.1.len(), 1, 1)),
                         None,
                         0,
                         -110.0,

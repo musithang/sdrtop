@@ -14,6 +14,7 @@
 //! control::apply_rx_request       device call with no lock held
 //! control::track_gain             lock, drop, device call, lock
 //! control::advance_noise_sweep     lock, drop, device call, lock
+//! control::advance_scan            lock, drop, device call, lock
 //! ```
 //!
 //! Two lock blocks per poll, with every transcendental between them. The UI
@@ -220,6 +221,9 @@ pub fn spawn_rx_task(
             // would leave the radio at some intermediate step with nothing left
             // running to put it back.
             control::advance_noise_sweep(&state, &device);
+            // Outside the gate too: a scan of the ham bands goes back where it
+            // began whether or not blocks are arriving.
+            control::advance_scan(&state, &device);
 
             tokio::time::sleep(POLL_INTERVAL).await;
         }
@@ -435,6 +439,14 @@ mod power_control_tests {
             pager_feed: FeedHealth::default(),
             ft8_tx: crossbeam_channel::bounded(1).0,
             ft8_feed: FeedHealth::default(),
+            doppler_tx: crossbeam_channel::bounded(1).0,
+            doppler_feed: crate::hardware::FeedHealth::default(),
+            floor_tx: crossbeam_channel::bounded(1).0,
+            floor_feed: crate::hardware::FeedHealth::default(),
+            listen_tx: crossbeam_channel::bounded(1).0,
+            listen_feed: crate::hardware::FeedHealth::default(),
+            watch_tx: crossbeam_channel::bounded(1).0,
+            watch_feed: crate::hardware::FeedHealth::default(),
             power_tx,
             geometry: SampleGeometry::default(),
             stream_pairs: std::sync::atomic::AtomicU64::new(0),

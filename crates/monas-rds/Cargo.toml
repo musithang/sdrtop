@@ -12,6 +12,11 @@ authors.workspace = true
 description = "sdrtop's RDS decoder. Internal; no stability promise."
 readme = "README.md"
 
+[features]
+# The transmitter other crates' tests build on: groups as bits, and the MPX
+# baseband carrying them. Switched on only from `[dev-dependencies]`.
+testing = []
+
 [dependencies]
 monas-dsp.workspace = true
 num-complex.workspace = true

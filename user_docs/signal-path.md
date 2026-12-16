@@ -171,7 +171,7 @@ side on scoped threads, then puts the answers back in the order one thread
 would have produced them. Same results, bit for bit, in less time
 ([`crates/monas/src/signal/net/worker/mod.rs`](../crates/monas/src/signal/net/worker/mod.rs)).
 
-**The demodulator measures, it doesn't play.** There is no audio. It reports
+**The demodulator measures, it doesn't play.** It reports
 the physics (deviation, pilot, CTCSS tone, AM depth), with its work capped at
 65,536 input pairs per update and four updates a second, so its cost doesn't
 grow with the sample rate. Narrow-band FM is the exception and pays for every

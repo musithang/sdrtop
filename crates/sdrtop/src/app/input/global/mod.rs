@@ -43,6 +43,22 @@ pub(super) fn handle(key: KeyEvent, ctx: &mut InputCtx<'_>) -> KeyAction {
     if super::ft8::handle(key, ctx) {
         return KeyAction::Continue;
     }
+    // The band watch's, the same way.
+    if super::watch::handle(key, ctx) {
+        return KeyAction::Continue;
+    }
+    // The shortwave screen's, the same way.
+    if super::shortwave::handle(key, ctx) {
+        return KeyAction::Continue;
+    }
+    // The airband screen's, the same way.
+    if super::airband::handle(key, ctx) {
+        return KeyAction::Continue;
+    }
+    // The ham voice screen's, the same way.
+    if super::ham::handle(key, ctx) {
+        return KeyAction::Continue;
+    }
     match key.code {
         KeyCode::Esc => view::leave_focus_or_open_menu(ctx),
         KeyCode::Char('q') => return KeyAction::Quit,
@@ -57,10 +73,14 @@ pub(super) fn handle(key: KeyEvent, ctx: &mut InputCtx<'_>) -> KeyAction {
                 view::enter_focus(ctx, 'o');
             }
         }
-        // NET, locked: the next or previous place this view listens.
-        KeyCode::Left | KeyCode::Right => {
-            radio::step_net_channel(ctx, key.code == KeyCode::Right);
-        }
+        // Listen: the next or previous step. NET, locked: the next or
+        // previous place this view listens.
+        KeyCode::Left | KeyCode::Right => match (super::listen::on_listen(ctx.state), ctx.core) {
+            (true, Some(core)) => {
+                super::listen::step_listen(ctx.state, core, key.code == KeyCode::Right)
+            }
+            _ => radio::step_net_channel(ctx, key.code == KeyCode::Right),
+        },
         KeyCode::Char('f') => radio::begin_frequency_input(ctx),
         KeyCode::Char('s') => radio::begin_sample_rate_input(ctx),
         // Section-scoped, and it declines rather than absorbing: outside NET

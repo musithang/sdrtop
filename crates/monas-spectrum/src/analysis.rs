@@ -47,12 +47,18 @@ pub(super) fn carrier(linear: &[f32], sample_rate: f64, noise_floor_db: f32) -> 
     }
 }
 
-/// Mean of the quietest tenth of the spectrum, via a partial sort - O(n) on
-/// average, against O(n log n) for a full one, on every display frame.
+/// Mean of the quietest tenth of the spectrum's usable middle, via a partial
+/// sort - O(n) on average, against O(n log n) for a full one, on every display
+/// frame.
+///
+/// The edges are left out ([`crate::usable_span`]): they are the anti-alias
+/// filter, lower than any floor, and a quietest tenth taken over them measures
+/// the filter instead.
 ///
 /// `scratch` is the worker's reused buffer; nothing is allocated here.
 pub(super) fn noise_floor(smoothed: &[f32], scratch: &mut [f32]) -> f32 {
-    monas_dsp::stats::quietest_mean(smoothed, scratch, NOISE_FLOOR_FRACTION)
+    let usable = &smoothed[crate::usable_span(smoothed.len())];
+    monas_dsp::stats::quietest_mean(usable, scratch, NOISE_FLOOR_FRACTION)
 }
 
 /// The SNR the worker publishes: the strongest real bin *near centre*, minus the
@@ -156,16 +162,44 @@ mod tests {
     /// what makes the fraction a real decision rather than a formality.
     #[test]
     fn the_noise_floor_averages_only_the_quietest_tenth() {
-        // A ramp from -100 dB to -1 dB: the bottom decile averages near -95,
-        // the bottom half near -75, the whole span near -50.
-        let n = 1000;
-        let bins: Vec<f32> = (0..n).map(|i| -100.0 + i as f32 * 0.099).collect();
-        let mut scratch = vec![0.0; n];
+        // A ramp from -100 dB to -1 dB across the usable middle: the bottom
+        // decile averages near -95, the bottom half near -75, the whole ramp
+        // near -50. The edges outside it are held high, out of the question.
+        let ramp = 1000;
+        let edge = 125; // a tenth of 1250 on each side
+        let bins: Vec<f32> = std::iter::repeat_n(-1.0, edge)
+            .chain((0..ramp).map(|i| -100.0 + i as f32 * 0.099))
+            .chain(std::iter::repeat_n(-1.0, edge))
+            .collect();
+        assert_eq!(crate::usable_span(bins.len()), edge..edge + ramp);
+        let mut scratch = vec![0.0; bins.len()];
         let floor = noise_floor(&bins, &mut scratch);
         assert!(
             (-100.0..-90.0).contains(&floor),
             "expected the quietest tenth (~-95 dB), got {floor:.1}"
         );
+    }
+
+    /// The span's edges are the radio's anti-alias filter, not the floor. On the
+    /// HF+ at 1475 kS/s they sit 28 to 47 dB under the noise, and the quietest
+    /// tenth of the whole span was made of them alone: the floor read 31 dB low
+    /// at 92.8 MHz (`iq-20261128-231826`), and the level diagram showed 111 dB
+    /// over it where 80 were there.
+    #[test]
+    fn the_noise_floor_leaves_the_span_edges_out() {
+        let n = 1000;
+        let skirt = 80; // 8 % a side, inside the outer tenth
+        let bins: Vec<f32> = (0..n)
+            .map(|i| {
+                if i < skirt || i >= n - skirt {
+                    -140.0
+                } else {
+                    -100.0
+                }
+            })
+            .collect();
+        let mut scratch = vec![0.0; n];
+        assert_eq!(noise_floor(&bins, &mut scratch), -100.0);
     }
 
     /// The floor is order-independent: a partial sort, not a prefix.

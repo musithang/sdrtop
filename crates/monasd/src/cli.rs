@@ -89,9 +89,13 @@ and the person at the terminal mean the same thing by net_survey:
   FT8                radio_ft8
   FT8 Lab            lab_ft8_signal, lab_ft8_band, lab_ft8_receiver
   Demodulator        lab_signal
+  Doppler            lab_doppler
+  Noise floor        lab_floor
 
 spectrum is the default. The other Lab benches and the compact views read
-nothing beyond the spectrum, so they need no mode of their own.",
+nothing beyond the spectrum, so they need no mode of their own. lab_doppler
+has no sdrtop view yet: it watches the carriers the doppler command chose.
+Nor has lab_floor: it exposes the band's floor for as long as it runs.",
     ),
     (
         "API",
@@ -105,6 +109,23 @@ Everything is under http://ADDR/v1, JSON in and out:
   GET  /v1/spectrum    the latest spectrum frame, its bins and their RBW
   GET  /v1/pager       the pages, as the pager shows them (?since=N: newer)
   GET  /v1/ft8         the FT8 decodes and their physics (?since=N: newer)
+  GET  /v1/doppler     each carrier's spectrogram rows, its line and the
+                       differential our oscillator cancels from (?since=N)
+  GET  /v1/floor       the floor exposed in fine bins: its depth, the lines
+                       chance does not explain, their grids, steady or fading
+  GET  /v1/listen      the channel listened to: its level over its noise,
+                       the squelch and why, the sound's latency and clock
+  GET  /v1/listen/watch  a band watched whole: each channel's level, the
+                         conversations, and whom the listener follows
+  GET  /v1/listen/shortwave  the broadcasting bands where you are, each
+                             carrier heard and what the schedule has on it
+  GET  /v1/listen/ham  the amateur bands, the voices found in the watched
+                       segment, the last two minutes and the beacons
+  GET  /v1/listen/airband  the airports near you, the watched desk's
+                           frequencies, every over kept and the one playing
+  POST /v1/listen/recording       record the sound to a WAV, with a journal
+                                  of every tuning and loss in it
+  POST /v1/listen/recording/stop  stop it, keeping what was taken
   GET  /v1/net/band    2.4 GHz occupancy by MHz, duty with its uncertainty
   GET  /v1/net/census  the transmitters heard, each with its readings
   GET  /v1/net/ble     BLE packets and their physics (?since=N: newer)
@@ -149,8 +170,10 @@ addresses (full, oui or masked) and pager_masked decide how much of what
 is heard is shown, on every route, from the first request; pager_mine
 shows one pager address alone. recordings_dir is where recordings and
 exports go (by default sdrtop's folder), and the [record] block sets the
-recordings' limits. On exit monasd writes back the radio's settings and
-nothing else.",
+recordings' limits. job = \"occupancy\" logs the 2.4 GHz band there, one
+JSON line per megahertz per minute, a file per UTC day, every blind stretch
+a gap line; it runs on net_survey. On exit monasd writes back the radio's
+settings and nothing else.",
     ),
     (
         "Examples",

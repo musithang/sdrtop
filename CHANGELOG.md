@@ -12,6 +12,113 @@ field falls back to a default rather than refusing to start.
 
 ## [Unreleased]
 
+## [0.8.4] - 2026-12-15
+
+The airband and the ham bands get a screen of their own, with what was said kept to play again, and every mode of the receiver sounds cleaner: less hiss, no bursts over full scale, weak stations easier to follow. Config files carry over unchanged; two optional blocks are added, `[airband]` and `[ham]`.
+
+### Added
+
+- Radio › Aviation: the frequencies of the nearest airport with a controller from OurAirports watched at once, the sound following whoever talks, every frequency on one timeline, and every over of the session kept in memory to play again (`Shift+R`, `Esc` back to live). The airports within 250 km are offered towers first, closed fields never; the one chosen is kept in `[airband]`.
+- The airband screen's `f` adds a frequency of your own to the airport's, for when OurAirports is behind; `Shift+Del` takes it off.
+- Radio › Ham bands: one screen for sideband voice from 160 m to 10 m and the SSB segments of 2 m and 70 cm, with the band's voices found and listed, the beacons of the NCDXF network, the last two minutes kept to play back (`Shift+R`), a scan from voice to voice (`Shift+B`), and the band and where you listened on each kept in `[ham]`.
+- monasd: `GET /v1/listen/airband`; the `airport`, `custom`, `play_over`, `play_back` and `live` commands.
+
+### Changed
+
+- AM, sync AM, LSB and USB bring the noise under a voice down 12 dB, a strong station and a carrier untouched; `n` switches it on the ham, shortwave and airband screens, fading over 50 ms with no gap in the sound, and `[NR]` shows while it works.
+- AM, sync AM, LSB, USB and CW cut clicks out of the radio's whole stream before the channel filter; the ham screen shows the share cut.
+- LSB and USB hold the noise between words at -26 dBFS from the channel's measured floor, hear 5 ms ahead so a word after silence does not burst in, and notch out a carrier held still in the passband for over a second; the ham screen names the notched carrier.
+- LSB and USB stop the other sideband at least 60 dB down from 150 Hz past the carrier; the channel filter alone let it through at about 7 dB down beside the carrier, heard as mud under the voice.
+- Sync AM sets its gain from the whole signal and not the carrier alone, so a selective fade that takes the carrier 30 dB down no longer brings the programme up 30 dB and clips it.
+- AM and sync AM hold their gain for half a second when the signal dips, so a fade that takes the carrier out for a moment no longer brings the programme up meanwhile; an over that ends lets it go at once.
+- Sync AM weighs its two sidebands against each other at every pitch and leaves out the side a neighbour spills onto: a station 5 kHz up, as loud as the one listened to, goes from 6 dB under the programme to over 30 under it; the shortwave screen's NOW says which side it leans on.
+- AM and sync AM cut their sound under 30 Hz, so the carrier dipping in a fade is no longer heard as a thump that took twice the programme's headroom.
+- LSB, USB and CW are 3 dB louder, so a voice is as loud on a sideband as on AM and FM.
+- WFM narrows a weak station's stereo toward mono by the hiss it measures around the subcarrier: 16 dB less hiss at 10 dB over the noise, 9 dB less at 20, full stereo from about 30.
+- NFM lowers the voice 6 dB an octave as land-mobile and amateur transmitters lift it, so a voice is heard flat instead of 20 dB brighter at 3 kHz than at 300 Hz, with 7 to 8 dB less hiss; the tone squelch's tone stays 64 dB under it.
+- The Ham bands screen replaces 2 m FM and 70 cm FM.
+- Radio › Aviation opens the airband screen in place of the Listen screen on the airband; the Listen screen still tunes anywhere on it with `f`.
+
+### Fixed
+
+- Sound louder than full scale is turned down, not cut off: an empty NFM channel with the squelch off had 44 % of its samples clipped and is now 10 dB quieter.
+- The squelch opens with the first dot of Morse on CW, where it could miss the first 0.6 s, and the hiss after tuning in settles in a quarter of a second.
+- WFM's de-emphasis follows its curve to the top of the sound, where it left 15 kHz 1.3 dB too bright.
+- A focused panel's footer lights both brackets of the `[ ]` key, where it lit `[` and left `]` with the description (#30).
+- AM and sync AM no longer crack when a station is tuned or comes up out of the noise: its first tenth of a second came out at hundreds of times full scale, at the gain the empty channel had left.
+- Sync AM no longer thumps when its loop takes hold of the carrier, at half of full scale a second after every station was tuned.
+- The squelch shuts on AM and FM 0.15 s after the carrier goes, where it let 0.3 s of the empty channel's noise through after every over, and over half a second with a tone squelch; a fading signal is still heard through.
+
+## [0.8.3] - 2026-12-05
+
+sdrtop listens now: a Listen screen with AM, FM, sideband and CW, sound to the speakers, UDP, TCP or a WAV file, a screen per band, PMR446 watched whole, and the shortwave broadcasters named from EiBi's schedule. Config files carry over unchanged; one optional block is added, `[shortwave]`.
+
+### Added
+
+- Radio › Listen: a receiver. AM, NFM, WFM in stereo, LSB, USB and CW, with squelch, volume, a step per mode and the RDS station names on the dial. `--listen wfm:92.8M` starts listening at launch.
+- The bands under Radio open the Listen screen on their channels: FM broadcast, Aviation, Marine, Ham bands (2 m, 70 cm), Walkie-talkies (LPD433, CB).
+- Sound to the speakers, over UDP as gqrx sends it, to a TCP client, and into a WAV file with a journal of what was listened to.
+- Radio › Walkie-talkies › PMR446: all sixteen channels at once, who is talking and their code, the last 15 minutes, the conversations, a live waterfall. The sound follows whoever talks, or stays locked.
+- Radio › Shortwave: the AM broadcasting bands of your ITU region, the stations named from the EiBi schedule, sync AM, UTC and your local time. The arrows or the mouse change station and band; the band is kept in `[shortwave]`.
+- The mouse on the Tuning desk and the Listen screens: a click tunes, the wheel steps. `Ctrl+O` lets it go.
+- monasd: `GET /v1/listen`, `GET /v1/listen/watch`, `GET /v1/listen/shortwave`, `POST /v1/listen/recording`, `POST /v1/listen/recording/stop`; the `listen`, `listen_off`, `squelch`, `volume`, `audio_sink`, `watch`, `follow` and `skip` commands.
+
+### Changed
+
+- sdrtop builds with sound by default. On Linux that needs the ALSA headers (`libasound2-dev`, `alsa-lib-devel` or `alsa-lib`); `--no-default-features` builds it silent.
+- `POLICY.md`: rule eight no longer rules out audio or mouse input.
+
+### Fixed
+
+- The spectrum's noise floor leaves out the outer tenth of the span, where the anti-alias filter rolls off; on the HF+ it read up to 50 dB low.
+- The waterfall keeps its rows where they were on the air when the radio retunes or the sample rate changes.
+- The Lab's auto-gain key froze the app where a stage's gain in dB was not measured at the tuned frequency.
+
+## [0.8.2] - 2026-11-28
+
+monasd can log the 2.4 GHz band unattended, and has two new lab modes, `lab_doppler` and `lab_floor`, each with its own API route. Config files carry over unchanged; two optional blocks are added.
+
+### Added
+
+- `job = "occupancy"` in `[monasd]`: logs the 2.4 GHz band, one JSON line per MHz per minute, one file per UTC day (about 25 MB a day). Cells nobody looked at are `null`; blind stretches are `gap` lines with their reason. A full disk stops the log, not monasd.
+- `lab_doppler` mode: a narrowband spectrogram of one to four carriers, with the differential between two of them. `GET /v1/doppler`, the `doppler` command, the `[doppler]` config block.
+- `lab_floor` mode: a long exposure in fine bins (0.25 to 10 Hz), with the floor, its depth, the lines standing above it and the grids they fall on. `GET /v1/floor`, the `floor` and `floor_reset` commands, the `[floor]` config block.
+
+## [0.8.1] - 2026-11-24
+
+**monasd serves the measurements.**
+
+In 0.8.0 monasd could drive a radio and say how it was doing; now it serves nearly everything the screen shows, each reading with when it was taken and why it's missing when it is, records SigMF, writes the CSV exports, and when the radio goes away it waits for it to come back and writes down how long it was gone. Every route, field, command and event is described in [`user_docs/api.md`](https://github.com/musithang/sdrtop/blob/main/user_docs/api.md), which a test writes from the code. Your config file carries over unchanged; monasd's `[monasd]` block gains a few optional keys. One thing in the API is renamed, and *Changed* says which, so no script finds out by itself.
+
+### Added
+
+- **The readings over the API.** `/v1/snapshot` holds the radio and its gain chain, the signal's figures, the I/Q front end, the pipeline's vitals, the recorder, the demodulator, the pager's and FT8's counts and the 2.4 GHz receivers. Lists and large readings have routes of their own: `/v1/spectrum`, `/v1/pager`, `/v1/ft8`, `/v1/net/band`, `/v1/net/census`, `/v1/net/ble`, `/v1/net/coded`, `/v1/net/bt`, `/v1/net/fer`, `/v1/net/wifi/survey`, `/v1/net/wifi/frames`, `/v1/net/wifi/airtime`, the lists taking `?since=N`. Every reading is a value or the reason it has none, never a bare zero, and every group says when it was read and whether it is stale. `/v1/provenance` gives the export header's fields.
+- **SigMF recording over the API**: `POST /v1/recording` and `/v1/recording/stop`, `GET /v1/recordings` and each recording's metadata. No file name or path is ever taken from the network, and the samples stay on the machine.
+- **Exports over the API**: `POST /v1/export` writes the current mode's CSV files, as the terminal's `o` does.
+- **The radio comes back.** When the stream stops by itself, monasd looks for the same radio again (after 1, 2, 4, 8 and 16 seconds, then every 30), restores its settings, streams again, and sends the time it was gone as one `outage` event.
+- **What is shown, as a setting.** The `addresses` and `pager` commands, and `addresses`, `pager_masked` and `pager_mine` in the config's `[monasd]` block, decide how much of what is heard monasd shows, from the first request.
+- **`lab_signal`**, a mode that runs the demodulator headless.
+- **The API reference**, `user_docs/api.md`, written from the source by a test and held to what is actually serialised.
+- **A systemd unit**, `packaging/monasd.service`, in every tarball.
+- **`--help` that helps**, for both programs: `-h` a screen, `--help` every flag in full with sdrtop's first keys and files and monasd's modes, routes, token, config block, examples and exit codes; the man pages carry the same sections. Every list in them is checked against the code.
+
+### Changed
+
+- **The engine's own sample loss is `monas` in the API**, not `sdrtop`, in `/v1/health`'s `lost_samples` and in the `gap` event. sdrtop is the terminal, which may not even be running. A script written against 0.8.0 reads the new key.
+- Every file monasd or sdrtop writes names the program that wrote it: the CSV header's first line, a recording's `core:recorder`, and its annotations' `core:generator`.
+- The README wears a "powered by Monas" badge, and no longer says early development.
+- `POLICY.md` is the ten rules alone; the story they came out of is gone. The rules now say they bind every place a number leaves the engine, the API included, and that it is the terminal that takes no mouse input.
+
+### Fixed
+
+- The Hardware Vitals bench printed its dash as `--` on a stopped radio.
+- The Lab's signal figures printed `NaN` where they now show a dash.
+- An export header written outside NET and FT8 named a NET mode it was not in.
+- On an SDRplay radio, the timing bench could show the size of the delivery before for a moment.
+- An Airspy R2 or HF+ that fell off the USB bus kept its stream's whole context alive, on purpose, because the library's thread may still call back with it; that kept the intake thread and every worker of the run waiting for ever, six threads per outage in monasd. The library's thread is now handed a small go-between that holds the context weakly: the go-between stays, the context and the threads go.
+- A recording's `core:description` said "recorded by sdrtop" whoever wrote it; it names the program now, as `core:recorder` does.
+- A recording whose disk filled up left an empty `.sigmf-meta.tmp` beside it.
+
 ## [0.8.0] - 2026-11-20
 
 **The PlutoSky R2 opens natively, and sdrtop's engine gets an identity of its own.**
@@ -1572,7 +1679,11 @@ sdrtop stopped being a one-radio program.
   image rejection ratio, wavelength and antenna metrics.
 - Config file with atomic save on quit, and the CLI flags that override it.
 
-[Unreleased]: https://github.com/musithang/sdrtop/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/musithang/sdrtop/compare/v0.8.4...HEAD
+[0.8.4]: https://github.com/musithang/sdrtop/compare/v0.8.3...v0.8.4
+[0.8.3]: https://github.com/musithang/sdrtop/compare/v0.8.2...v0.8.3
+[0.8.2]: https://github.com/musithang/sdrtop/compare/v0.8.1...v0.8.2
+[0.8.1]: https://github.com/musithang/sdrtop/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/musithang/sdrtop/compare/v0.7.4...v0.8.0
 [0.7.4]: https://github.com/musithang/sdrtop/compare/v0.7.3...v0.7.4
 [0.7.3]: https://github.com/musithang/sdrtop/compare/v0.7.2...v0.7.3

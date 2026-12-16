@@ -569,8 +569,8 @@ the demod panel opposite, force the mode with `T` rather than trusting the badge
 ## FM MPX · Demod · *Signal quality (`Receiver 4`)*
 
 This panel actually demodulates the channel and reads out what is inside it. It is
-a **measurement instrument, not a receiver**. There is no audio anywhere in
-sdrtop, and this panel exists to tell you things about a transmission that a
+a **measurement instrument, not a receiver**: it plays nothing, and it exists
+to tell you things about a transmission that a
 spectrum plot cannot: how hard it is deviating, whether it is in stereo, which
 subaudible tone opens the squelch, what the station calls itself.
 
@@ -588,7 +588,7 @@ actually has, rather than a fixed grid where most rows read as permanently empty
 | **NFM** (voice) | Deviation · CTCSS |
 | **AM** | Depth · Carrier |
 
-There is no audio section, and there is no audio. A section a mode does not have is
+There is no audio section. A section a mode does not have is
 simply absent rather than sitting there empty.
 
 **It holds still on a bursty signal.** A mode shows once it has held for a second,

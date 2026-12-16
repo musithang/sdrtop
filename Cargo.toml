@@ -12,7 +12,7 @@ resolver = "2"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.8.1-dev"
+version = "0.8.4"
 edition = "2021"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/musithang/sdrtop"
@@ -28,16 +28,16 @@ authors = ["MusiThang <viktor.laszlo92@protonmail.com>"]
 # The test `the_internal_pins_are_the_workspace_version` fails when a bump
 # misses one.
 [workspace.dependencies]
-monas = { path = "crates/monas", version = "=0.8.1-dev" }
-monas-bt = { path = "crates/monas-bt", version = "=0.8.1-dev" }
-monas-demod = { path = "crates/monas-demod", version = "=0.8.1-dev" }
-monas-dsp = { path = "crates/monas-dsp", version = "=0.8.1-dev" }
-monas-ft8 = { path = "crates/monas-ft8", version = "=0.8.1-dev" }
-monas-pocsag = { path = "crates/monas-pocsag", version = "=0.8.1-dev" }
-monas-rds = { path = "crates/monas-rds", version = "=0.8.1-dev" }
-monas-ble = { path = "crates/monas-ble", version = "=0.8.1-dev" }
-monas-spectrum = { path = "crates/monas-spectrum", version = "=0.8.1-dev" }
-monas-wifi = { path = "crates/monas-wifi", version = "=0.8.1-dev" }
+monas = { path = "crates/monas", version = "=0.8.4" }
+monas-bt = { path = "crates/monas-bt", version = "=0.8.4" }
+monas-demod = { path = "crates/monas-demod", version = "=0.8.4" }
+monas-dsp = { path = "crates/monas-dsp", version = "=0.8.4" }
+monas-ft8 = { path = "crates/monas-ft8", version = "=0.8.4" }
+monas-pocsag = { path = "crates/monas-pocsag", version = "=0.8.4" }
+monas-rds = { path = "crates/monas-rds", version = "=0.8.4" }
+monas-ble = { path = "crates/monas-ble", version = "=0.8.4" }
+monas-spectrum = { path = "crates/monas-spectrum", version = "=0.8.4" }
+monas-wifi = { path = "crates/monas-wifi", version = "=0.8.4" }
 
 ratatui = "0.30"
 libc = "0.2"
@@ -59,6 +59,10 @@ serialport = { version = "4", default-features = false }
 axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "json", "query", "ws"] }
 # The API's tests drive the router in memory, with no socket.
 tower = { version = "0.5", features = ["util"] }
+# Local sound: ALSA on Linux (PipeWire and PulseAudio serve it), CoreAudio on
+# macOS, WASAPI on Windows. Behind Monas's `audio` feature, because on Linux
+# it links libasound at build time.
+cpal = "0.18"
 
 [profile.dev.package."*"]
 opt-level = 3

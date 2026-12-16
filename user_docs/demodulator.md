@@ -408,6 +408,41 @@ Three reasons, in order of how much they actually weighed:
 
 ---
 
+## The chain you listen to
+
+The [Listen screen](keys.md#listen) is built from the same primitives, but its output
+goes to an ear, and an ear does not read a number and nod politely. So in
+December 2026 I went through that chain stage by stage with made-up signals
+whose right answer I knew, and wrote down what came out of the other end. I
+found more of my own bugs than I had budgeted for.
+
+This is where it stands now. Every figure comes from a simulated signal, so it
+says what the arithmetic does and nothing about your antenna, or mine.
+
+| What I fed it | What came out |
+|---|---|
+| A loud signal elsewhere in the band, 768 kS/s to 20 MS/s | folds onto the channel at least 70 dB down |
+| NFM voice channel, 12 dB over the noise | a 1 kHz tone 18.7 dB over hiss and distortion |
+| NFM, 20 dB over the noise | 26.8 dB |
+| Stereo FM station, 10 dB over the noise | 35.7 dB, with the stereo narrowed to get it |
+| Stereo FM, 30 dB over the noise | 40.4 dB, at full width |
+| Left channel only, a strong station | at least 38 dB quieter on the right |
+| Broadcast treble, 100 Hz to 15 kHz | flat within 0.13 dB, for both 50 and 75 µs |
+| The same voice sent in AM, FM and SSB | equally loud within 2 dB |
+| Morse, 20 dB over the noise or better | the squelch is open within 20 ms of the first dot |
+| An AM or FM carrier switching off | the squelch shuts in under 0.2 s |
+
+"Over the noise" means inside the channel's own width, which is 12.5 kHz for
+NFM and 200 kHz for a broadcast station, so the two do not compare directly.
+
+One choice in there can work against you. FM voice transmitters are supposed to
+lift their treble, and the chain lowers it again to match. A radio that skips
+its half of the deal sounds dull here, about 9.5 dB down at 3 kHz. I went with
+the standard, which is what you do when you cannot hear everybody's radio at
+once.
+
+---
+
 ## What this becomes
 
 WiFi, Bluetooth, ADS-B, AIS, LoRa and DMR are on the roadmap, each with its own
@@ -420,7 +455,8 @@ is *why 51*, at what spreading factor, across what bandwidth, how far above the
 noise, how much of the margin the preamble spent, and whether the decoder was
 confident or merely lucky.
 
-Still no audio. It reads radios, it does not play them.
+This panel reads radios rather than playing them. Playing them is the
+[Listen screen](keys.md#listen)'s job, and it has a chain of its own.
 
 ---
 

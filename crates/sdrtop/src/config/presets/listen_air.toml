@@ -1,0 +1,21 @@
+# Airband, 118 to 137 MHz: an airport's frequencies watched at once, from
+# OurAirports, each on its ICAO Annex 10 channel, and every over kept for
+# the session so it can be played again.
+
+section = "listen_air"
+slot    = 1
+title   = "Airband"
+blurb   = "an airport's frequencies at once, every over kept"
+about   = "The nearest airport's frequencies, from OurAirports, watched at once: whoever talks is followed, the ATIS is kept but never followed, and every over of the session is kept in memory, never on disk, so R plays it again. A frequency the radio's window cannot hold is named, never shown as quiet."
+band    = "aviation"
+mouse   = true
+
+panels = [
+    { name = "header_slim", position = "top", height = 4 },
+    { name = "air_now",     position = "top" },
+    { name = "air_desk",    position = "top" },
+    { name = "air_talk",    position = "body" },
+    { name = "air_overs",   position = "right" },
+    { name = "air_band",    position = "bottom" },
+    { name = "footer",      position = "bottom" },
+]

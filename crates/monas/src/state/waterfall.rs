@@ -51,6 +51,20 @@ impl BinAxis {
         bin_count: usize,
         zoom: usize,
     ) -> Option<BinWindow> {
+        self.window_around(start_hz, span_hz, bin_count, zoom, None)
+    }
+
+    /// The window `zoom` keeps, centred on `focus_hz` rather than on the
+    /// middle of the span when one is given, and held inside the span where
+    /// the focus is near its edge.
+    pub fn window_around(
+        self,
+        start_hz: f64,
+        span_hz: f64,
+        bin_count: usize,
+        zoom: usize,
+        focus_hz: Option<f64>,
+    ) -> Option<BinWindow> {
         if bin_count == 0 || !start_hz.is_finite() || !span_hz.is_finite() || span_hz <= 0.0 {
             return None;
         }
@@ -61,11 +75,16 @@ impl BinAxis {
             1
         };
         let visible = (bin_count / zoom.max(1)).max(minimum).min(bin_count);
-        let first = (bin_count / 2)
-            .saturating_sub(visible / 2)
-            .min(bin_count - visible);
         let intervals = self.interval_count(bin_count)?;
         let bin_hz = span_hz / intervals as f64;
+        let centre = focus_hz
+            .filter(|f| f.is_finite())
+            .map_or(bin_count / 2, |f| {
+                ((f - start_hz) / bin_hz)
+                    .round()
+                    .clamp(0.0, bin_count as f64) as usize
+            });
+        let first = centre.saturating_sub(visible / 2).min(bin_count - visible);
         let visible_intervals = match self {
             Self::FftBins => visible,
             Self::MeasuredPoints => visible.saturating_sub(1),
@@ -152,6 +171,27 @@ impl FftFrame {
             .window_from_start(self.axis_start_hz, self.sample_rate, bin_count, zoom)
     }
 
+    /// [`Self::window`] centred on `focus_hz` when one is given.
+    pub fn window_at(&self, zoom: usize, focus_hz: Option<f64>) -> Option<BinWindow> {
+        self.window_for_bins_at(self.bins_dbfs.len(), zoom, focus_hz)
+    }
+
+    /// [`Self::window_for_bins`] centred on `focus_hz` when one is given.
+    pub fn window_for_bins_at(
+        &self,
+        bin_count: usize,
+        zoom: usize,
+        focus_hz: Option<f64>,
+    ) -> Option<BinWindow> {
+        self.bin_axis.window_around(
+            self.axis_start_hz,
+            self.sample_rate,
+            bin_count,
+            zoom,
+            focus_hz,
+        )
+    }
+
     pub fn frequency_of_bin(&self, index: usize) -> Option<f64> {
         let window = self.window(1)?;
         self.bin_axis
@@ -159,14 +199,30 @@ impl FftFrame {
     }
 }
 
+/// Where a row's bins lie: the frequency its first bin starts at and the
+/// span they cover. Kept with the row because the radio moves under the
+/// history (a Listen step that leaves the window, a new sample rate), and
+/// a row drawn on a later row's axis puts its signals where they were not.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RowAxis {
+    pub start_hz: f64,
+    pub span_hz: f64,
+}
+
+/// One row of history: when it was pushed, its averaged bins, and the axis
+/// they were measured on (None for a row pushed without one).
+pub type WaterfallRow = (Instant, Arc<Vec<f32>>, Option<RowAxis>);
+
 pub struct WaterfallBuffer {
-    /// Each row: (push timestamp, averaged bins). Newest row first.
-    pub rows: VecDeque<(Instant, Arc<Vec<f32>>)>,
+    /// Each row: (push timestamp, averaged bins, axis). Newest row first.
+    pub rows: VecDeque<WaterfallRow>,
     pub max_rows: usize,
     pub paused: bool,
     pub row_stride: usize,
     acc_bins: Vec<f32>,
     acc_count: usize,
+    /// The axis of the frames being accumulated.
+    acc_axis: Option<RowAxis>,
 }
 
 impl Clone for WaterfallBuffer {
@@ -180,6 +236,7 @@ impl Clone for WaterfallBuffer {
             // skip the 8 KB copy and give the clone an empty buffer.
             acc_bins: Vec::new(),
             acc_count: self.acc_count,
+            acc_axis: self.acc_axis,
         }
     }
 }
@@ -206,6 +263,7 @@ impl WaterfallBuffer {
             row_stride: 1,
             acc_bins: Vec::new(),
             acc_count: 0,
+            acc_axis: None,
         }
     }
 
@@ -214,11 +272,22 @@ impl WaterfallBuffer {
     /// or when paused. Callers use the signal to pace the spectrum display in
     /// lockstep with the waterfall.
     pub fn push(&mut self, bins: &[f32]) -> bool {
+        self.push_axis(bins, None)
+    }
+
+    /// [`Self::push`] for a frame measured on `axis`: the row keeps it, and a
+    /// frame on another axis than the ones before it starts the row again.
+    pub fn push_on(&mut self, bins: &[f32], axis: RowAxis) -> bool {
+        self.push_axis(bins, Some(axis))
+    }
+
+    fn push_axis(&mut self, bins: &[f32], axis: Option<RowAxis>) -> bool {
         if self.paused || self.max_rows == 0 {
             return false;
         }
 
-        if self.acc_count == 0 || self.acc_bins.len() != bins.len() {
+        if self.acc_count == 0 || self.acc_bins.len() != bins.len() || self.acc_axis != axis {
+            self.acc_axis = axis;
             // Fresh accumulation: the first frame of a stride, or the bin count
             // changed mid-stride. Restart cleanly (count = 1) so the materialised
             // row divides by the number of frames it actually summed - not a stale
@@ -243,7 +312,8 @@ impl WaterfallBuffer {
             if self.rows.len() >= self.max_rows {
                 self.rows.pop_back();
             }
-            self.rows.push_front((Instant::now(), averaged));
+            self.rows
+                .push_front((Instant::now(), averaged, self.acc_axis));
             self.acc_count = 0;
             return true;
         }
@@ -359,6 +429,27 @@ mod min_rows_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A window centred on a focus keeps the focus in its middle, and stops
+    /// at the span's edge rather than leaving it.
+    #[test]
+    fn a_focused_window_centres_on_its_focus_and_stays_inside() {
+        let axis = BinAxis::FftBins;
+        let (start, span, bins) = (90_000_000.0, 10_000_000.0, 2000usize);
+        let w = axis
+            .window_around(start, span, bins, 5, Some(92_800_000.0))
+            .unwrap();
+        let mid = w.left_hz + w.span_hz / 2.0;
+        assert!((mid - 92_800_000.0).abs() < 10_000.0, "{mid}");
+        let edge = axis
+            .window_around(start, span, bins, 5, Some(99_900_000.0))
+            .unwrap();
+        assert_eq!(edge.first_bin + edge.bin_count, bins);
+        assert_eq!(
+            axis.window_around(start, span, bins, 5, None),
+            axis.window_from_start(start, span, bins, 5)
+        );
+    }
 
     #[test]
     fn palette_cycle_wraps() {
@@ -497,6 +588,43 @@ mod tests {
             "newest row should be at index 0"
         );
         assert_eq!(*buf.rows[1].1, vec![1.0, 2.0]);
+    }
+
+    #[test]
+    fn a_row_keeps_the_axis_it_was_measured_on() {
+        let mut buf = WaterfallBuffer::new(4);
+        let a = RowAxis {
+            start_hz: 99_000_000.0,
+            span_hz: 2_000_000.0,
+        };
+        let b = RowAxis {
+            start_hz: 99_600_000.0,
+            span_hz: 1_000_000.0,
+        };
+        buf.push_on(&[1.0, 2.0], a);
+        buf.push_on(&[3.0, 4.0], b);
+        assert_eq!(buf.rows[0].2, Some(b));
+        assert_eq!(buf.rows[1].2, Some(a));
+    }
+
+    #[test]
+    fn a_retune_mid_stride_starts_the_row_again() {
+        let mut buf = WaterfallBuffer::new(4);
+        buf.set_row_stride(2);
+        let a = RowAxis {
+            start_hz: 99_000_000.0,
+            span_hz: 2_000_000.0,
+        };
+        let b = RowAxis {
+            start_hz: 99_600_000.0,
+            span_hz: 2_000_000.0,
+        };
+        assert!(!buf.push_on(&[10.0, 10.0], a));
+        // Retuned: the frame of the old tuning is not averaged into the new.
+        assert!(!buf.push_on(&[30.0, 30.0], b));
+        assert!(buf.push_on(&[50.0, 50.0], b));
+        assert_eq!(*buf.rows[0].1, vec![40.0, 40.0]);
+        assert_eq!(buf.rows[0].2, Some(b));
     }
 
     #[test]

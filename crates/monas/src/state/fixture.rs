@@ -129,6 +129,12 @@ impl SdrMetrics {
             demod: DemodState::default(),
             net: crate::state::NetState::default(),
             pager: crate::state::PagerState::default(),
+            doppler: crate::state::DopplerState::default(),
+            floor: crate::state::FloorState::default(),
+            listen: crate::state::ListenState::default(),
+            watch: crate::state::WatchState::default(),
+            overs: std::sync::Arc::default(),
+            earlier: std::sync::Arc::default(),
             ft8: crate::state::Ft8State::default(),
             home: crate::state::Home::default(),
             record: crate::state::RecordState::default(),
@@ -207,7 +213,7 @@ impl SdrMetrics {
         self.waterfall
             .buffer
             .rows
-            .push_front((Instant::now(), bins));
+            .push_front((Instant::now(), bins, None));
         self
     }
 

@@ -54,7 +54,7 @@ pub(crate) fn draw_buffer(
     draw_buffer_view(panel, width, height, &crate::ui::View::of(state))
 }
 
-fn draw_buffer_view(
+pub(crate) fn draw_buffer_view(
     panel: impl crate::ui::panel::Panel + 'static,
     width: u16,
     height: u16,

@@ -34,6 +34,22 @@ use super::{analysis, frame, DB_FLOOR};
 /// but the expensive analysis and the state lock fire at display rate only.
 const UPDATE_INTERVAL: Duration = Duration::from_millis(33);
 
+/// The tuning the last display frame was published at, to notice the radio
+/// moving: the average carries a few frames of the old spectrum into the
+/// new, and drawn as history that is a smear across the retune.
+#[derive(Default)]
+struct Tuning(Option<(u64, f64)>);
+
+impl Tuning {
+    /// Whether `now` differs from the tuning seen last; the first is not a
+    /// move.
+    fn moved(&mut self, now: (u64, f64)) -> bool {
+        let moved = self.0.is_some_and(|was| was != now);
+        self.0 = Some(now);
+        moved
+    }
+}
+
 pub struct FftWorker {
     pub sample_rx: Receiver<Vec<u8>>,
     pub state: Arc<Mutex<SdrMetrics>>,
@@ -138,6 +154,7 @@ impl FftWorker {
         // control (alpha = 1/N), so trace averaging is adjustable without
         // rebuilding the worker. Starts at the worker's configured default.
         let mut current_alpha = self.ema_alpha;
+        let mut tuning = Tuning::default();
 
         while let Ok(chunk) = self.sample_rx.recv() {
             // Asked for once, taken from the block already in hand. It runs
@@ -188,6 +205,12 @@ impl FftWorker {
                     .lock()
                     .map(|m| (m.radio.frequency, m.radio.config_sample_rate))
                     .unwrap_or((0, 0.0));
+                // Moved: the average is half the old tuning's. Start it again
+                // and publish nothing until it holds only the new.
+                if tuning.moved((center_freq_hz, sample_rate)) {
+                    initialized = false;
+                    continue;
+                }
 
                 // ── Display rate, no lock ──────────────────────────────────
                 let reading =
@@ -231,6 +254,16 @@ mod tests {
     /// the same 120/128 the Int8 helper used before it was generalised - the
     /// existing assertions are unchanged by the split.
     const TONE_AMP: f32 = 120.0 / 128.0;
+
+    #[test]
+    fn a_retune_is_noticed_once_and_the_first_tuning_is_not_one() {
+        let mut t = Tuning::default();
+        assert!(!t.moved((100_000_000, 2_400_000.0)));
+        assert!(!t.moved((100_000_000, 2_400_000.0)));
+        assert!(t.moved((100_600_000, 2_400_000.0)));
+        assert!(!t.moved((100_600_000, 2_400_000.0)));
+        assert!(t.moved((100_600_000, 1_200_000.0)));
+    }
 
     /// Run the real worker over synthetic IQ and return the state it published.
     ///

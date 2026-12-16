@@ -17,16 +17,23 @@
 //! scalar would be inventing it. What each reading carries alone is whether
 //! it is there, and if not, why.
 
+pub mod airband;
 pub mod ble;
 pub mod bt;
 pub mod demod;
+pub mod doppler;
+pub mod floor;
 pub mod ft8;
+pub mod ham;
 pub mod iq;
+pub mod listen;
 pub mod net;
 pub mod pager;
 pub mod record;
+pub mod shortwave;
 pub mod spectrum;
 pub mod vitals;
+pub mod watch;
 pub mod wifi;
 
 use std::time::Instant;

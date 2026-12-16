@@ -130,6 +130,15 @@ pub fn router(access: Access) -> Router {
         .route("/v1/spectrum", get(spectrum))
         .route("/v1/pager", get(pager))
         .route("/v1/ft8", get(ft8))
+        .route("/v1/doppler", get(doppler))
+        .route("/v1/floor", get(floor))
+        .route("/v1/listen", get(listen))
+        .route("/v1/listen/watch", get(watch))
+        .route("/v1/listen/shortwave", get(shortwave))
+        .route("/v1/listen/ham", get(ham))
+        .route("/v1/listen/airband", get(airband))
+        .route("/v1/listen/recording", post(sound_start))
+        .route("/v1/listen/recording/stop", post(sound_stop))
         .route("/v1/net/band", get(net_band))
         .route("/v1/net/census", get(net_census))
         .route("/v1/net/ble", get(net_ble))
@@ -213,6 +222,9 @@ pub struct Feeds {
     pub net: Feed,
     pub pager: Feed,
     pub ft8: Feed,
+    pub doppler: Feed,
+    pub floor: Feed,
+    pub listen: Feed,
 }
 
 /// One feed's refusals, lately and over the session.
@@ -258,6 +270,9 @@ async fn health(State(access): State<Access>) -> Json<Health> {
                 net: feed(m.net.health.refused, m.net.health.refused_session),
                 pager: feed(m.pager.feed.refused, m.pager.feed.refused_session),
                 ft8: feed(m.ft8.feed.refused, m.ft8.feed.refused_session),
+                doppler: feed(m.doppler.feed.refused, m.doppler.feed.refused_session),
+                floor: feed(m.floor.feed.refused, m.floor.feed.refused_session),
+                listen: feed(m.listen.feed.refused, m.listen.feed.refused_session),
             },
             process: Process {
                 cpu_pct: m.system.process_cpu_pct,
@@ -311,6 +326,133 @@ async fn pager(
         &state,
         crate::engine::view::Clock::now(),
         q.since,
+    ))
+}
+
+/// The doppler lab's rows newer than `since`, each carrier's and the
+/// differential's, with what every frequency is relative to.
+async fn doppler(
+    State(access): State<Access>,
+    Query(q): Query<Since>,
+) -> Json<crate::engine::view::Group<crate::engine::view::doppler::Doppler>> {
+    let state = access.engine.snapshot();
+    Json(crate::engine::view::doppler::doppler(
+        &state,
+        crate::engine::view::Clock::now(),
+        q.since,
+    ))
+}
+
+/// What is listened to and what was heard: the listening frequency and the
+/// radio's centre apart, the channel's level over its own noise, the
+/// squelch and why, and where the sound stands on its way out.
+async fn listen(
+    State(access): State<Access>,
+) -> Json<crate::engine::view::Group<crate::engine::view::listen::Listen>> {
+    let state = access.engine.snapshot();
+    Json(crate::engine::view::listen::listen(
+        &state,
+        crate::engine::view::Clock::now(),
+    ))
+}
+
+/// A band watched whole: every channel's level over the band's floor, the
+/// conversations heard with their codes where the listener measured them,
+/// the band's spectrum and its last minute, and how the listener follows.
+async fn watch(
+    State(access): State<Access>,
+) -> Json<crate::engine::view::Group<crate::engine::view::watch::Watch>> {
+    let state = access.engine.snapshot();
+    Json(crate::engine::view::watch::watch(
+        &state,
+        crate::engine::view::Clock::now(),
+    ))
+}
+
+/// The shortwave screen: the broadcasting bands where the listener is, the
+/// stations of the band watched (each carrier heard, and what the schedule
+/// has on it, kept apart), the listened station's card, and the clock with
+/// the schedule's season.
+async fn shortwave(
+    State(access): State<Access>,
+) -> Json<crate::engine::view::Group<crate::engine::view::shortwave::Shortwave>> {
+    let state = access.engine.snapshot();
+    Json(crate::engine::view::shortwave::shortwave(
+        &state,
+        crate::engine::view::Clock::now(),
+    ))
+}
+
+/// The ham voice screen: the amateur bands and the voices found on each,
+/// the watched band's voice segment by the plan of the station's Region,
+/// each signal in it (a voice, or a carrier or data, which are not), the
+/// listened frequency's last two minutes and its overs, the beacons on a
+/// clock checked against the air, and the light where the station is.
+async fn ham(
+    State(access): State<Access>,
+) -> Json<crate::engine::view::Group<crate::engine::view::ham::Ham>> {
+    let state = access.engine.snapshot();
+    Json(crate::engine::view::ham::ham(
+        &state,
+        crate::engine::view::Clock::now(),
+    ))
+}
+
+/// The airband screen: the airports near the station, the watched desk's
+/// frequencies each with its level or why it has none, the radio's window,
+/// every over kept this session, the one playing back, and who is heard.
+async fn airband(
+    State(access): State<Access>,
+) -> Json<crate::engine::view::Group<crate::engine::view::airband::Airband>> {
+    let state = access.engine.snapshot();
+    Json(crate::engine::view::airband::airband(
+        &state,
+        crate::engine::view::Clock::now(),
+    ))
+}
+
+/// Record what is listened to into the recordings folder: a WAV of the
+/// sound before the volume, and a journal of every tuning and loss in it,
+/// answered as a command is.
+async fn sound_start(State(access): State<Access>) -> Response {
+    let Some(r) = access.recordings.clone() else {
+        return no_recorder();
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64());
+    // The recorder creates files.
+    match tokio::task::spawn_blocking(move || r.start_sound(now)).await {
+        Ok(reply) => answered(reply),
+        Err(e) => answered(Reply::Refused {
+            reason: format!("the sound recorder did not start: {e}"),
+        }),
+    }
+}
+
+/// Stop the sound recording, writing what was taken: answered as a
+/// command is.
+async fn sound_stop(State(access): State<Access>) -> Response {
+    let Some(r) = access.recordings.clone() else {
+        return no_recorder();
+    };
+    match tokio::task::spawn_blocking(move || r.stop_sound()).await {
+        Ok(reply) => answered(reply),
+        Err(e) => answered(Reply::Refused {
+            reason: format!("the sound recorder did not stop: {e}"),
+        }),
+    }
+}
+
+/// The floor lab's exposure: its depth, the band in cells, the lines chance
+/// does not explain and the grids they fall on, relative to a floor it names.
+async fn floor(
+    State(access): State<Access>,
+) -> Json<crate::engine::view::Group<crate::engine::view::floor::Floor>> {
+    let state = access.engine.snapshot();
+    Json(crate::engine::view::floor::floor(
+        &state,
+        crate::engine::view::Clock::now(),
     ))
 }
 
@@ -803,6 +945,213 @@ mod tests {
         );
     }
 
+    /// The doppler route answers with no carrier chosen as absent, saying
+    /// how to choose one, and takes `since`.
+    #[tokio::test]
+    async fn the_doppler_route_answers_and_takes_since() {
+        let (engine, _) = engine_on(Bench::new());
+        let app = router(Access::loopback(engine));
+        let (status, json) = ask(app, get("/v1/doppler?since=3")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            json["carriers"].as_array().is_some_and(Vec::is_empty),
+            "{json}"
+        );
+        assert!(
+            json["testimony"]["absent"]
+                .as_str()
+                .is_some_and(|w| w.contains("no carrier chosen")),
+            "{json}"
+        );
+        assert!(
+            json["relative_to"]
+                .as_str()
+                .is_some_and(|w| w.contains("our oscillator")),
+            "{json}"
+        );
+    }
+
+    /// The listen route answers with nothing listened to as absent, saying
+    /// how to start, and after a listen command with what was asked.
+    #[tokio::test]
+    async fn the_listen_route_answers_before_and_after_a_listen_command() {
+        let (engine, _) = engine_on(Bench::new());
+        let app = router(Access::loopback(engine.clone()));
+        let (status, json) = ask(app.clone(), get("/v1/listen")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            json["testimony"]["absent"]
+                .as_str()
+                .is_some_and(|w| w.contains("send the listen command")),
+            "{json}"
+        );
+        let hz = engine.snapshot().radio.frequency + 300_000;
+        let reply = engine.apply(
+            serde_json::from_value(
+                serde_json::json!({"command": "listen", "mode": "nfm", "hz": hz}),
+            )
+            .unwrap(),
+        );
+        assert!(
+            matches!(reply, crate::engine::command::Reply::Applied { .. }),
+            "{reply:?}"
+        );
+        let (_, json) = ask(app, get("/v1/listen")).await;
+        assert_eq!(json["tuned"]["value"]["hz"], hz, "{json}");
+        assert_eq!(json["tuned"]["value"]["mode"], "nfm", "{json}");
+    }
+
+    /// The watch route answers with no band as absent, saying how to start,
+    /// and after a watch command with the band's channels.
+    /// The shortwave route answers before any band is watched, with the
+    /// bands and the clock, and with the band's stations once one is.
+    #[tokio::test]
+    async fn the_shortwave_route_answers() {
+        let (engine, _) = engine_on(Bench::new());
+        let app = router(Access::loopback(engine.clone()));
+        let (status, json) = ask(app.clone(), get("/v1/listen/shortwave")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            json["testimony"]["absent"]
+                .as_str()
+                .is_some_and(|w| w.contains("no shortwave band")),
+            "{json}"
+        );
+        assert!(
+            json["bands"].as_array().is_some_and(|b| !b.is_empty()),
+            "{json}"
+        );
+        assert!(json["clock"]["season"].is_string(), "{json}");
+        let reply = engine.apply(
+            serde_json::from_value(serde_json::json!({"command": "watch", "band": "sw_41"}))
+                .unwrap(),
+        );
+        assert!(
+            matches!(reply, crate::engine::command::Reply::Applied { .. }),
+            "{reply:?}"
+        );
+        let (_, json) = ask(app, get("/v1/listen/shortwave")).await;
+        assert_eq!(json["band"]["value"], "41 m", "{json}");
+        assert_eq!(json["now"]["value"]["khz"], 7200.0, "{json}");
+    }
+
+    /// The ham route answers before any band is watched, saying how to
+    /// start, with every band; and with the segment once one is.
+    #[tokio::test]
+    async fn the_ham_route_answers() {
+        let (engine, _) = engine_on(Bench::new());
+        let app = router(Access::loopback(engine.clone()));
+        let (status, json) = ask(app.clone(), get("/v1/listen/ham")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            json["testimony"]["absent"]
+                .as_str()
+                .is_some_and(|w| w.contains("no amateur band")),
+            "{json}"
+        );
+        assert_eq!(json["bands"].as_array().map(Vec::len), Some(11), "{json}");
+        let reply = engine.apply(
+            serde_json::from_value(
+                serde_json::json!({"command": "watch", "band": "ssb_20", "at_hz": 14195000}),
+            )
+            .unwrap(),
+        );
+        assert!(
+            matches!(reply, crate::engine::command::Reply::Applied { .. }),
+            "{reply:?}"
+        );
+        let (_, json) = ask(app, get("/v1/listen/ham")).await;
+        assert_eq!(json["band"]["value"], "20 m", "{json}");
+        assert_eq!(json["now"]["value"]["hz"], 14_195_000, "{json}");
+        assert_eq!(json["now"]["value"]["sideband"], "USB", "{json}");
+        assert!(json["segment"]["value"]["lo_hz"].is_u64(), "{json}");
+    }
+
+    /// The airband route answers before any airport is watched, saying how
+    /// to start, and with the desk once one is.
+    #[tokio::test]
+    async fn the_airband_route_answers() {
+        let (engine, _) = engine_on(Bench::new());
+        let app = router(Access::loopback(engine.clone()));
+        let (status, json) = ask(app.clone(), get("/v1/listen/airband")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            json["testimony"]["absent"]
+                .as_str()
+                .is_some_and(|w| w.contains("airport command")),
+            "{json}"
+        );
+        assert!(json["source"]["fetched"].is_string(), "{json}");
+        let reply = engine.apply(
+            serde_json::from_value(serde_json::json!({"command": "airport", "ident": "LOWW"}))
+                .unwrap(),
+        );
+        assert!(
+            matches!(reply, crate::engine::command::Reply::Applied { .. }),
+            "{reply:?}"
+        );
+        let (_, json) = ask(app, get("/v1/listen/airband")).await;
+        assert_eq!(json["airport"]["value"]["ident"], "LOWW", "{json}");
+        assert!(
+            json["desk"].as_array().is_some_and(|d| d.len() > 3),
+            "{json}"
+        );
+        assert_eq!(json["playback"]["absent"], "live", "{json}");
+    }
+
+    #[tokio::test]
+    async fn the_watch_route_answers_with_no_band_as_absent() {
+        let (engine, _) = engine_on(Bench::new());
+        let app = router(Access::loopback(engine.clone()));
+        let (status, json) = ask(app.clone(), get("/v1/listen/watch")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            json["testimony"]["absent"]
+                .as_str()
+                .is_some_and(|w| w.contains("send the watch command")),
+            "{json}"
+        );
+        let reply = engine.apply(
+            serde_json::from_value(serde_json::json!({"command": "watch", "band": "pmr446"}))
+                .unwrap(),
+        );
+        assert!(
+            matches!(reply, crate::engine::command::Reply::Applied { .. }),
+            "{reply:?}"
+        );
+        let (_, json) = ask(app, get("/v1/listen/watch")).await;
+        assert_eq!(json["band"]["value"], "PMR446", "{json}");
+        assert_eq!(json["follow"], "follow", "{json}");
+        assert_eq!(
+            json["channels"].as_array().map(Vec::len),
+            Some(16),
+            "{json}"
+        );
+    }
+
+    /// The floor route answers off its mode as absent, saying so, with what
+    /// its levels are relative to and the overview it holds.
+    #[tokio::test]
+    async fn the_floor_route_answers() {
+        let (engine, _) = engine_on(Bench::new());
+        let app = router(Access::loopback(engine));
+        let (status, json) = ask(app, get("/v1/floor")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            json["relative_to"]
+                .as_str()
+                .is_some_and(|w| w.contains("local floor")),
+            "{json}"
+        );
+        assert!(json["overview"].is_array(), "{json}");
+        assert!(
+            json["testimony"]["absent"]
+                .as_str()
+                .is_some_and(|w| w.contains("not computing")),
+            "{json}"
+        );
+    }
+
     /// Outside the survey the band says where it is measured; the census
     /// answers with the transmitters it holds, none yet.
     #[tokio::test]
@@ -879,6 +1228,7 @@ mod tests {
             dir.clone(),
             crate::config::RecordSettings::default(),
             "monasd test".into(),
+            Arc::new(monas::audio::wav::SoundTap::new()),
         ));
         let app = router(Access::loopback(engine).with_recordings(Arc::clone(&rec)));
         let (status, json) = ask(app.clone(), post("/v1/recording", r#"{"seconds": 2}"#)).await;
@@ -893,6 +1243,67 @@ mod tests {
         assert_eq!(status, StatusCode::NOT_FOUND);
         let (status, _) = ask(app.clone(), post("/v1/recording/stop", "{}")).await;
         assert_eq!(status, StatusCode::OK);
+        rec.finish();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A sound recording over the API: refused while nothing is listened
+    /// to, then started, stopped, and its WAV and journal in the folder.
+    #[tokio::test]
+    async fn a_sound_recording_runs_through_the_api() {
+        let dir = std::env::temp_dir().join(format!("monasd-api-wav-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let state = Arc::new(std::sync::Mutex::new(
+            crate::state::SdrMetrics::fixture().streaming(),
+        ));
+        let engine = Engine::new(Arc::clone(&state), Arc::new(Bench::new()));
+        let rec = Arc::new(crate::record::Recordings::new(
+            Arc::clone(&state),
+            Arc::new(crate::hardware::RecordTap::default()),
+            dir.clone(),
+            crate::config::RecordSettings::default(),
+            "monasd test".into(),
+            Arc::new(monas::audio::wav::SoundTap::new()),
+        ));
+        let app = router(Access::loopback(engine.clone()).with_recordings(Arc::clone(&rec)));
+        let (_, json) = ask(app.clone(), post("/v1/listen/recording", "{}")).await;
+        assert_eq!(json["reply"], "refused", "{json}");
+        assert!(
+            json["reason"]
+                .as_str()
+                .is_some_and(|r| r.contains("send the listen command")),
+            "{json}"
+        );
+        let hz = engine.snapshot().radio.frequency + 300_000;
+        engine.apply(
+            serde_json::from_value(
+                serde_json::json!({"command": "listen", "mode": "nfm", "hz": hz}),
+            )
+            .unwrap(),
+        );
+        let (status, json) = ask(app.clone(), post("/v1/listen/recording", "{}")).await;
+        assert_eq!(status, StatusCode::OK, "{json}");
+        let detail = json["detail"].as_str().unwrap().to_string();
+        let name = detail
+            .split(".wav")
+            .next()
+            .and_then(|s| s.rsplit(' ').next())
+            .unwrap()
+            .to_string();
+        let (_, again) = ask(app.clone(), post("/v1/listen/recording", "{}")).await;
+        assert_eq!(again["reply"], "refused", "{again}");
+        let (status, _) = ask(app.clone(), post("/v1/listen/recording/stop", "{}")).await;
+        assert_eq!(status, StatusCode::OK);
+        let wav = std::fs::read(dir.join(format!("{name}.wav"))).unwrap();
+        assert_eq!(&wav[..4], b"RIFF");
+        let journal = std::fs::read_to_string(dir.join(format!("{name}.jsonl"))).unwrap();
+        assert!(journal.starts_with("{\"event\":\"start\""), "{journal}");
+        assert!(
+            journal.contains("\"recorder\":\"monasd test\""),
+            "{journal}"
+        );
+        let (_, after) = ask(app, post("/v1/listen/recording/stop", "{}")).await;
+        assert_eq!(after["reply"], "refused", "{after}");
         rec.finish();
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -912,6 +1323,7 @@ mod tests {
             dir.clone(),
             crate::config::RecordSettings::default(),
             "monasd test".into(),
+            Arc::new(monas::audio::wav::SoundTap::new()),
         ));
         let app = router(Access::loopback(engine.clone()).with_recordings(rec));
         let (status, json) = ask(app.clone(), post("/v1/export", "{}")).await;
@@ -1056,6 +1468,7 @@ mod tests {
         assert_eq!(json["lost_samples"]["driver"], 400);
         assert_eq!(json["lost_samples"]["monas"], 600);
         assert_eq!(json["feeds"]["net"]["refused_session"], 3);
+        assert_eq!(json["feeds"]["floor"]["refused_session"], 0);
         assert!(json["process"]["rss_mb"].is_number());
     }
 

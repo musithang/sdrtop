@@ -145,6 +145,7 @@ pub async fn watch(
         let geometry = device.capabilities().sample_geometry;
         let (rx_ctx, feeds) = start::feeds(&state, geometry);
         recordings.set_tap(Arc::clone(&rx_ctx.record));
+        recordings.set_sound_tap(feeds.sound_tap());
         let running = start::run(&state, &device, &rx_ctx, feeds, bt_channels);
         run = Run {
             running,
@@ -220,6 +221,7 @@ mod tests {
             dir,
             crate::config::RecordSettings::default(),
             "monasd test".into(),
+            feeds.sound_tap(),
         ));
         let running = start::run(&state, &old, &rx_ctx, feeds, 0);
 

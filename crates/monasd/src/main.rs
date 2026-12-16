@@ -21,6 +21,7 @@ mod api_doc;
 #[allow(rustdoc::broken_intra_doc_links)]
 mod cli;
 mod config;
+mod occupancy;
 mod plan;
 mod record;
 mod revive;
@@ -198,6 +199,18 @@ pub async fn run(
             anyhow::bail!("{reason}");
         }
     }
+    // With no screen nobody hears the speakers, so what is listened to goes
+    // where gqrx sends it, for a decoder, or `nc -lu 7355 | aplay -f S16_LE
+    // -r 48000`, to take. A client moves or stops it with audio_sink.
+    if let Reply::Refused { reason } = engine.apply(Command::AudioSink {
+        sink: monas::signal::listen::settings::SinkSetting::Udp {
+            on: true,
+            to: None,
+            stereo: None,
+        },
+    }) {
+        anyhow::bail!("{reason}");
+    }
     engine.apply(Command::Stream { on: true });
     // Bound before anything streams: an address already taken is said
     // before the radio is put to work.
@@ -221,12 +234,17 @@ pub async fn run(
         plan.recordings_dir.clone(),
         cfg.record.clone(),
         recorder_name(),
+        feeds.sound_tap(),
     ));
     let access = access
         .with_radios(radios)
         .with_config(cfg.clone())
         .with_recordings(Arc::clone(&recordings));
     let running = start::run(&state, &device, &rx_ctx, feeds, cfg.net.bt_channels);
+    // From here the engine holds the radio, and only the engine: a radio that
+    // goes is replaced there, and a hold kept here would keep the old one,
+    // and what its stream was handed, alive for as long as monasd runs.
+    drop(device);
     // The radio, should it go: the same kind and serial, looked for again.
     let wanted = listing.clone();
     let open_cfg = cfg.clone();
@@ -245,6 +263,25 @@ pub async fn run(
         hardware::open_device(listing, &open_cfg).map_err(|e| format!("{e:#}"))
     });
     let (stop_watch, watch_stopped) = tokio::sync::watch::channel(false);
+    // The job beside the API, stopped with the watcher and after it, so an
+    // outage the watcher reports on the way out still reaches the log.
+    let job = plan.job.map(|job| match job {
+        plan::Job::Occupancy => {
+            engine.with_state(|m| {
+                m.push_log(format!(
+                    "monasd: logging the band a minute at a time into {}",
+                    plan.recordings_dir.display()
+                ))
+            });
+            tokio::spawn(occupancy::run(
+                Arc::clone(&state),
+                occupancy::Folder(plan.recordings_dir.clone()),
+                recorder_name(),
+                occupancy::PERIOD,
+                watch_stopped.clone(),
+            ))
+        }
+    });
     let watcher = tokio::spawn(revive::watch(
         engine.clone(),
         Arc::clone(&state),
@@ -273,6 +310,9 @@ pub async fn run(
     // No radio is brought back while the program is on its way out.
     let _ = stop_watch.send(true);
     let _ = watcher.await;
+    if let Some(job) = job {
+        let _ = job.await;
+    }
     let _ = stop.send(());
     if let Ok(Err(e)) = serving.await {
         eprintln!("the API stopped: {e}");
@@ -292,6 +332,8 @@ pub async fn run(
     }
     if let Some(path) = config_path {
         cfg.radio = crate::engine::boot::radio_block(&engine.snapshot(), &cfg.radio);
+        cfg.doppler = crate::engine::boot::doppler_block(&engine.snapshot());
+        cfg.floor = crate::engine::boot::floor_block(&engine.snapshot());
         cfg.save(&path)?;
     }
     Ok(())

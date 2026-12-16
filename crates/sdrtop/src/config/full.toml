@@ -1,3 +1,6 @@
+[airband]
+airport = "LOWW"
+
 [airspy]
 packing = true
 
@@ -19,6 +22,19 @@ channel_bw_hz = 25000
 freq_hz = 156800000
 label = "Marine ch16"
 
+[[doppler.carriers]]
+hz = 9996000
+resolution_hz = 0.1
+span_hz = 25.0
+
+[[doppler.carriers]]
+hz = 10000000
+resolution_hz = 0.1
+span_hz = 25.0
+
+[floor]
+bin_hz = 0.5
+
 [ft8]
 long_path = true
 names = "this cycle"
@@ -27,8 +43,17 @@ rays = false
 this_band = true
 window = "15 min"
 
+[ham]
+band = "ssb_40"
+
+[ham.bands.ssb_40]
+hz = 7145000
+sideband = "LSB"
+width = 2700.0
+
 [monasd]
 addresses = "masked"
+job = "occupancy"
 listen = "0.0.0.0:7373"
 mode = "net_survey"
 pager_masked = true
@@ -86,6 +111,9 @@ max_seconds = 30.0
 corrections = false
 dab_notch = true
 fm_notch = true
+
+[shortwave]
+band = "sw_31"
 
 [somebody_else]
 kept = "verbatim"

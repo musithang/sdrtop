@@ -172,6 +172,19 @@ impl Theme {
         }
     }
 
+    /// The pane of glass over a passband: the accent pushed most of the way to
+    /// the `stale` ink, so the band reads as lit without hiding the trace
+    /// drawn over it. Only the truecolor path mixes; otherwise `stale` itself.
+    pub fn passband(&self) -> Color {
+        match (self.border_accent, self.stale) {
+            (Color::Rgb(r, g, b), Color::Rgb(sr, sg, sb)) => {
+                let mix = |ch: u8, to: u8| ((ch as u16 * 22 + to as u16 * 78) / 100) as u8;
+                Color::Rgb(mix(r, sr), mix(g, sg), mix(b, sb))
+            }
+            _ => self.stale,
+        }
+    }
+
     /// A copy with the resting border tiers cooled toward steel-blue, for the
     /// measurement labs' "instrument mode". The focus border, text and status
     /// colours are left untouched so focus stays crisp and meaning stays readable.
@@ -451,7 +464,7 @@ mod tests {
             assert!(d >= 18.0, "{name}: home only {d:.1} from the grey line");
             let d = ciede2000(t.map_land, t.map_night);
             assert!(d >= 6.0, "{name}: night only {d:.1} from day");
-            // Land by night is still land: at 20:48 UTC from Bonyhád the first
+            // Land by night is still land: at 20:48 UTC from central Europe the first
             // night colours sank into the black, the lit Americas were the only
             // land on the map, and home read as the middle of the ocean.
             let d = ciede2000(t.map_night, Color::Rgb(0, 0, 0));

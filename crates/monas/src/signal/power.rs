@@ -156,7 +156,13 @@ impl SpectrumAccumulator {
         let bins = Arc::new(self.smoothed.clone());
         let peak = Arc::new(self.peak.clone());
         let mut metrics = state.lock().unwrap_or_else(|error| error.into_inner());
-        metrics.waterfall.buffer.push(&bins);
+        metrics.waterfall.buffer.push_on(
+            &bins,
+            crate::state::RowAxis {
+                start_hz: axis_start_hz,
+                span_hz: sample_rate,
+            },
+        );
         metrics.signal.peak_to_nf_db = prominence;
         metrics.waterfall.last_fft = Some(FftFrame {
             bins_dbfs: bins,

@@ -72,7 +72,7 @@ https://github.com/user-attachments/assets/af278500-24ff-4d98-8129-b421fd513a49
 https://github.com/user-attachments/assets/a9c554c0-bb78-4ac9-9970-b569650d4d08
 
 **RDS demodulation** · FM broadcast<br>
-<sub>Station name, programme type and RadioText, read off the 57 kHz subcarrier. No audio, on purpose. [How it works](user_docs/demodulator.md#rds-in-two-halves)</sub>
+<sub>Station name, programme type and RadioText, read off the 57 kHz subcarrier. [How it works](user_docs/demodulator.md#rds-in-two-halves)</sub>
 
 https://github.com/user-attachments/assets/0586cbb9-a0e7-48e0-81b5-664c7c9cfd5a
 
@@ -82,9 +82,10 @@ https://github.com/user-attachments/assets/0586cbb9-a0e7-48e0-81b5-664c7c9cfd5a
 
 - **Spectrum and waterfall**, plus the Command Rail cockpit: frequency, S-meter, SNR, noise figure and saturation on live traces.
 - **Four lab benches** for what a plot can't answer: quadrature, front-end staging, timing, and what *is* that signal. [Details](user_docs/lab.md)
-- **A demodulator that reads radios instead of playing them**: FM deviation, pilot, stereo, CTCSS, AM depth, RDS. No audio, on purpose. [Details](user_docs/demodulator.md)
+- **A demodulator that reads radios**: FM deviation, pilot, stereo, CTCSS, AM depth, RDS. [Details](user_docs/demodulator.md)
 - **NET: the 2.4 GHz band, measured.** Bluetooth (BLE, LE Coded, classic) and Wi-Fi, decoded and held against the specification. Never transmits, never joins. [Details](user_docs/net.md)
 - **IQ correction, band sweeps, SigMF recording, observer mode** for a radio another app holds, and every lab panel marked **[STALE]** the moment its data stops being live.
+- **Research you can repeat**: measurements made with monasd and a radio on a desk, each with its recipe and its method, for research and education only. The first: [the flaw in the quartz](research/quartz/), Bluetooth LE devices placed by their crystal's error. [All of them](research/)
 - **monasd, the same engine with no screen**: the radio in the attic, an HTTP API and a WebSocket to drive it and read every measurement the screen has, each with when it was taken and why it's missing when it is. It records SigMF, exports CSV, and when the radio goes away it waits for it to come back and writes down how long it was gone. [Details](user_docs/monasd.md) · [The API](user_docs/api.md)
 
 Under the hood there are three names: **Monas** is the engine (the radio, the receivers, the measurements), **sdrtop** is the terminal on top of it, and **monasd** is Monas with no screen. You mostly only need the second one.
@@ -116,7 +117,7 @@ cargo install sdrtop --locked
 cargo install monasd --locked    # optional: the engine with no screen
 ```
 
-No SDR library is needed to build; each radio's library is loaded at runtime, and a missing one disables only its own backend. Every flag, every distribution and the tarball by hand: **[Getting started](user_docs/getting-started.md)**.
+sdrtop plays sound through your speakers out of the box. On Linux that needs the ALSA headers to build: `libasound2-dev` on Debian and Ubuntu, `alsa-lib-devel` on Fedora, `alsa-lib` on Arch. Don't want sound, or can't install them? `cargo install sdrtop --locked --no-default-features` builds a silent sdrtop that needs no library at all. No SDR library is needed to build either way; each radio's library is loaded at runtime, and a missing one disables only its own backend. Every flag, every distribution and the tarball by hand: **[Getting started](user_docs/getting-started.md)**.
 
 **First run:** sdrtop opens on its menu. `Enter` takes a layout, `Space` starts receiving, `Esc` brings the menu back, `q` quits and saves. Every key: [Keyboard shortcuts](user_docs/keys.md).
 

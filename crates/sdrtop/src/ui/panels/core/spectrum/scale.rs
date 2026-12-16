@@ -48,6 +48,18 @@ pub(super) fn canvas_x_to_col(x: f64, max_x: f64, width: u16) -> u16 {
     (dot / 2) as u16
 }
 
+/// The frequency column `col` of a `width`-column canvas draws: the middle of
+/// the two Braille dots it holds, so [`canvas_x_to_col`] puts it back in the
+/// same column. What a click on that column means.
+pub(super) fn col_to_freq(col: u16, width: u16, left_hz: f64, bw: f64) -> Option<f64> {
+    if width == 0 || col >= width || bw <= 0.0 {
+        return None;
+    }
+    let dots = (2.0 * width as f64 - 1.0).max(1.0);
+    let frac = ((2.0 * col as f64 + 0.5) / dots).clamp(0.0, 1.0);
+    Some(left_hz + frac * bw)
+}
+
 /// The occupied-bandwidth window as a symmetric span around `center_hz` - the
 /// app's own display convention ("the channel is centred at the tuned LO",
 /// matching the ACPR offset math and the lab_iq carrier model), not necessarily
@@ -199,6 +211,21 @@ mod tests {
         assert_eq!(canvas_x_to_col(max_x * 0.75, max_x, 160), 119);
         assert_eq!(canvas_x_to_col(500.0, 0.0, 160), 0);
         assert_eq!(canvas_x_to_col(500.0, max_x, 0), 0);
+    }
+
+    /// A click on a column means the frequency that column draws: put back
+    /// on the canvas, it lands in the column clicked, on every width.
+    #[test]
+    fn a_column_means_the_frequency_it_draws() {
+        let (left, bw, n) = (92_000_000.0, 2_400_000.0, 1024.0);
+        for width in [1u16, 2, 7, 80, 133, 240] {
+            for col in 0..width {
+                let hz = col_to_freq(col, width, left, bw).unwrap();
+                let x = freq_to_canvas_x(hz, left, bw, n).unwrap();
+                assert_eq!(canvas_x_to_col(x, n, width), col, "width {width}");
+            }
+            assert_eq!(col_to_freq(width, width, left, bw), None, "off the canvas");
+        }
     }
 
     #[test]

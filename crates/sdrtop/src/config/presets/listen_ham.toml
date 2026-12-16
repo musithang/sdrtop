@@ -1,0 +1,21 @@
+# Ham voice: the radio amateurs' SSB phone segments, 160 m to 10 m and the
+# 2 m and 70 cm SSB segments, as the IARU band plan of the listener's Region
+# has them.
+
+section = "listen_ham"
+slot    = 1
+title   = "Ham voice"
+blurb   = "SSB phone, 160 m to 70 cm"
+about   = "The radio amateurs' SSB phone segments as your Region's IARU band plan has them. The voices on the band are found by their shape and listed by frequency; the last two minutes of the one you listen to can be played again, and the NCDXF beacons say which way the band is open."
+mouse   = true
+band    = "ssb_20"
+
+panels = [
+    { name = "header_slim",   position = "top", height = 4 },
+    { name = "ham_bands",     position = "top" },
+    { name = "ham_now",       position = "body" },
+    { name = "ham_waterfall", position = "body" },
+    { name = "ham_voices",    position = "right" },
+    { name = "ham_beacons",   position = "right" },
+    { name = "footer",        position = "bottom" },
+]

@@ -540,16 +540,10 @@ fn lab_table() -> Vec<Node> {
     ]
 }
 
-/// The Radio tile: pagers first, the only group with a view yet; the rest
-/// says what the tile will hold, later rows that open nothing.
+/// The Radio tile: pagers, then listening, any frequency or a band, then
+/// the amateurs' decoders and bands, then the licence-free handhelds.
 fn radio_table() -> Vec<Node> {
     use Tone::Radio;
-    let soon = |title: &str, hint: &'static str, about: &'static str| {
-        branch(title, Radio, Vec::new())
-            .later()
-            .hint(hint)
-            .about(about)
-    };
     vec![
         heading("PAGERS"),
         branch(
@@ -562,21 +556,27 @@ fn radio_table() -> Vec<Node> {
         .hint("POCSAG")
         .about("One-way messages to pocket pagers: hospitals, fire services, and DAPNET, the radio amateurs' own network."),
         heading("LISTEN"),
-        soon(
-            "FM broadcast",
-            "88–108",
-            "The stations on a kitchen radio. Not built yet.",
-        ),
-        soon(
-            "Aviation",
-            "118–137",
-            "Air traffic control and pilots, in AM. Not built yet.",
-        ),
-        soon(
-            "Marine",
-            "156–162",
-            "Ships and harbours; channel 16 is the calling and distress channel. Not built yet.",
-        ),
+        branch(
+            "Any frequency",
+            Radio,
+            vec![group(Radio, crate::signal::listen::SECTION)
+                .hint("AM · FM · SSB · CW")
+                .about("A receiver to listen with, anywhere the radio reaches: AM, narrow FM, broadcast FM in stereo, either sideband and Morse, the station named by its RDS, through the speakers.")],
+        )
+        .hint("AM · FM · SSB · CW")
+        .about("Listen to what the radio hears: tune by the big digits, the dial, or a click on the spectrum."),
+        group(Radio, "listen_fm")
+            .hint("88–108")
+            .about("The stations on a kitchen radio, on the 100 kHz channels of the GE84 plan, named by their RDS."),
+        group(Radio, "listen_air")
+            .hint("118–137")
+            .about("Air traffic control and pilots, in AM, on the 25 and 8.33 kHz channels of ICAO Annex 10."),
+        group(Radio, "listen_marine")
+            .hint("156–162")
+            .about("Ships and harbours on the channels of Appendix 18; channel 16 is the calling and distress channel."),
+        group(Radio, "listen_sw")
+            .hint("AM · 2-26 MHz")
+            .about("The shortwave broadcasters in AM, on the bands allocated where you are, each station named by the EiBi schedule and what was heard kept apart from it."),
         heading("AMATEUR RADIO"),
         branch(
             "Digital modes",
@@ -587,17 +587,13 @@ fn radio_table() -> Vec<Node> {
         )
         .hint("FT8")
         .about("Radio amateurs' machine-read modes: short structured messages that get through far below the noise, sent and read by computers on the radio's audio."),
-        soon(
-            "Ham bands",
-            "licensed",
-            "Licensed radio amateurs: repeaters, simplex, satellites. Not built yet.",
-        ),
+        group(Radio, "listen_ham")
+            .hint("160 m to 70 cm · SSB")
+            .about("Licensed radio amateurs talking in SSB, on the phone segments of your Region's IARU band plan: the voices found, the last two minutes played again, and the beacons that say where the band is open."),
         heading("PERSONAL RADIO"),
-        soon(
-            "Walkie-talkies",
-            "licence-free",
-            "PMR446, CB and LPD433 handhelds anyone can buy. Not built yet.",
-        ),
+        group(Radio, "listen_walkie")
+            .hint("licence-free")
+            .about("PMR446, LPD433 and CB handhelds anyone can buy, on their channels as the handhelds number them."),
     ]
 }
 
@@ -869,7 +865,20 @@ mod tests {
             .filter(|n| !n.later)
             .map(|n| n.title.as_str())
             .collect();
-        assert_eq!(live, ["Pagers", "Digital modes"]);
+        assert_eq!(
+            live,
+            [
+                "Pagers",
+                "Any frequency",
+                "FM broadcast",
+                "Aviation",
+                "Marine",
+                "Shortwave",
+                "Digital modes",
+                "Ham bands",
+                "Walkie-talkies"
+            ]
+        );
         assert!(first.iter().filter(|n| n.later).all(|n| n.about.is_some()));
         let (tile, path) = tree.locate("radio_ft8").expect("the FT8 view is listed");
         assert_eq!(tile, Tile::Radio);
@@ -905,7 +914,35 @@ mod tests {
                 },
             )
             .unwrap();
-        assert_eq!(tree.descend(Tile::Radio, &ham), None);
+        // A band row opens its group, as any built row does.
+        assert!(tree.descend(Tile::Radio, &ham).is_some());
+        let (_, path) = tree
+            .locate("listen_ham")
+            .expect("the ham voice view is listed");
+        assert_eq!(
+            tree.section_at(Tile::Radio, &path),
+            Some("listen_ham"),
+            "the voice screen hangs under Ham bands"
+        );
+    }
+
+    /// The ham group holds the one voice screen, its hint the bands it
+    /// covers; the FM channel screens it held are gone, and FT8 keeps its
+    /// own row.
+    #[test]
+    fn the_ham_group_has_one_voice_screen() {
+        let tree = builtins();
+        let ham = tree
+            .radio
+            .iter()
+            .find(|n| n.title == "Ham bands")
+            .expect("the ham group");
+        assert_eq!(ham.hint, Some("160 m to 70 cm · SSB"));
+        assert!(tree.locate("listen_ham").is_some());
+        for gone in ["listen_2m", "listen_70cm"] {
+            assert!(tree.locate(gone).is_none(), "{gone}");
+        }
+        assert!(tree.radio.iter().any(|n| n.title == "Digital modes"));
     }
 
     /// `→` from Bluetooth lands in its groups, through the band, and `←`

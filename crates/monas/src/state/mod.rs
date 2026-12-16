@@ -3,16 +3,21 @@
 
 mod acc;
 mod demod;
+pub mod doppler;
+pub mod earlier;
 #[cfg(any(test, feature = "testing"))]
 pub mod fixture;
+pub mod floor;
 pub mod ft8;
 mod home;
 mod iq;
 mod lab;
+pub mod listen;
 pub mod log;
 mod micro;
 mod net;
 mod observer;
+pub mod overs;
 mod pager;
 mod radio;
 mod record;
@@ -22,6 +27,7 @@ mod spectrum;
 mod sweep;
 mod system;
 mod timing;
+pub mod watch;
 mod waterfall;
 
 pub(crate) use acc::{Accumulators, Lead};
@@ -36,17 +42,20 @@ pub use micro::MicroView;
 // to be returned and destructured, and no call site has to name it.
 pub use net::{
     who_with, AddressBook, AddressDisplay, BandOccupancy, BlePacket, BlePacketView, BtHop,
-    CellReading, CodedFacts, ConnectionView, ExtInfo, ExtRole, FollowedConnection, LockTarget,
-    NetMode, NetState, PacketsView, PduKind, ReceiverNow, RetuneRun, BLE_PACKET_LIMIT,
-    BT_HOP_LIMIT, COLUMN_INTERVAL, FULL_ADDRESS_WIDTH, HISTORY_COLUMNS,
+    CellReading, CellTally, CodedFacts, ConnectionView, ExtInfo, ExtRole, FollowedConnection,
+    LockTarget, NetMode, NetState, PacketsView, PduKind, ReceiverNow, RetuneRun, Tally,
+    BLE_PACKET_LIMIT, BT_HOP_LIMIT, COLUMN_INTERVAL, FULL_ADDRESS_WIDTH, HISTORY_COLUMNS,
 };
 // The roster's sort keys, which the roster's columns are held to.
 #[cfg(any(test, feature = "testing"))]
 pub use net::ROSTER_SORT_KEYS;
 // Named by the NET worker, which counts its arrivals into it, and Wi-Fi's
 // funnel and latest frame with it.
+pub use doppler::DopplerState;
+pub use floor::FloorState;
 pub use ft8::{verdict as ft8_verdict, CycleEntry, CycleOutcome, Ft8State, Station};
 pub use home::{Home, StationField};
+pub use listen::ListenState;
 pub use log::{LogEntry, LogLevel};
 #[cfg(any(test, feature = "testing"))]
 pub use net::WifiSurvey;
@@ -75,8 +84,10 @@ pub use timing::{
     TimingCause, TimingQuality, TimingState, HACKRF_SAMPLES_PER_TRANSFER, RELAYED_CLOCK_FLOOR_PPM,
     RELAY_BASELINE_US, RELAY_STRETCH_US,
 };
+pub use watch::WatchState;
 pub use waterfall::{
-    BinAxis, BinWindow, FftFrame, WaterfallPalette, WaterfallState, WATERFALL_MIN_ROWS,
+    BinAxis, BinWindow, FftFrame, RowAxis, WaterfallPalette, WaterfallRow, WaterfallState,
+    WATERFALL_MIN_ROWS,
 };
 
 pub const THROUGHPUT_HISTORY_LEN: usize = 64;
@@ -147,6 +158,20 @@ pub struct SdrMetrics {
     pub pager: PagerState,
     /// What the FT8 receiver has heard. See [`Ft8State`].
     pub ft8: Ft8State,
+    /// The doppler lab's carriers and their rows. See [`DopplerState`].
+    pub doppler: DopplerState,
+    /// The floor lab's long exposure. See [`FloorState`].
+    pub floor: FloorState,
+    /// What is listened to, and what was heard. See [`ListenState`].
+    pub listen: ListenState,
+    /// A band watched whole. See [`WatchState`].
+    pub watch: WatchState,
+    /// Every over heard on a watched desk, with its sound, shared and never
+    /// copied with the state. See [`overs::OverStore`].
+    pub overs: std::sync::Arc<overs::OverStore>,
+    /// The listened frequency's last two minutes of sound, shared and never
+    /// copied with the state. See [`earlier::EarlierRing`].
+    pub earlier: std::sync::Arc<earlier::EarlierRing>,
     /// Where you listen from and your call. See [`Home`].
     pub home: Home,
     /// What the IQ recorder is doing. See [`RecordState`].

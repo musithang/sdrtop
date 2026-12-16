@@ -156,6 +156,27 @@ pub(super) fn frequency(
                         })
                         .filter(|&hz| caps.tunes(hz))
                 };
+                // On the airband a typed frequency joins the airport's as
+                // the listener's own; the engine says why if it cannot.
+                if super::airband::on_airband(state) {
+                    let typed = metrics(state).ui.input_buf.parse::<f64>().ok();
+                    let hz = typed.map(|mhz| (mhz * 1e6).round().max(0.0) as u64);
+                    super::airband::add_own(state, core, hz);
+                    let mut m = metrics(state);
+                    m.ui.input_mode = InputMode::Normal;
+                    m.ui.input_buf.clear();
+                    return;
+                }
+                // On the Listen screen a typed frequency is listened to; the
+                // engine moves the radio only if the channel would leave
+                // its span.
+                if let (Some(hz), true) = (freq_hz, super::listen::on_listen(state)) {
+                    super::listen::listen_at(state, core, hz, None, None);
+                    let mut m = metrics(state);
+                    m.ui.input_mode = InputMode::Normal;
+                    m.ui.input_buf.clear();
+                    return;
+                }
                 let result = freq_hz.map(|hz| super::tune(core, hz));
                 let mut m = metrics(state);
                 match (freq_hz, result) {

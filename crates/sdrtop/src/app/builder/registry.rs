@@ -133,6 +133,28 @@ impl App {
         registry.register(ui::PagerFacePanel);
         registry.register(ui::PagerInboxPanel);
         registry.register(ui::PagerCardPanel);
+        registry.register(ui::ListenPanel);
+        registry.register(ui::ListenDialPanel);
+        registry.register(ui::ListenSoundPanel);
+        registry.register(ui::WatchNowPanel);
+        registry.register(ui::WatchActivityPanel);
+        registry.register(ui::WatchCallsPanel);
+        registry.register(ui::WatchBandPanel);
+        registry.register(ui::SwBandsPanel);
+        registry.register(ui::AirNowPanel);
+        registry.register(ui::AirDeskPanel);
+        registry.register(ui::AirTalkPanel);
+        registry.register(ui::AirOversPanel);
+        registry.register(ui::AirBandPanel);
+        registry.register(ui::SwNowPanel);
+        registry.register(ui::SwClockPanel);
+        registry.register(ui::SwStationsPanel);
+        registry.register(ui::SwBandPanel);
+        registry.register(ui::HamBandsPanel);
+        registry.register(ui::HamNowPanel);
+        registry.register(ui::HamWaterfallPanel);
+        registry.register(ui::HamVoicesPanel);
+        registry.register(ui::HamBeaconsPanel);
         registry.register(ui::Ft8MapPanel::new());
         registry.register(ui::Ft8CyclesPanel);
         registry.register(ui::Ft8LadderPanel);
@@ -1685,6 +1707,33 @@ mod tests {
         }
     }
 
+    /// The dial draws the spectrum's own scale, so in every layout that has
+    /// one it stands in the spectrum's column, right over it: anywhere else
+    /// its names would sit a hand's width from their stations.
+    #[test]
+    fn every_dial_stands_right_over_its_spectrum() {
+        let cfg = crate::config::LayoutConfig::default_config();
+        let mut seen = 0;
+        for (name, preset) in &cfg.presets {
+            let body: Vec<&str> = preset
+                .panels
+                .iter()
+                .filter(|p| p.position == crate::config::Position::Body)
+                .map(|p| p.name.as_str())
+                .collect();
+            if !preset.panels.iter().any(|p| p.name == "listen_dial") {
+                continue;
+            }
+            seen += 1;
+            let at = body.iter().position(|n| *n == "listen_dial");
+            assert!(
+                at.is_some_and(|i| body.get(i + 1) == Some(&"spectrum")),
+                "{name}: the dial is not right over the spectrum: {body:?}"
+            );
+        }
+        assert!(seen >= 5, "only {seen} layouts have a dial");
+    }
+
     /// Every panel a preset can name is listed in `user_docs/presets.md`'s
     /// panel names, so a new panel is not a name nobody can find.
     #[test]
@@ -1711,6 +1760,87 @@ mod tests {
         let mut m = crate::ui::panels::radio::ft8::sample::evening();
         m.ft8.view.selected = Some("JA1VQD".into());
         render_html("radio_ft8", m, &path);
+    }
+
+    /// The Listen view the same way, on a station with its RDS, to the path
+    /// in `LISTEN_VIEW_HTML` (and the text beside it, `.txt`).
+    #[test]
+    #[ignore]
+    fn render_the_listen_view() {
+        let Ok(path) = std::env::var("LISTEN_VIEW_HTML") else {
+            return;
+        };
+        render_html(
+            "listen",
+            crate::ui::panels::radio::listen::sample::listening(),
+            &path,
+        );
+    }
+
+    /// The Marine band's Listen view the same way, listening to channel 16
+    /// with the radio at 156.5 MHz, to the path in `LISTEN_BAND_HTML`.
+    #[test]
+    #[ignore]
+    fn render_a_listen_band() {
+        let Ok(path) = std::env::var("LISTEN_BAND_HTML") else {
+            return;
+        };
+        let mut m = crate::ui::panels::radio::listen::sample::listening();
+        m.radio.frequency = 156_500_000;
+        m.listen.rds = None;
+        m.listen.names.clear();
+        m.listen.tuning = Some(crate::state::listen::ListenTuning {
+            mode: crate::signal::listen::ListenMode::Nfm,
+            hz: 156_800_000,
+            bandwidth_hz: 16_000.0,
+            deemphasis: crate::signal::listen::Deemphasis::Us50,
+        });
+        render_html("listen_marine", m, &path);
+    }
+
+    /// The PMR446 watch the same way, on half an hour of made-up traffic,
+    /// to the path in `PMR446_HTML`.
+    #[test]
+    #[ignore]
+    fn render_the_pmr446_watch() {
+        let Ok(path) = std::env::var("PMR446_HTML") else {
+            return;
+        };
+        render_html(
+            "listen_pmr446",
+            crate::ui::panels::radio::watch::sample::watching(),
+            &path,
+        );
+    }
+
+    /// The shortwave screen the same way, on the B26 schedule at 19:10 UTC
+    /// on 9 December 2026 from Vienna, to the path in `SHORTWAVE_HTML`.
+    #[test]
+    #[ignore]
+    fn render_the_shortwave_screen() {
+        let Ok(path) = std::env::var("SHORTWAVE_HTML") else {
+            return;
+        };
+        render_html(
+            "listen_sw",
+            crate::ui::panels::radio::shortwave::sample::tuned(),
+            &path,
+        );
+    }
+
+    /// The ham voice screen the same way, on 20 m at 13:40:20 UTC on 9
+    /// December 2026 from Vienna, to the path in `HAM_HTML`.
+    #[test]
+    #[ignore]
+    fn render_the_ham_screen() {
+        let Ok(path) = std::env::var("HAM_HTML") else {
+            return;
+        };
+        render_html(
+            "listen_ham",
+            crate::ui::panels::radio::ham::sample::twenty(),
+            &path,
+        );
     }
 
     /// The FT8 Lab's Signal view the same way, on real decodes with their
@@ -1790,15 +1920,25 @@ mod tests {
         let (mut engine, _) = App::build_ui(preset, &HashMap::new(), None, true);
         engine.set_preset(preset);
         // What the app gives the screen before every frame.
-        let ui = crate::ui::UiState {
+        let base = crate::ui::UiState {
             active_preset: preset.into(),
             section: engine.scope().map(|s| s.id.clone()).unwrap_or_default(),
+            listen_screen: engine.lists_panel("listen"),
+            listen_band: engine.band(),
+            watch_band: engine.band().filter(|_| engine.lists_panel("watch_now")),
+            shortwave_band: engine.band().filter(|_| engine.lists_panel("sw_now")),
+            ham_band: engine.band().filter(|_| engine.lists_panel("ham_now")),
             ..crate::ui::UiState::default()
         };
         let theme = crate::Theme::sdr();
         let mut out = String::new();
         let mut text = String::new();
         for (w, h) in [(191u16, 41u16), (152, 32), (100, 30)] {
+            let ui = crate::ui::UiState {
+                screen_cols: w,
+                screen_rows: h,
+                ..base.clone()
+            };
             let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
             t.draw(|f| engine.draw(f, &crate::ui::View::new(&m, &ui), &theme))
                 .unwrap();

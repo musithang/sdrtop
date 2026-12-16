@@ -16,7 +16,7 @@ use crate::ui::panels::core::waterfall::{
     next_wf_stride, next_wf_zoom, prev_wf_stride, prev_wf_zoom,
 };
 use crate::ui::widgets::micro_common::fmt_bw;
-use crate::ui::{InputMode, RailMode};
+use crate::ui::InputMode;
 
 use super::{global, metrics, InputCtx, KeyAction};
 
@@ -50,34 +50,9 @@ fn adjust_level_floor(
 pub(super) fn spectrum(key: KeyEvent, ctx: &mut InputCtx<'_>) -> KeyAction {
     let (state, core) = (ctx.state, ctx.core);
     match key.code {
-        KeyCode::Left => {
+        KeyCode::Left | KeyCode::Right => {
             if let Some(core) = core {
-                let caps = metrics(state).caps.clone();
-                let new_freq = {
-                    let m = metrics(state);
-                    caps.step_within_band(m.radio.frequency, m.spectrum.step_hz, false)
-                };
-                let result = super::tune(core, new_freq);
-                let mut m = metrics(state);
-                match result {
-                    Ok(_) => m.ui.note_mode_action(RailMode::Hunt),
-                    Err(e) => m.push_log(format!("Tune error: {}", e)),
-                }
-            }
-        }
-        KeyCode::Right => {
-            if let Some(core) = core {
-                let caps = metrics(state).caps.clone();
-                let new_freq = {
-                    let m = metrics(state);
-                    caps.step_within_band(m.radio.frequency, m.spectrum.step_hz, true)
-                };
-                let result = super::tune(core, new_freq);
-                let mut m = metrics(state);
-                match result {
-                    Ok(_) => m.ui.note_mode_action(RailMode::Hunt),
-                    Err(e) => m.push_log(format!("Tune error: {}", e)),
-                }
+                super::step_tune(state, core, key.code == KeyCode::Right);
             }
         }
         KeyCode::Char('[') => {
@@ -232,6 +207,14 @@ pub(super) fn spectrum(key: KeyEvent, ctx: &mut InputCtx<'_>) -> KeyAction {
 
 pub(super) fn waterfall(key: KeyEvent, ctx: &mut InputCtx<'_>) -> KeyAction {
     let state = ctx.state;
+    // On the Listen screen the colours fit the band by themselves; a floor
+    // set here would change nothing on screen, so say so instead.
+    if matches!(key.code, KeyCode::Up | KeyCode::Down) && super::listen::on_listen(state) {
+        metrics(state).push_log(
+            "Waterfall: on the Listen screen its colours fit the band by themselves".to_string(),
+        );
+        return KeyAction::Continue;
+    }
     match key.code {
         KeyCode::Up => {
             let mut m = metrics(state);
@@ -420,6 +403,38 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// On the Listen screen the waterfall's floor keys say why they do
+    /// nothing rather than move a floor nobody sees.
+    #[test]
+    fn on_the_listen_screen_the_waterfall_floor_keys_explain_themselves() {
+        let m = SdrMetrics::fixture();
+        let before = m.waterfall.db_min;
+        let state = crate::ui::Screen::of(m);
+        state.ui.borrow_mut().listen_screen = true;
+        let mut engine = LayoutEngine::new(
+            crate::config::LayoutConfig::default_config(),
+            PanelRegistry::new(),
+        );
+        let mut show_footer = true;
+        let focus_keys = HashMap::new();
+        let mut ctx = InputCtx {
+            state: &state,
+            core: None,
+            engine: &mut engine,
+            show_footer: &mut show_footer,
+            focus_keys: &focus_keys,
+        };
+        let key = KeyEvent::new(KeyCode::Up, ratatui::crossterm::event::KeyModifiers::NONE);
+        waterfall(key, &mut ctx);
+        let m = metrics(&state);
+        assert_eq!(m.waterfall.db_min, before);
+        assert!(
+            m.log.back().unwrap().text.contains("fit the band"),
+            "{}",
+            m.log.back().unwrap().text
+        );
     }
 
     #[test]

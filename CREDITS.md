@@ -51,6 +51,41 @@ a pull request and your name belongs here too.
   2020, and its public-domain reference programs and tables (the ARRL QEX
   files page). The LDPC code's generator and parity-check tables are
   `crates/monas-ft8/src/ldpc_generator.dat` and `ldpc_parity.dat`, unaltered.
+- **[EiBi](http://www.eibispace.de/)**, Eike Bierwirth's shortwave
+  schedules: who is on which frequency, when, in what language, aimed where
+  and from which site, read from a season's `sked-<season>.csv` and the
+  README's code tables into the dated snapshot
+  `crates/monas/src/sked/eibi.tsv` by `packaging/update-eibi.sh`, once a
+  season. They name the stations on the shortwave screen, always as the
+  schedule's word and never as something heard. EiBi's terms, from its
+  README: "All my frequency lists are free of cost, and any person is
+  absolutely free to download, use, copy, or distribute these files or to
+  use them within third-party software."
+- **[OurAirports](https://ourairports.com/)**, David Megginson's open data
+  on the world's airports, kept by its volunteers: every airport with a
+  frequency between 118 and 137 MHz, its position and those frequencies,
+  read from `airports.csv` and `airport-frequencies.csv` into the dated
+  snapshot `crates/monas/src/sked/airports.tsv` by
+  `packaging/update-ourairports.sh`. They name the frequencies on the
+  Airband screen, always as OurAirports' word and never as something heard.
+  OurAirports' terms: "All data is released to the Public Domain, and comes
+  with no guarantee of accuracy or fitness for use." Credit is asked for,
+  not required, and given here gladly.
+- **The ITU Radio Regulations**, Article 5: the three Regions, the Tropical
+  Zone and the broadcasting bands each Region allocates, in
+  `crates/monas/src/geo/itu.rs` and `crates/monas/src/signal/listen/bands.rs`.
+- **The IARU band plans** of Region 1 (HF, effective 1 June 2016; VHF and
+  UHF, effective December 2020), Region 2 (September 2020) and Region 3
+  (R3-004 Rev. 2, November 2024): where amateurs talk in single sideband on
+  each band, and the frequencies the plans name, in
+  `crates/monas/src/geo/bandplan.rs`. A band plan is the amateurs'
+  recommendation to themselves; the Ham voice screen shows it as the plan's
+  word.
+- **The NCDXF/IARU International Beacon Project** (the Northern California
+  DX Foundation and the IARU): the eighteen beacons, their rotation over
+  14.100, 18.110, 21.150, 24.930 and 28.200 MHz and the four dashes of each
+  turn, in `crates/monas/src/sked/ncdxf.rs` and
+  `crates/monas-demod/src/watch/beacon.rs`.
 - **NOAA's General Solar Position Calculations** (Global Monitoring
   Division): the declination and equation-of-time series behind the map's
   day, twilight and night, in `crates/monas/src/geo/sun.rs`.

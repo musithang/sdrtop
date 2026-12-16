@@ -152,6 +152,14 @@ pub struct Feeds {
     net_rx: crossbeam_channel::Receiver<hardware::StreamBlock>,
     pager_rx: crossbeam_channel::Receiver<hardware::StreamBlock>,
     ft8_rx: crossbeam_channel::Receiver<hardware::TimedBlock>,
+    doppler_rx: crossbeam_channel::Receiver<hardware::StreamBlock>,
+    floor_rx: crossbeam_channel::Receiver<hardware::StreamBlock>,
+    listen_rx: crossbeam_channel::Receiver<hardware::StreamBlock>,
+    watch_rx: crossbeam_channel::Receiver<hardware::StreamBlock>,
+    /// The sound the listening worker makes, for whatever plays it.
+    sound: Arc<crate::signal::listen::SoundRing>,
+    /// Where the listening worker offers its sound to a recording.
+    sound_tap: Arc<crate::audio::wav::SoundTap>,
     power_rx: crossbeam_channel::Receiver<hardware::PowerTrace>,
 }
 
@@ -181,6 +189,23 @@ pub fn feeds(
     let (ft8_tx, ft8_rx) = crossbeam_channel::bounded::<crate::hardware::TimedBlock>(
         crate::signal::ft8::worker::FEED_BLOCKS,
     );
+    // The doppler queue is the pager's depth doubled: a window is seconds
+    // long and every block of it is wanted, and at the HF+'s rates a block is
+    // a few milliseconds, so eight hold a hiccup without hiding a loss.
+    let (doppler_tx, doppler_rx) = crossbeam_channel::bounded::<crate::hardware::StreamBlock>(8);
+    // The floor queue, the doppler's depth for the doppler's reason: a frame
+    // is a second or more of blocks, every one of them wanted.
+    let (floor_tx, floor_rx) = crossbeam_channel::bounded::<crate::hardware::StreamBlock>(8);
+    // The listen queue is the deepest of the per-block feeds, because a
+    // block lost there is heard: a quarter of a second of blocks at a fast
+    // radio's rate, more at a slow one's, so a stall of the machine is
+    // absorbed rather than faded over.
+    let (listen_tx, listen_rx) = crossbeam_channel::bounded::<crate::hardware::StreamBlock>(
+        crate::signal::listen::worker::FEED_BLOCKS,
+    );
+    // The watch queue, the floor's depth for the floor's reason: a level is
+    // a tenth of a second of blocks, every one of them wanted.
+    let (watch_tx, watch_rx) = crossbeam_channel::bounded::<crate::hardware::StreamBlock>(8);
     let (power_tx, power_rx) = crossbeam_channel::bounded::<hardware::PowerTrace>(4);
     let rx_ctx = Arc::new(hardware::RxContext {
         metrics: Arc::clone(state),
@@ -193,6 +218,14 @@ pub fn feeds(
         pager_feed: hardware::FeedHealth::default(),
         ft8_tx,
         ft8_feed: hardware::FeedHealth::default(),
+        doppler_tx,
+        doppler_feed: hardware::FeedHealth::default(),
+        floor_tx,
+        floor_feed: hardware::FeedHealth::default(),
+        listen_tx,
+        listen_feed: hardware::FeedHealth::default(),
+        watch_tx,
+        watch_feed: hardware::FeedHealth::default(),
         power_tx,
         geometry,
         stream_pairs: std::sync::atomic::AtomicU64::new(0),
@@ -208,9 +241,23 @@ pub fn feeds(
             net_rx,
             pager_rx,
             ft8_rx,
+            doppler_rx,
+            floor_rx,
+            listen_rx,
+            watch_rx,
+            sound: Arc::new(crate::signal::listen::SoundRing::new()),
+            sound_tap: Arc::new(crate::audio::wav::SoundTap::new()),
             power_rx,
         },
     )
+}
+
+impl Feeds {
+    /// Where the listening worker offers its sound to a recording, for the
+    /// front end that starts one; a run started again has a tap of its own.
+    pub fn sound_tap(&self) -> Arc<crate::audio::wav::SoundTap> {
+        Arc::clone(&self.sound_tap)
+    }
 }
 
 /// What a run started: its tasks and its threads, so it can be stopped.
@@ -222,9 +269,16 @@ pub fn feeds(
 pub struct Running {
     tasks: Vec<tokio::task::JoinHandle<()>>,
     threads: Vec<std::thread::JoinHandle<()>>,
+    sound: Arc<crate::signal::listen::SoundRing>,
 }
 
 impl Running {
+    /// The sound the listening worker makes, for whatever plays it. A run
+    /// started again has a ring of its own.
+    pub fn sound(&self) -> Arc<crate::signal::listen::SoundRing> {
+        Arc::clone(&self.sound)
+    }
+
     /// Stop the run: the tasks at once, then wait up to `within` for the
     /// threads, which end when their queues close. Their queues close when
     /// the stream context is gone, so the caller lets its own context go
@@ -265,6 +319,7 @@ pub fn run(
     bt_channels: usize,
 ) -> Running {
     let geometry = rx_ctx.geometry;
+    let sound = Arc::clone(&feeds.sound);
     let mut tasks = Vec::new();
     let mut threads = Vec::new();
     match device.capabilities().acquisition {
@@ -310,6 +365,52 @@ pub fn run(
                 crate::signal::ft8::worker::Ft8Worker::new(feeds.ft8_rx, ft8_state, geometry).run()
             }));
 
+            // Spawned always, as the pager's: off its mode nothing is
+            // forwarded, and the thread waits on `recv`.
+            let doppler_state = Arc::clone(state);
+            threads.push(spawn_worker("doppler-worker", move || {
+                crate::signal::doppler::worker::DopplerWorker::new(
+                    feeds.doppler_rx,
+                    doppler_state,
+                    geometry,
+                )
+                .run()
+            }));
+
+            // The same, for the floor lab.
+            let floor_state = Arc::clone(state);
+            threads.push(spawn_worker("floor-worker", move || {
+                crate::signal::floor::worker::FloorWorker::new(
+                    feeds.floor_rx,
+                    floor_state,
+                    geometry,
+                )
+                .run()
+            }));
+
+            // The same, for listening: nothing is forwarded while nothing is
+            // listened to.
+            let listen_state = Arc::clone(state);
+            let listen_ring = Arc::clone(&feeds.sound);
+            let listen_tap = Arc::clone(&feeds.sound_tap);
+            threads.push(spawn_worker("listen-worker", move || {
+                crate::signal::listen::ListenWorker::new(
+                    feeds.listen_rx,
+                    listen_state,
+                    geometry,
+                    listen_ring,
+                    listen_tap,
+                )
+                .run()
+            }));
+
+            // And for a band watched whole: nothing is forwarded while no
+            // band is.
+            let watch_state = Arc::clone(state);
+            threads.push(spawn_worker("watch-worker", move || {
+                crate::signal::watch::WatchWorker::new(feeds.watch_rx, watch_state, geometry).run()
+            }));
+
             tasks.push(tasks::spawn_rx_task(
                 Arc::clone(state),
                 Arc::clone(device),
@@ -338,7 +439,11 @@ pub fn run(
         Arc::clone(device),
     ));
     tasks.push(tasks::spawn_sys_resource_task(Arc::clone(state)));
-    Running { tasks, threads }
+    Running {
+        tasks,
+        threads,
+        sound,
+    }
 }
 
 /// Start what watches a radio another process holds: the USB scan, and the

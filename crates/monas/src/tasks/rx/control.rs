@@ -2,7 +2,8 @@
 // Copyright (C) 2026 MusiThang <viktor.laszlo92@protonmail.com>
 
 //! The parts of the poll that talk to the radio: starting and stopping RX,
-//! noticing that it stopped on its own, and the Lab RF auto-gain latch.
+//! noticing that it stopped on its own, the Lab RF auto-gain latch, and a
+//! scan of the ham bands moving from band to band.
 //!
 //! One rule runs through all three: **device calls happen with no lock held.**
 //! `start_rx`, `stop_rx` and the gain setters go over USB and can block for
@@ -321,6 +322,13 @@ pub(super) fn advance_noise_sweep(state: &Arc<Mutex<SdrMetrics>>, device: &Arc<d
             m.push_log(format!("Noise sweep: {}: {e}", spec.name));
         }
     }
+}
+
+/// Move a band scan of the ham bands on when its band has had its time, or
+/// back where it began after the last. The watch it moves to is decided
+/// under the lock and the radio retuned with none held.
+pub(super) fn advance_scan(state: &Arc<Mutex<SdrMetrics>>, device: &Arc<dyn SdrDevice>) {
+    crate::engine::command::advance_scan(state, device.as_ref(), Instant::now());
 }
 
 #[cfg(test)]

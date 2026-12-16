@@ -89,10 +89,72 @@ pub struct App {
     /// Whether the stream's own end, if it has one, was already answered
     /// with the key that starts it again: said once per end.
     pub(super) end_answered: bool,
+    /// The band the screen last opened on, so a layout that names one
+    /// starts its listening once, when it comes on screen, and not again
+    /// each frame.
+    pub(super) band_opened: Option<&'static str>,
+    /// The band the screen last asked the engine to watch.
+    pub(super) band_watched: Option<&'static str>,
+    /// The airport the screen last asked the engine to watch: `Some(None)`
+    /// the nearest, `None` while the airband screen is not on show.
+    pub(super) airport_asked: Option<Option<&'static str>>,
     /// What could not be saved when the session ended, and why: said once
     /// the terminal is restored, as a warning, since the session itself
     /// ended as asked.
     pub(super) unsaved: Option<String>,
+    /// Whether the terminal captures the mouse now.
+    pub(super) mouse: MouseCapture,
+}
+
+/// The terminal's mouse capture: on while the layout on screen asks for it
+/// and `Ctrl+O` has not let it go, off everywhere else, so selecting text
+/// with the mouse works on every screen that does not use it.
+pub(super) struct MouseCapture {
+    on: bool,
+    released: bool,
+    /// How capture is switched: the terminal itself, or nothing in a test,
+    /// where the terminal is the one running the tests.
+    out: fn(bool) -> io::Result<()>,
+}
+
+impl MouseCapture {
+    pub(super) fn new() -> Self {
+        Self {
+            on: false,
+            released: false,
+            out: if cfg!(test) {
+                |_| Ok(())
+            } else {
+                switch_mouse_capture
+            },
+        }
+    }
+
+    /// Capture while `wanted` and not let go; switched only when that
+    /// changes.
+    fn follow(&mut self, wanted: bool) -> io::Result<()> {
+        let want = wanted && !self.released;
+        if want != self.on {
+            (self.out)(want)?;
+            self.on = want;
+        }
+        Ok(())
+    }
+
+    pub(super) fn on(&self) -> bool {
+        self.on
+    }
+}
+
+/// Ask the terminal to send the mouse, or to keep it for selecting text.
+fn switch_mouse_capture(on: bool) -> io::Result<()> {
+    use ratatui::crossterm::event::{DisableMouseCapture, EnableMouseCapture};
+    let mut out = io::stdout();
+    if on {
+        ratatui::crossterm::execute!(out, EnableMouseCapture)
+    } else {
+        ratatui::crossterm::execute!(out, DisableMouseCapture)
+    }
 }
 
 impl App {
@@ -140,6 +202,7 @@ impl App {
         // during open may have left the alternate screen dirty before we get here.
         terminal.clear().map_err(backend_error)?;
         self.draw(terminal)?;
+        self.mouse.follow(self.engine.wants_mouse())?;
 
         loop {
             let needs_redraw = match self.events.recv() {
@@ -157,6 +220,15 @@ impl App {
                         self.restore_sweep_tuning();
                         self.end_recording();
                         return Ok(());
+                    } else if Self::is_mouse_key(key) {
+                        // Before the handlers, as the record key is.
+                        self.mouse.released = !self.mouse.released;
+                        self.note(if self.mouse.released {
+                            "Mouse let go: select text as usual; Ctrl+O takes it back"
+                        } else {
+                            "Mouse taken: click to tune, the wheel steps; Ctrl+O lets it go"
+                        });
+                        true
                     } else if Self::is_record_key(key) {
                         // Before the handlers: they match the character
                         // alone, and a plain `r` resets every setting.
@@ -190,6 +262,17 @@ impl App {
                         last_draw.elapsed() >= FRAME_DURATION
                     }
                 }
+                AppEvent::Mouse(event) => {
+                    let size = terminal.size().map_err(backend_error)?;
+                    self.mouse.on()
+                        && input::handle_mouse(
+                            event,
+                            ratatui::layout::Rect::new(0, 0, size.width, size.height),
+                            &self.screen,
+                            self.core.as_ref(),
+                            &self.engine,
+                        )
+                }
                 AppEvent::Tick => true,
                 AppEvent::DeviceOptionComplete(completion) => {
                     if input::complete_device_option(&self.screen, completion) {
@@ -205,6 +288,8 @@ impl App {
                 self.draw(terminal)?;
                 last_draw = Instant::now();
             }
+            // After every event: a key may have changed the layout on screen.
+            self.mouse.follow(self.engine.wants_mouse())?;
         }
     }
 
@@ -255,6 +340,13 @@ impl App {
     }
 
     /// `Ctrl+R`: start or stop recording the raw IQ stream.
+    /// `Ctrl+O`: let the mouse go on a screen that captures it, for
+    /// selecting a number to copy, and take it back.
+    fn is_mouse_key(key: KeyEvent) -> bool {
+        matches!(key.code, KeyCode::Char('o') | KeyCode::Char('O'))
+            && key.modifiers.contains(KeyModifiers::CONTROL)
+    }
+
     fn is_record_key(key: KeyEvent) -> bool {
         matches!(key.code, KeyCode::Char('r') | KeyCode::Char('R'))
             && key.modifiers.contains(KeyModifiers::CONTROL)
@@ -366,6 +458,135 @@ impl App {
         self.unsaved.as_deref()
     }
 
+    /// Start receiving and listen to `mode` at `hz`, as `--listen` asks:
+    /// what was done goes in the log, and a refusal comes back with why.
+    pub fn listen_from_start(&self, mode: &str, hz: u64) -> Result<(), String> {
+        use crate::engine::command::{Command, Reply};
+        use crate::signal::listen::settings::{Demodulation, ListenSetting};
+        let core = self
+            .core
+            .as_ref()
+            .ok_or_else(|| "there is no radio to listen with".to_string())?;
+        let mode = match mode {
+            "am" => Demodulation::Am,
+            "nfm" => Demodulation::Nfm,
+            "wfm" => Demodulation::Wfm,
+            "lsb" => Demodulation::Lsb,
+            "usb" => Demodulation::Usb,
+            "cw" => Demodulation::Cw,
+            other => {
+                return Err(format!(
+                    "{other} is not a mode: am, nfm, wfm, lsb, usb or cw"
+                ))
+            }
+        };
+        if let Reply::Refused { reason } = core.apply(Command::Stream { on: true }) {
+            return Err(reason);
+        }
+        match core.apply(Command::Listen {
+            setting: ListenSetting {
+                mode,
+                hz,
+                bandwidth_hz: None,
+                deemphasis_us: None,
+            },
+        }) {
+            Reply::Applied { detail } => {
+                self.note(format!("Listen: {detail}"));
+                Ok(())
+            }
+            Reply::Refused { reason } => Err(reason),
+        }
+    }
+
+    /// A band's layout came on screen: listen on its start channel in its
+    /// mode and width, unless what is listened to is on the band already.
+    fn open_band(&self, band: &'static crate::signal::listen::bands::Band, hz: Option<u64>) {
+        use crate::engine::command::{Command, Reply};
+        use crate::signal::listen::settings::ListenSetting;
+        let Some(core) = self.core.as_ref() else {
+            return;
+        };
+        if hz.is_some_and(|hz| band.contains(hz as f64)) {
+            return;
+        }
+        let line = match core.apply(Command::Listen {
+            setting: ListenSetting {
+                mode: band.mode,
+                hz: band.start_hz,
+                bandwidth_hz: Some(band.bandwidth_hz),
+                deemphasis_us: None,
+            },
+        }) {
+            Reply::Applied { detail } => format!("Listen: {}: {detail}", band.title),
+            Reply::Refused { reason } => format!("Listen refused: {reason}"),
+        };
+        self.note(line);
+    }
+
+    /// A band watch came on screen, or went: ask the engine to watch its
+    /// band, or nothing.
+    fn watch_band(&self, band: Option<&'static crate::signal::listen::bands::Band>) {
+        use crate::engine::command::{Command, Reply};
+        let Some(core) = self.core.as_ref() else {
+            return;
+        };
+        let line = match core.apply(Command::Watch {
+            band: band.map(|b| b.id.to_string()),
+            at_hz: None,
+        }) {
+            Reply::Applied { detail } => format!("Watch: {detail}"),
+            Reply::Refused { reason } => format!("Watch refused: {reason}"),
+        };
+        self.note(line);
+    }
+
+    /// On amateur band `band`, listen where the screen last did: the
+    /// frequency, the sideband and the width kept for it.
+    fn listen_as_kept(
+        &self,
+        band: &'static crate::signal::listen::bands::Band,
+        kept: &crate::config::HamBandConfig,
+    ) {
+        use crate::engine::command::{Command, Reply};
+        use crate::signal::listen::settings::{Demodulation, ListenSetting};
+        let Some(core) = self.core.as_ref() else {
+            return;
+        };
+        let mode = if kept.sideband == "LSB" {
+            Demodulation::Lsb
+        } else {
+            Demodulation::Usb
+        };
+        let line = match core.apply(Command::Listen {
+            setting: ListenSetting {
+                mode,
+                hz: kept.hz,
+                bandwidth_hz: Some(kept.width),
+                deemphasis_us: None,
+            },
+        }) {
+            Reply::Applied { detail } => format!("Listen: {}: {detail}", band.title),
+            Reply::Refused { reason } => format!("Listen refused: {reason}"),
+        };
+        self.note(line);
+    }
+
+    /// Ask the engine to watch airport `ident`, or the nearest.
+    fn watch_airport(&self, ident: Option<&'static str>) {
+        use crate::engine::command::{Command, Reply};
+        let Some(core) = self.core.as_ref() else {
+            return;
+        };
+        let line = match core.apply(Command::Airport {
+            ident: ident.map(str::to_string),
+        }) {
+            Reply::Applied { detail } => format!("Airband: {detail}"),
+            Reply::Refused { reason } => format!("Airband refused: {reason}"),
+        };
+        self.note(line);
+    }
+
     /// A line in the app's own log, from outside the event loop.
     pub fn note(&self, line: impl Into<String>) {
         self.state
@@ -442,6 +663,67 @@ impl App {
             .unwrap_or_default();
         ui.section = section;
         ui.active_preset = active_preset.clone();
+        ui.listen_screen = self.engine.lists_panel("listen");
+        let band = self.engine.band().filter(|_| ui.listen_screen);
+        if band.map(|b| b.id) != self.band_opened {
+            self.band_opened = band.map(|b| b.id);
+            ui.listen_step_hz = None;
+            ui.listen_digit = None;
+            if let Some(b) = band {
+                self.open_band(b, m.listen.tuning.map(|t| t.hz));
+            }
+        }
+        ui.listen_band = band;
+        // A band watch on screen watches its band; leaving it stops the
+        // watch, so its feed and its worker cost nothing elsewhere.
+        let shortwave = self.engine.lists_panel("sw_now");
+        let ham = self.engine.lists_panel("ham_now");
+        let chooser = if shortwave {
+            Some(ui.shortwave_choice)
+        } else if ham {
+            // The band chosen; else the layout's, while the radio can tune
+            // it; else the first band it can.
+            let reach = |b: &'static crate::signal::listen::bands::Band| {
+                crate::engine::command::ssb_reach(&m, b).is_ok()
+            };
+            Some(ui.ham_choice.or_else(|| match self.engine.band() {
+                Some(b) if reach(b) => None,
+                _ => crate::signal::listen::bands::ssb().find(|b| reach(b)),
+            }))
+        } else {
+            None
+        };
+        let watched = watched_band(
+            self.engine.band(),
+            self.engine.lists_panel("watch_now"),
+            chooser,
+        );
+        if watched.map(|b| b.id) != self.band_watched {
+            self.band_watched = watched.map(|b| b.id);
+            // The ham screen goes back to where it last listened on the band.
+            let kept = watched
+                .filter(|_| ham)
+                .and_then(|b| ui.ham_tunings.get(b.id).cloned());
+            self.watch_band(watched);
+            if let (Some(b), Some(kept)) = (watched, kept) {
+                self.listen_as_kept(b, &kept);
+            }
+        }
+        ui.watch_band = watched.filter(|_| self.engine.lists_panel("watch_now"));
+        // The airband screen watches its airport the same way; leaving it
+        // for a screen that watches no band stops the watch.
+        ui.airband_screen = self.engine.lists_panel("air_now");
+        let asked = airport_asked(ui.airband_screen, ui.airband_choice);
+        if asked != self.airport_asked {
+            self.airport_asked = asked;
+            match asked {
+                Some(ident) => self.watch_airport(ident),
+                None if watched.is_none() => self.watch_band(None),
+                None => {}
+            }
+        }
+        ui.shortwave_band = watched.filter(|_| shortwave);
+        ui.ham_band = watched.filter(|_| ham);
         ui.preset_names = self.engine.preset_names();
         // The footer names the keys that work right now, and the digits are
         // scoped, so it reads the active section rather than keeping a table.
@@ -468,6 +750,7 @@ impl App {
         let size = terminal.size().unwrap_or_default();
         let size = ratatui::layout::Rect::new(0, 0, size.width, size.height);
         ui.screen_cols = size.width;
+        ui.screen_rows = size.height;
         // The one place the wall clock reaches the panels: the header's RX
         // lamp breathes by it.
         ui.drawn_at_ms = std::time::SystemTime::now()
@@ -636,6 +919,8 @@ impl App {
             display,
             station,
             ft8,
+            doppler,
+            floor,
         ) = {
             let m = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let loaded = RadioConfig {
@@ -658,6 +943,11 @@ impl App {
                 m.pager.view.display.clone(),
                 m.home.settings(),
                 m.ft8.view.settings(),
+                // The terminal chooses no carriers; what the config held, or
+                // monasd wrote, goes back as it was.
+                crate::engine::boot::doppler_block(&m),
+                // The same for the floor's bin width.
+                crate::engine::boot::floor_block(&m),
             )
         };
         let engine = EngineConfig {
@@ -677,6 +967,8 @@ impl App {
             pager: crate::config::PagerSettings { night, display },
             station,
             ft8,
+            doppler,
+            floor,
         };
         let tui = TuiConfig {
             display: DisplayConfig {
@@ -692,6 +984,38 @@ impl App {
             theme: crate::config::ThemeConfig {
                 base: self.theme.name.clone(),
                 ..self.theme_config.clone()
+            },
+            shortwave: crate::config::ShortwaveConfig {
+                band: self
+                    .screen
+                    .ui
+                    .borrow()
+                    .shortwave_choice
+                    .map(|b| b.id.to_string()),
+            },
+            airband: crate::config::AirbandConfig {
+                airport: self.screen.ui.borrow().airband_choice.map(str::to_string),
+            },
+            ham: {
+                let ui = self.screen.ui.borrow();
+                let mut bands = ui.ham_tunings.clone();
+                // Where the screen listens now, if it is on it.
+                let tuning = self
+                    .screen
+                    .m
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .listen
+                    .tuning;
+                if let (Some(b), Some(t)) = (ui.ham_band, tuning) {
+                    if let Some(kept) = crate::app::input::ham_tuning(b, t) {
+                        bands.insert(b.id.to_string(), kept);
+                    }
+                }
+                crate::config::HamConfig {
+                    band: ui.ham_choice.map(|b| b.id.to_string()),
+                    bands,
+                }
             },
             presets: self.user_presets.clone(),
         };
@@ -712,6 +1036,30 @@ impl App {
                 "failed to save config: {save_error:#}; device settings update also failed: {hook_error:#}"
             ),
         }
+    }
+}
+
+/// The airport the airband screen watches: the one chosen, or with none the
+/// nearest (`Some(None)`); off the airband screen, none asked.
+fn airport_asked(
+    airband_screen: bool,
+    choice: Option<&'static str>,
+) -> Option<Option<&'static str>> {
+    airband_screen.then_some(choice)
+}
+
+/// The band a screen watches whole: on a screen whose band is chosen (the
+/// shortwave and ham voice screens, `chooser` holding the choice) the one
+/// chosen, else the layout's; on a band watch the layout's; elsewhere none.
+fn watched_band(
+    layout: Option<&'static crate::signal::listen::bands::Band>,
+    watch_now: bool,
+    chooser: Option<Option<&'static crate::signal::listen::bands::Band>>,
+) -> Option<&'static crate::signal::listen::bands::Band> {
+    match (chooser, watch_now) {
+        (Some(choice), _) => choice.or(layout),
+        (None, true) => layout,
+        (None, false) => None,
     }
 }
 
@@ -757,6 +1105,53 @@ mod tests {
         assert_eq!(got.to_string(), "gone");
         let fmt = backend_error(std::fmt::Error);
         assert_eq!(fmt.kind(), io::ErrorKind::Other);
+    }
+
+    /// **Ctrl+O lets the mouse go, before any handler sees it**: they would
+    /// take it as `o`.
+    #[test]
+    fn the_mouse_key_is_taken_before_the_key_handlers() {
+        let source = include_str!("mod.rs");
+        let run = &source[source.find("pub fn run<").unwrap()..];
+        let mouse = run.find("Self::is_mouse_key(key)").unwrap();
+        let handlers = run.find("input::handle_key(").unwrap();
+        assert!(mouse < handlers, "Ctrl+O would reach the handlers as o");
+        assert!(App::is_mouse_key(KeyEvent::new(
+            KeyCode::Char('o'),
+            KeyModifiers::CONTROL
+        )));
+        assert!(!App::is_mouse_key(KeyEvent::from(KeyCode::Char('o'))));
+    }
+
+    /// **Capture follows the layout, and Ctrl+O's say**: on while asked and
+    /// not let go, switched only when that changes.
+    #[test]
+    fn capture_follows_the_layout_and_the_mouse_key() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static SWITCHES: AtomicUsize = AtomicUsize::new(0);
+        let mut capture = MouseCapture {
+            out: |_| {
+                SWITCHES.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            },
+            ..MouseCapture::new()
+        };
+        capture.follow(false).unwrap();
+        assert!(!capture.on());
+        capture.follow(true).unwrap();
+        capture.follow(true).unwrap();
+        assert!(capture.on());
+        capture.released = true;
+        capture.follow(true).unwrap();
+        assert!(!capture.on(), "let go on a layout that wants it");
+        capture.released = false;
+        capture.follow(false).unwrap();
+        assert!(!capture.on());
+        assert_eq!(
+            SWITCHES.load(Ordering::SeqCst),
+            2,
+            "switched only on a change"
+        );
     }
 
     /// **And it is answered before any handler sees it.** The loop is not
@@ -1614,6 +2009,83 @@ mod tests {
             .recall
             .iter()
             .all(|s| s.is_none()));
+    }
+
+    /// **The shortwave band chosen is kept**: `[shortwave] band` comes back
+    /// as the screen's choice, and an id that is not a shortwave band is no
+    /// choice, so the layout's own 41 m stands.
+    #[test]
+    fn the_shortwave_band_is_remembered() {
+        let choice = |band: Option<&str>| {
+            let mut config = SdrtopConfig::default();
+            config.tui.shortwave.band = band.map(str::to_string);
+            let app = App::assemble(
+                config,
+                None,
+                Arc::new(Mutex::new(SdrMetrics::fixture())),
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+            let id = app.screen.ui.borrow().shortwave_choice.map(|b| b.id);
+            id
+        };
+        assert_eq!(choice(Some("sw_31")), Some("sw_31"));
+        assert_eq!(choice(Some("sw_99")), None);
+        assert_eq!(choice(Some("pmr446")), None);
+        assert_eq!(choice(None), None);
+    }
+
+    /// **The airport chosen is kept**: `[airband] airport` comes back as the
+    /// screen's choice, and an ident OurAirports does not have is no
+    /// choice, so the nearest stands.
+    #[test]
+    fn the_airport_is_remembered() {
+        let choice = |ident: Option<&str>| {
+            let mut config = SdrtopConfig::default();
+            config.tui.airband.airport = ident.map(str::to_string);
+            let app = App::assemble(
+                config,
+                None,
+                Arc::new(Mutex::new(SdrMetrics::fixture())),
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+            let id = app.screen.ui.borrow().airband_choice;
+            id
+        };
+        assert_eq!(choice(Some("LOWW")), Some("LOWW"));
+        assert_eq!(choice(Some("XXXX")), None);
+        assert_eq!(choice(None), None);
+    }
+
+    /// **The airband screen asks for its airport**, the one chosen or the
+    /// nearest, and leaving it asks for none.
+    #[test]
+    fn the_airband_screen_asks_for_its_airport() {
+        assert_eq!(airport_asked(true, Some("LOWW")), Some(Some("LOWW")));
+        assert_eq!(airport_asked(true, None), Some(None));
+        assert_eq!(airport_asked(false, Some("LOWW")), None);
+    }
+
+    /// **The shortwave and ham voice screens watch the band chosen**, else
+    /// their layout's; the PMR446 screen watches its layout's band whatever
+    /// was chosen.
+    #[test]
+    fn the_band_chosen_is_watched_on_the_screens_that_choose() {
+        let band = crate::signal::listen::bands::band;
+        let (sw41, sw31, pmr) = (band("sw_41"), band("sw_31"), band("pmr446"));
+        let (ssb20, ssb40) = (band("ssb_20"), band("ssb_40"));
+        let id = |b: Option<&'static crate::signal::listen::bands::Band>| b.map(|b| b.id);
+        assert_eq!(id(watched_band(sw41, false, Some(sw31))), Some("sw_31"));
+        assert_eq!(id(watched_band(sw41, false, Some(None))), Some("sw_41"));
+        assert_eq!(id(watched_band(ssb20, false, Some(ssb40))), Some("ssb_40"));
+        assert_eq!(id(watched_band(ssb20, false, Some(None))), Some("ssb_20"));
+        assert_eq!(id(watched_band(pmr, true, None)), Some("pmr446"));
+        assert_eq!(id(watched_band(sw41, false, None)), None);
     }
 
     #[test]

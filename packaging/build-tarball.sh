@@ -52,9 +52,14 @@ if [ "$(uname -s)" = Darwin ]; then
     NAME="sdrtop-${VERSION}-${TRIPLE}"
     # A target directory of its own, for the same reason the container has
     # one: a host build never inherits it.
+    # Two builds, not one: built together, cargo would give monasd sdrtop's
+    # sound too, and monasd plays nothing.
     CARGO_TARGET_DIR="$REPO/target/release-$TRIPLE" SDRTOP_COMMIT="$COMMIT" \
         cargo build --release --locked --target "$TRIPLE" \
-        --manifest-path "$REPO/Cargo.toml"
+        --manifest-path "$REPO/Cargo.toml" -p sdrtop --features audio
+    CARGO_TARGET_DIR="$REPO/target/release-$TRIPLE" SDRTOP_COMMIT="$COMMIT" \
+        cargo build --release --locked --target "$TRIPLE" \
+        --manifest-path "$REPO/Cargo.toml" -p monasd
     BIN="$REPO/target/release-$TRIPLE/$TRIPLE/release"
     # Signed ad hoc, on both architectures, both binaries. Apple Silicon runs nothing without
     # a signature and its linker adds one, but the Intel linker does not, and
@@ -120,7 +125,10 @@ exec "$CONTAINER" run --rm --platform linux/amd64 $CONTAINER_USER \
     # Out of the way of the host tree, so a container build never leaves the
     # working copy in a state a later host build inherits.
     export CARGO_TARGET_DIR=/src/target/container
-    cargo build --release --target x86_64-unknown-linux-gnu
+    # sdrtop with local sound, monasd without: built apart, so cargo does not
+    # give monasd the sound it never plays.
+    cargo build --release --target x86_64-unknown-linux-gnu -p sdrtop --features audio
+    cargo build --release --target x86_64-unknown-linux-gnu -p monasd
     # Tested at the supported glibc floor, without native SDR libraries.
     sh packaging/pack-tarball.sh "$NAME" \
         target/container/x86_64-unknown-linux-gnu/release/sdrtop \

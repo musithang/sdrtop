@@ -8,7 +8,7 @@
 pub use monas::config::*;
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 use crate::state::WaterfallPalette;
@@ -26,6 +26,61 @@ fn default_active_preset() -> String {
 /// bottom border that never filled. See [`crate::state::WATERFALL_MIN_ROWS`].
 fn default_waterfall_max_rows() -> usize {
     512
+}
+
+/// `[airband]`: the airport the airband screen was last on, by its
+/// ident (`LOWW`). Written only once one was chosen; without it the screen
+/// watches the airport nearest the station.
+#[derive(Deserialize, Serialize, Clone, Debug, Default, PartialEq)]
+pub struct AirbandConfig {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub airport: Option<String>,
+}
+
+impl AirbandConfig {
+    fn is_default(&self) -> bool {
+        self.airport.is_none()
+    }
+}
+
+/// `[shortwave]`: the band the shortwave screen was last on, by its id
+/// (`sw_31`). Written only once one was chosen.
+#[derive(Deserialize, Serialize, Clone, Debug, Default, PartialEq)]
+pub struct ShortwaveConfig {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub band: Option<String>,
+}
+
+impl ShortwaveConfig {
+    fn is_default(&self) -> bool {
+        self.band.is_none()
+    }
+}
+
+/// `[ham]`: the band the ham voice screen was last on, by its id
+/// (`ssb_40`), and under `[ham.bands.<id>]` where it listened on each band
+/// it has been on. Written only once one was chosen or listened on.
+#[derive(Deserialize, Serialize, Clone, Debug, Default, PartialEq)]
+pub struct HamConfig {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub band: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub bands: BTreeMap<String, HamBandConfig>,
+}
+
+impl HamConfig {
+    fn is_default(&self) -> bool {
+        self.band.is_none() && self.bands.is_empty()
+    }
+}
+
+/// Where the ham voice screen last listened on one band: the dial
+/// frequency, Hz, the sideband (`LSB` or `USB`) and the width, Hz.
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
+pub struct HamBandConfig {
+    pub hz: u64,
+    pub sideband: String,
+    pub width: f64,
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug)]
@@ -125,6 +180,12 @@ pub struct TuiConfig {
     pub display: DisplayConfig,
     #[serde(default)]
     pub theme: ThemeConfig,
+    #[serde(default, skip_serializing_if = "ShortwaveConfig::is_default")]
+    pub shortwave: ShortwaveConfig,
+    #[serde(default, skip_serializing_if = "AirbandConfig::is_default")]
+    pub airband: AirbandConfig,
+    #[serde(default, skip_serializing_if = "HamConfig::is_default")]
+    pub ham: HamConfig,
     /// User-defined layout presets, merged into the built-in set at startup.
     /// A preset here with the same name as a built-in overrides it. Preserved
     /// verbatim across save so hand-written presets survive a quit.
@@ -226,7 +287,7 @@ impl SdrtopConfig {
 }
 
 /// The blocks the terminal writes: how it shows what is measured.
-pub const TUI_BLOCKS: &[&str] = &["display", "theme", "presets"];
+pub const TUI_BLOCKS: &[&str] = &["display", "theme", "shortwave", "airband", "ham", "presets"];
 
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "snake_case")]
@@ -293,9 +354,21 @@ pub struct PresetConfig {
     /// Absent means the card gives only the title and the blurb.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub about: Option<String>,
+
+    /// Whether the terminal captures the mouse while this layout is on the
+    /// screen. Off unless a layout asks, so selecting text with the mouse
+    /// works on every screen that does not use it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mouse: bool,
+
+    /// The band a Listen layout opens on, by its id in
+    /// `signal::listen::bands` ("marine", "pmr446"): its mode, its width and
+    /// its channel grid. Absent means any frequency.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub band: Option<String>,
 }
 
-/// The sixteen built-in layouts, embedded at compile time.
+/// The built-in layouts, embedded at compile time.
 const BUILTIN_PRESETS: &[(&str, &str)] = &[
     ("spectrum", include_str!("config/presets/spectrum.toml")),
     ("waterfall", include_str!("config/presets/waterfall.toml")),
@@ -344,6 +417,24 @@ const BUILTIN_PRESETS: &[(&str, &str)] = &[
         include_str!("config/presets/radio_pocsag.toml"),
     ),
     ("radio_ft8", include_str!("config/presets/radio_ft8.toml")),
+    ("listen", include_str!("config/presets/listen.toml")),
+    ("listen_fm", include_str!("config/presets/listen_fm.toml")),
+    ("listen_air", include_str!("config/presets/listen_air.toml")),
+    (
+        "listen_marine",
+        include_str!("config/presets/listen_marine.toml"),
+    ),
+    (
+        "listen_pmr446",
+        include_str!("config/presets/listen_pmr446.toml"),
+    ),
+    ("listen_sw", include_str!("config/presets/listen_sw.toml")),
+    (
+        "listen_lpd433",
+        include_str!("config/presets/listen_lpd433.toml"),
+    ),
+    ("listen_cb", include_str!("config/presets/listen_cb.toml")),
+    ("listen_ham", include_str!("config/presets/listen_ham.toml")),
     (
         "lab_ft8_signal",
         include_str!("config/presets/lab_ft8_signal.toml"),
@@ -480,6 +571,20 @@ impl LayoutConfig {
         found
     }
 
+    /// Whether the active layout asks for the mouse.
+    pub fn active_wants_mouse(&self) -> bool {
+        self.presets
+            .get(&self.active_preset)
+            .is_some_and(|p| p.mouse)
+    }
+
+    /// The band the active layout opens on, when it names one.
+    pub fn active_band(&self) -> Option<&str> {
+        self.presets
+            .get(&self.active_preset)
+            .and_then(|p| p.band.as_deref())
+    }
+
     pub fn active_panels(&self) -> &[PanelSpec] {
         self.presets
             .get(&self.active_preset)
@@ -547,7 +652,9 @@ panels = [
     #[test]
     fn no_builtin_preset_names_a_key_that_is_never_read() {
         const PANEL_KEYS: &[&str] = &["name", "position", "height", "width_pct"];
-        const PRESET_KEYS: &[&str] = &["panels", "section", "slot", "title", "blurb", "about"];
+        const PRESET_KEYS: &[&str] = &[
+            "panels", "section", "slot", "title", "blurb", "about", "mouse", "band",
+        ];
 
         for (name, text) in BUILTIN_PRESETS {
             let value: toml::Value =
@@ -577,7 +684,7 @@ panels = [
         // This is what makes `parse_builtin`'s `expect` safe: the text is compiled
         // in, so it cannot differ between here and the shipped binary.
         let cfg = LayoutConfig::default_config();
-        assert_eq!(cfg.presets.len(), 33, "thirty-three built-ins");
+        assert_eq!(cfg.presets.len(), 42, "forty-two built-ins");
         assert_eq!(cfg.active_preset, DEFAULT_PRESET);
         for (name, preset) in &cfg.presets {
             assert!(!preset.panels.is_empty(), "{name} lists no panels");
@@ -647,7 +754,7 @@ panels = [
             "a new name should be added"
         );
         assert_eq!(cfg.presets["nightwatch"].panels.len(), 3);
-        assert_eq!(cfg.presets.len(), 34, "added, not replaced");
+        assert_eq!(cfg.presets.len(), 43, "added, not replaced");
         // And every built-in is still there.
         assert!(cfg.presets.contains_key("lab_signal"));
         let _ = std::fs::remove_dir_all(&dir);
@@ -658,7 +765,7 @@ panels = [
         let dir = presets_dir_with("replace", &[("lab_iq", A_LAYOUT)]);
         let cfg = LayoutConfig::with_user_presets(&HashMap::new(), Some(&dir));
         assert_eq!(cfg.presets["lab_iq"].panels.len(), 3, "the file should win");
-        assert_eq!(cfg.presets.len(), 33, "replaced, not added");
+        assert_eq!(cfg.presets.len(), 42, "replaced, not added");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -717,8 +824,8 @@ panels = [
         assert!(!cfg.presets.contains_key("README"), "only .toml is read");
         assert_eq!(
             cfg.presets.len(),
-            34,
-            "thirty-three built-ins plus the one good file"
+            43,
+            "forty-two built-ins plus the one good file"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -729,14 +836,14 @@ panels = [
             LayoutConfig::with_user_presets(&HashMap::new(), None)
                 .presets
                 .len(),
-            33
+            42
         );
         let missing = std::env::temp_dir().join("sdrtop-presets-that-do-not-exist");
         assert_eq!(
             LayoutConfig::with_user_presets(&HashMap::new(), Some(&missing))
                 .presets
                 .len(),
-            33
+            42
         );
     }
 
@@ -1426,12 +1533,15 @@ panels = [{ name = "spectrum", position = "body" }]
         assert_eq!(
             keys,
             [
+                "airband",
                 "display",
+                "ham",
                 "monasd",
                 "net",
                 "presets",
                 "radio",
                 "record",
+                "shortwave",
                 "somebody_else",
                 "sweep",
                 "theme",
@@ -1447,6 +1557,31 @@ panels = [{ name = "spectrum", position = "body" }]
     /// off the structs' source, so a block added to a struct and not to its
     /// list fails here. The engine's struct is held to [`ENGINE_BLOCKS`] by
     /// its own crate's test.
+    /// `[airband]` keeps the airport chosen, and is written only once one
+    /// is.
+    #[test]
+    fn the_airband_block_round_trips() {
+        let mut cfg = TuiConfig::default();
+        assert!(!toml::to_string(&cfg).unwrap().contains("[airband]"));
+        cfg.airband.airport = Some("LOWW".into());
+        let text = toml::to_string(&cfg).unwrap();
+        assert!(text.contains("[airband]"), "{text}");
+        let back: TuiConfig = toml::from_str(&text).unwrap();
+        assert_eq!(back.airband.airport.as_deref(), Some("LOWW"));
+    }
+
+    /// `[shortwave]` keeps the band chosen, and is written only once one is.
+    #[test]
+    fn the_shortwave_block_round_trips() {
+        let mut cfg = TuiConfig::default();
+        assert!(!toml::to_string(&cfg).unwrap().contains("[shortwave]"));
+        cfg.shortwave.band = Some("sw_31".into());
+        let text = toml::to_string(&cfg).unwrap();
+        assert!(text.contains("[shortwave]"), "{text}");
+        let back: TuiConfig = toml::from_str(&text).unwrap();
+        assert_eq!(back.shortwave.band.as_deref(), Some("sw_31"));
+    }
+
     #[test]
     fn every_block_has_one_owner() {
         let mut tui = blocks_of("TuiConfig");

@@ -16,7 +16,12 @@ readme = "README.md"
 # The test fixtures other crates' tests build on: a state to draw panels
 # from, a test radio, the native backends' test support. Switched on only
 # from `[dev-dependencies]`, so no release build carries them.
-testing = ["monas-ble/testing", "monas-bt/testing", "monas-dsp/testing", "monas-ft8/testing", "monas-pocsag/testing", "monas-wifi/testing"]
+# Local playback through the system's sound (cpal). On Linux it links
+# libasound, so it is off unless a front end asks: sdrtop asks by default,
+# monasd never does. Built together in one workspace build, monasd gets it
+# too, which is why the release builds the two apart.
+audio = ["dep:cpal"]
+testing = ["monas-ble/testing", "monas-bt/testing", "monas-dsp/testing", "monas-ft8/testing", "monas-pocsag/testing", "monas-rds/testing", "monas-wifi/testing"]
 
 [dependencies]
 monas-ble.workspace = true
@@ -39,6 +44,7 @@ rustfft.workspace = true
 num-complex.workspace = true
 libloading.workspace = true
 serialport.workspace = true
+cpal = { workspace = true, optional = true }
 
 [dev-dependencies]
 # The building blocks' test kit, for this crate's own tests: a dependency's
@@ -48,4 +54,5 @@ monas-bt = { workspace = true, features = ["testing"] }
 monas-dsp = { workspace = true, features = ["testing"] }
 monas-ft8 = { workspace = true, features = ["testing"] }
 monas-pocsag = { workspace = true, features = ["testing"] }
+monas-rds = { workspace = true, features = ["testing"] }
 monas-wifi = { workspace = true, features = ["testing"] }

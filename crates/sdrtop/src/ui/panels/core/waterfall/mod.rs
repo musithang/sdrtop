@@ -137,6 +137,38 @@ impl Panel for WaterfallPanel {
             .tag_if(wf.scroll_offset > 0, Tag::Scroll(wf.scroll_offset))
     }
 
+    /// The grid means the frequency each column draws: the one a cursor at
+    /// that frequency is drawn in.
+    fn hit(
+        &self,
+        area: Rect,
+        bond: Bond,
+        column: u16,
+        row: u16,
+        state: &crate::ui::View<'_>,
+        focused: bool,
+    ) -> Option<crate::ui::panel::Target> {
+        let inner = match bond {
+            Bond::None => area,
+            _ => chrome::deck_block(Color::Reset).inner(area),
+        };
+        let plot = Grid::of(inner, focused).plot;
+        let at = ratatui::layout::Position { x: column, y: row };
+        if !plot.contains(at) {
+            return None;
+        }
+        let instrument = crate::ui::panels::radio::listen::instrument_window(state);
+        let window = top_columns(&state.waterfall, plot, instrument)?.window;
+        let frac = ((column - plot.x) as f64 + 0.5) / plot.width as f64;
+        Some(crate::ui::panel::Target::Frequency(
+            window.left_hz + frac * window.span_hz,
+        ))
+    }
+
+    fn takes_mouse(&self) -> bool {
+        true
+    }
+
     /// The lower half of the spectrum-over-waterfall instrument.
     fn bonding(&self) -> Option<Bonding> {
         Some(Bonding {
@@ -167,7 +199,18 @@ impl Panel for WaterfallPanel {
         focused: bool,
     ) {
         let border = frame::frame_color(&self.chrome(state), state, focused, theme);
-        contents(f, area, state, theme, focused, Bond::None, area, border);
+        let instrument = crate::ui::panels::radio::listen::instrument_window(state);
+        contents(
+            f,
+            area,
+            state,
+            theme,
+            focused,
+            Bond::None,
+            area,
+            border,
+            instrument,
+        );
     }
 }
 
@@ -199,7 +242,10 @@ fn render(
     let inner = block.inner(area);
     f.render_widget(block, area);
     chrome::corner_accents(f, area, border);
-    contents(f, inner, state, theme, focused, bond, area, border);
+    let instrument = crate::ui::panels::radio::listen::instrument_window(state);
+    contents(
+        f, inner, state, theme, focused, bond, area, border, instrument,
+    );
 }
 
 /// The grid and its axes, drawn into whatever inner rect the caller carved.
@@ -216,6 +262,7 @@ fn contents(
     bond: Bond,
     outer: Rect,
     border: Color,
+    instrument: (usize, Option<f64>),
 ) {
     let bonded = bond == Bond::Above;
     let wf = &state.waterfall;
@@ -245,39 +292,20 @@ fn contents(
             .min(buf.rows.len().saturating_sub(approx_content_h * 2) / 2),
     };
 
-    // In focus mode one row goes to the readout, as on the spectrum.
-    let (content, indicator) = if focused && inner.height > 2 {
-        let split = Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([Constraint::Min(1), Constraint::Length(1)])
-            .split(inner);
-        (split[0], Some(split[1]))
-    } else {
-        (inner, None)
-    };
-
-    // The grid starts after the dB gutter, at the same x as the spectrum's plot.
-    let plot = Rect {
-        x: content.x + DB_COL,
-        y: content.y,
-        width: content.width.saturating_sub(DB_COL),
-        height: content.height,
-    };
+    let Grid {
+        content,
+        indicator,
+        plot,
+    } = Grid::of(inner, focused);
     if plot.width == 0 {
         return;
     }
     let cols = plot.width as usize;
+    let skip_data = skip_data(wf, plot);
 
-    // Two data rows occupy each character row
-    let data_rows = plot.height as usize * 2;
-    let max_scroll = buf.rows.len().saturating_sub(data_rows) / 2;
-    let skip_data = wf.scroll_offset.min(max_scroll) * 2;
-
-    let columns_for_row = |row_bins| columns_for_row(wf, row_bins, cols);
-    let columns = buf
-        .rows
-        .get(skip_data)
-        .and_then(|(_, row)| columns_for_row(row.len()));
+    let columns_for_row =
+        |row: &crate::state::WaterfallRow| columns_for_row(wf, row, cols, instrument);
+    let columns = top_columns(wf, plot, instrument);
     let window = columns
         .as_ref()
         .map(|columns| Window {
@@ -300,6 +328,23 @@ fn contents(
             .then(|| ((frac * cols as f64) as usize).min(cols - 1))
     });
 
+    // On the Listen screen the colours run from the band's noise to its
+    // strongest station, whatever the radio's gain put them at: there is
+    // one band to look at, and the fixed scale spent most of its colours on
+    // levels nothing on it reached.
+    let (db_min, db_max) = instrument
+        .1
+        .and_then(|_| {
+            cells::fitted_range(
+                &buf.rows,
+                columns_for_row,
+                skip_data,
+                plot.height as usize * 2,
+                cols,
+            )
+        })
+        .unwrap_or((wf.db_min, wf.db_max));
+
     cells::draw(
         f,
         plot,
@@ -307,11 +352,34 @@ fn contents(
         columns_for_row,
         cursor_col,
         skip_data,
-        wf.db_min,
-        wf.db_max,
+        db_min,
+        db_max,
         wf.palette,
         theme,
     );
+
+    // On the Listen screen the passband's edges carry down the waterfall,
+    // so a station drifting out of it shows.
+    if let (Some(_), Some(t)) = (instrument.1, state.listen.tuning) {
+        let col = |hz: f64| {
+            let frac = (hz - window.left_hz) / window.bw;
+            (0.0..=1.0)
+                .contains(&frac)
+                .then(|| plot.x + ((frac * cols as f64) as u16).min(plot.width - 1))
+        };
+        let (low, high) = t.mode.passband_hz(t.bandwidth_hz);
+        let buf = f.buffer_mut();
+        for (at, ch) in [
+            (col(t.hz as f64 + low), '▏'),
+            (col(t.hz as f64 + high), '▕'),
+        ] {
+            if let Some(x) = at {
+                for y in plot.top()..plot.bottom() {
+                    buf[(x, y)].set_char(ch).set_fg(theme.border_focused);
+                }
+            }
+        }
+    }
 
     // Bonded, the spectrum above already carries the band plan; twice is noise.
     if !bonded {
@@ -325,8 +393,8 @@ fn contents(
             width: DB_COL,
             ..content
         },
-        wf.db_min,
-        wf.db_max,
+        db_min,
+        db_max,
         wf.palette,
         theme,
     );
@@ -345,22 +413,111 @@ fn contents(
     }
 }
 
+/// Where the grid goes in the panel's inner rect.
+struct Grid {
+    /// The grid with its dB gutter.
+    content: Rect,
+    /// The readout row, in focus mode.
+    indicator: Option<Rect>,
+    /// The grid itself, after the gutter: at the same x as the spectrum's
+    /// plot.
+    plot: Rect,
+}
+
+impl Grid {
+    /// In focus mode one row goes to the readout, as on the spectrum.
+    fn of(inner: Rect, focused: bool) -> Grid {
+        let (content, indicator) = if focused && inner.height > 2 {
+            let split = Layout::default()
+                .direction(Direction::Vertical)
+                .constraints([Constraint::Min(1), Constraint::Length(1)])
+                .split(inner);
+            (split[0], Some(split[1]))
+        } else {
+            (inner, None)
+        };
+        let plot = Rect {
+            x: content.x + DB_COL,
+            y: content.y,
+            width: content.width.saturating_sub(DB_COL),
+            height: content.height,
+        };
+        Grid {
+            content,
+            indicator,
+            plot,
+        }
+    }
+}
+
+/// The data rows scrolled past at the top of `plot`: two data rows to a
+/// character row.
+fn skip_data(wf: &crate::state::WaterfallState, plot: Rect) -> usize {
+    let data_rows = plot.height as usize * 2;
+    let max_scroll = wf.buffer.rows.len().saturating_sub(data_rows) / 2;
+    wf.scroll_offset.min(max_scroll) * 2
+}
+
+/// The columns of the row the grid starts at, which the ruler and the
+/// cursor are drawn by.
+fn top_columns(
+    wf: &crate::state::WaterfallState,
+    plot: Rect,
+    window: (usize, Option<f64>),
+) -> Option<Columns> {
+    wf.buffer
+        .rows
+        .get(skip_data(wf, plot))
+        .and_then(|row| columns_for_row(wf, row, plot.width as usize, window))
+}
+
+/// The columns of `row` over `cols` columns, under the instrument's window
+/// (a zoom, and the frequency it centres on, if any).
+///
+/// The window is the spectrum's, from the newest frame; a row measured on
+/// another axis (the radio has moved since, or its rate changed) reads the
+/// bins under each column's own hertz, so what it caught stays where it
+/// was on the air.
 fn columns_for_row(
     wf: &crate::state::WaterfallState,
-    row_bins: usize,
+    row: &crate::state::WaterfallRow,
     cols: usize,
+    (zoom, focus): (usize, Option<f64>),
 ) -> Option<Columns> {
-    let (axis, window) = match wf.last_fft.as_ref() {
-        Some(frame) => (
-            frame.bin_axis,
-            frame.window_for_bins(row_bins, wf.hz_zoom as usize)?,
-        ),
-        None => {
-            let axis = crate::state::BinAxis::FftBins;
-            (axis, axis.window(0, 1.0, row_bins, wf.hz_zoom as usize)?)
-        }
+    let row_bins = row.1.len();
+    let Some(frame) = wf.last_fft.as_ref() else {
+        let axis = crate::state::BinAxis::FftBins;
+        return Some(Columns::new(
+            axis.window(0, 1.0, row_bins, zoom)?,
+            cols,
+            axis,
+        ));
     };
-    Some(Columns::new(window, cols, axis))
+    let own = || {
+        Some(Columns::new(
+            frame.window_for_bins_at(row_bins, zoom, focus)?,
+            cols,
+            frame.bin_axis,
+        ))
+    };
+    let Some(axis) = row.2 else {
+        return own();
+    };
+    let frame_bins = frame.bins_dbfs.len();
+    let same = row_bins == frame_bins
+        && axis.start_hz == frame.axis_start_hz
+        && axis.span_hz == frame.sample_rate;
+    if same || frame.bin_axis != crate::state::BinAxis::FftBins || row_bins == 0 {
+        return own();
+    }
+    let window = frame.window_for_bins_at(frame_bins, zoom, focus)?;
+    Some(Columns::remapped(
+        window,
+        cols,
+        axis.start_hz,
+        axis.span_hz / row_bins as f64,
+        row_bins,
+    ))
 }
 
 #[cfg(test)]
@@ -378,12 +535,103 @@ mod tests {
         frame.bins_dbfs = Arc::new(vec![-90.0; 1024]);
         assert!(!state.waterfall.buffer.push(&frame.bins_dbfs));
 
-        let columns = columns_for_row(&state.waterfall, old_row.len(), 64).unwrap();
+        let old = (std::time::Instant::now(), old_row, None);
+        let columns = columns_for_row(
+            &state.waterfall,
+            &old,
+            64,
+            (state.waterfall.hz_zoom as usize, None),
+        )
+        .unwrap();
         assert_eq!(columns.window.first_bin, 96);
         assert_eq!(columns.window.bin_count, 64);
         assert_eq!(columns.range(0), (96, 97));
         assert_eq!(columns.range(63), (159, 160));
-        assert!(columns_for_row(&state.waterfall, 0, 64).is_none());
+        assert!(columns_for_row(
+            &state.waterfall,
+            &(std::time::Instant::now(), Arc::new(Vec::new()), None),
+            64,
+            (state.waterfall.hz_zoom as usize, None)
+        )
+        .is_none());
+    }
+
+    /// The column a row draws bin `hot` in, on the drawn window.
+    fn column_of(
+        wf: &crate::state::WaterfallState,
+        row: &crate::state::WaterfallRow,
+        hot: usize,
+    ) -> usize {
+        let columns = columns_for_row(wf, row, 128, (1, None)).unwrap();
+        (0..128)
+            .find(|&c| {
+                let (lo, hi) = columns.range(c);
+                (lo..hi).contains(&hot)
+            })
+            .expect("the bin is on screen")
+    }
+
+    /// A carrier that stayed put while the radio moved stays in its column
+    /// down the history: the older row is drawn on its own axis.
+    #[test]
+    fn a_row_from_before_a_retune_is_drawn_where_it_was_measured() {
+        let state = crate::state::SdrMetrics::fixture().with_carrier(0.0, 70.0);
+        let wf = state.waterfall;
+        let frame = wf.last_fft.clone().unwrap();
+        let n = frame.bins_dbfs.len();
+        let bin_hz = frame.sample_rate / n as f64;
+        let now = crate::state::RowAxis {
+            start_hz: frame.axis_start_hz,
+            span_hz: frame.sample_rate,
+        };
+        // Before the retune the radio sat 32 bins higher, so the carrier at
+        // bin 100 now was at bin 68 then.
+        let before = crate::state::RowAxis {
+            start_hz: frame.axis_start_hz + 32.0 * bin_hz,
+            ..now
+        };
+        let row = |axis| {
+            (
+                std::time::Instant::now(),
+                Arc::new(vec![-120.0f32; n]),
+                Some(axis),
+            )
+        };
+        assert_eq!(
+            column_of(&wf, &row(now), 100),
+            column_of(&wf, &row(before), 68)
+        );
+    }
+
+    /// The same after a new sample rate: an older row at twice the span puts
+    /// the carrier where it was in hertz, not where its bin index falls.
+    #[test]
+    fn a_row_from_before_a_rate_change_is_drawn_where_it_was_measured() {
+        let state = crate::state::SdrMetrics::fixture().with_carrier(0.0, 70.0);
+        let wf = state.waterfall;
+        let frame = wf.last_fft.clone().unwrap();
+        let n = frame.bins_dbfs.len();
+        let now = crate::state::RowAxis {
+            start_hz: frame.axis_start_hz,
+            span_hz: frame.sample_rate,
+        };
+        let centre = frame.axis_start_hz + frame.sample_rate / 2.0;
+        let wide = crate::state::RowAxis {
+            start_hz: centre - frame.sample_rate,
+            span_hz: frame.sample_rate * 2.0,
+        };
+        let row = |axis| {
+            (
+                std::time::Instant::now(),
+                Arc::new(vec![-120.0f32; n]),
+                Some(axis),
+            )
+        };
+        // A quarter of the way up the narrow span is three eighths of the wide.
+        assert_eq!(
+            column_of(&wf, &row(now), n / 4),
+            column_of(&wf, &row(wide), 3 * n / 8)
+        );
     }
 
     #[test]
@@ -399,10 +647,10 @@ mod tests {
         wf.buffer.rows.clear();
         wf.buffer
             .rows
-            .push_back((std::time::Instant::now(), Arc::new(top)));
+            .push_back((std::time::Instant::now(), Arc::new(top), None));
         wf.buffer
             .rows
-            .push_back((std::time::Instant::now(), Arc::new(bottom)));
+            .push_back((std::time::Instant::now(), Arc::new(bottom), None));
         let mut terminal = Terminal::new(TestBackend::new(64, 1)).unwrap();
         let theme = crate::theme::Theme::sdr();
         terminal
@@ -411,7 +659,7 @@ mod tests {
                     f,
                     Rect::new(0, 0, 64, 1),
                     &wf.buffer.rows,
-                    |n| columns_for_row(&wf, n, 64),
+                    |r| columns_for_row(&wf, r, 64, (wf.hz_zoom as usize, None)),
                     None,
                     0,
                     wf.db_min,
@@ -436,9 +684,43 @@ mod tests {
         frame.sample_rate = 3.0;
         frame.bins_dbfs = Arc::new(vec![-90.0; 4]);
 
-        let columns = columns_for_row(&state.waterfall, 4, 4).unwrap();
+        let row = (std::time::Instant::now(), Arc::new(vec![-90.0; 4]), None);
+        let columns = columns_for_row(
+            &state.waterfall,
+            &row,
+            4,
+            (state.waterfall.hz_zoom as usize, None),
+        )
+        .unwrap();
         assert_eq!(columns.window.left_hz, 100_000.0);
         assert_eq!(columns.window.left_hz + columns.window.span_hz, 100_003.0);
+    }
+
+    /// On the Listen screen the legend, and so the colours, run over what the
+    /// band holds rather than the fixed scale; elsewhere the fixed scale stays.
+    #[test]
+    fn on_the_listen_screen_the_colours_fit_the_band() {
+        let m = crate::ui::panels::radio::listen::sample::listening();
+        let gutter = |listen_screen| {
+            let ui = crate::ui::UiState {
+                listen_screen,
+                ..Default::default()
+            };
+            let view = crate::ui::View::new(&m, &ui);
+            crate::ui::fixture::draw_view(WaterfallPanel, 100, 20, &view)
+                .iter()
+                .skip(1)
+                .take(18)
+                .flat_map(|row| {
+                    row.chars()
+                        .skip(1)
+                        .take(DB_COL as usize)
+                        .collect::<Vec<_>>()
+                })
+                .collect::<String>()
+        };
+        assert!(gutter(false).contains("-120"), "{}", gutter(false));
+        assert!(!gutter(true).contains("-120"), "{}", gutter(true));
     }
 
     #[test]

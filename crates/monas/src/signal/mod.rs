@@ -2,8 +2,11 @@
 // Copyright (C) 2026 MusiThang <viktor.laszlo92@protonmail.com>
 
 pub mod demod;
+pub mod doppler;
 pub mod fft;
+pub mod floor;
 pub mod ft8;
+pub mod listen;
 pub mod net;
 pub mod noise_slope;
 pub mod pocsag;
@@ -11,6 +14,7 @@ pub mod power;
 pub mod reference;
 pub mod retune;
 pub mod rf_calc;
+pub mod watch;
 
 /// The Bluetooth LE receivers and measurements, under their old name.
 pub use monas_ble as ble;

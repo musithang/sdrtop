@@ -65,7 +65,15 @@ impl App {
         )?;
 
         // The terminal keeps its run for the life of the process.
-        let _run = crate::engine::start::run(&state, &device, &rx_ctx, feeds, bt_channels);
+        let run = crate::engine::start::run(&state, &device, &rx_ctx, feeds, bt_channels);
+        // And plays what is listened to through the speakers, with nothing
+        // to set: the engine opens the default output while something is
+        // listened to, and says why when it cannot.
+        drop(monas::audio::speakers::follow(
+            Arc::clone(&state),
+            run.sound(),
+        ));
+        let _run = run;
 
         Ok(app)
     }
@@ -186,6 +194,36 @@ impl App {
             if !m.observer.active {
                 ui.recall = crate::ui::recall_from_hz(cfg.engine.radio.recall_hz);
             }
+            // The airport last chosen, when OurAirports still has it.
+            ui.airband_choice = cfg
+                .tui
+                .airband
+                .airport
+                .as_deref()
+                .and_then(crate::ui::panels::radio::airband::airport_ident);
+            // The shortwave band last chosen, when it still is one.
+            ui.shortwave_choice = cfg
+                .tui
+                .shortwave
+                .band
+                .as_deref()
+                .and_then(crate::signal::listen::bands::band)
+                .filter(|b| !crate::signal::listen::bands::pieces(b).is_empty());
+            // The amateur band last chosen, and where it listened on each,
+            // when they still are amateur bands.
+            let ssb = |id: &str| {
+                crate::signal::listen::bands::band(id)
+                    .filter(|b| crate::signal::watch::worker::is_ssb(b))
+            };
+            ui.ham_choice = cfg.tui.ham.band.as_deref().and_then(ssb);
+            ui.ham_tunings = cfg
+                .tui
+                .ham
+                .bands
+                .iter()
+                .filter(|(id, _)| ssb(id).is_some())
+                .map(|(id, t)| (id.clone(), t.clone()))
+                .collect();
         }
 
         let core = device
@@ -201,6 +239,7 @@ impl App {
             events: EventStream::new(Duration::from_millis(33)),
             show_footer: true,
             unsaved: None,
+            mouse: crate::app::MouseCapture::new(),
             deck_shown: false,
             engine,
             theme,
@@ -216,6 +255,9 @@ impl App {
             record_config: cfg.engine.record.clone(),
             recorder: None,
             end_answered: false,
+            band_opened: None,
+            band_watched: None,
+            airport_asked: None,
             user_presets: cfg.tui.presets,
         })
     }

@@ -67,14 +67,27 @@ pub use panels::lab::ft8::sensitivity::Ft8SensitivityPanel;
 pub use panels::lab::ft8::skip::Ft8SkipPanel;
 pub use panels::lab::ft8::slots::Ft8SlotsPanel;
 pub use panels::lab::ft8::track::Ft8TrackPanel;
+pub use panels::radio::airband::{
+    AirBandPanel, AirDeskPanel, AirNowPanel, AirOversPanel, AirTalkPanel,
+};
 pub use panels::radio::ft8::band::Ft8BandPanel;
 pub use panels::radio::ft8::card::Ft8CardPanel;
 pub use panels::radio::ft8::cycles::Ft8CyclesPanel;
 pub use panels::radio::ft8::decodes::Ft8DecodesPanel;
 pub use panels::radio::ft8::map::Ft8MapPanel;
+pub use panels::radio::ham::{
+    HamBandsPanel, HamBeaconsPanel, HamNowPanel, HamVoicesPanel, HamWaterfallPanel,
+};
+pub use panels::radio::listen::{ListenDialPanel, ListenPanel, ListenSoundPanel};
 pub use panels::radio::pager::card::PagerCardPanel;
 pub use panels::radio::pager::face::PagerFacePanel;
 pub use panels::radio::pager::inbox::PagerInboxPanel;
+pub use panels::radio::shortwave::{
+    SwBandPanel, SwBandsPanel, SwClockPanel, SwNowPanel, SwStationsPanel,
+};
+pub use panels::radio::watch::{
+    WatchActivityPanel, WatchBandPanel, WatchCallsPanel, WatchNowPanel,
+};
 
 pub use panels::lab::adc_loading::AdcLoadingPanel;
 pub use panels::lab::bars::{LabBannerPanel, LabMarkerPanel};

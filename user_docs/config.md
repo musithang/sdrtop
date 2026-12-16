@@ -73,6 +73,20 @@ window = "15 min"          # this cycle, 15 min, 1 h or session
 this_band = true
 long_path = true           # the long way round to the chosen station
 
+[shortwave]
+band = "sw_31"             # the band the shortwave screen was last on
+
+[airband]
+airport = "LOWW"           # the airport the airband screen was last on
+
+[ham]
+band = "ssb_40"            # the band the ham voice screen was last on
+
+[ham.bands.ssb_40]         # where it listened on 40 m
+hz       = 7145000
+sideband = "LSB"
+width    = 2700.0
+
 [record]
 max_seconds = 60.0         # an IQ recording stops at whichever limit comes first
 max_gb      = 4.0          # see recording.md
@@ -120,6 +134,25 @@ unless set to `true`. Only what differs from the
 default is written, so a map you never touched leaves no block. A word sdrtop
 does not know (`window = "fortnight"`) is said in the log at start and left at
 its default; the rest of the block still counts.
+
+**`[shortwave]`** is the band the shortwave screen was last on, by its id
+(`sw_49`, `sw_41`, `sw_31` and so on), written once you have picked one with
+the arrows or a click. A band your region doesn't have still opens, since
+the id is all sdrtop keeps; an id that isn't a shortwave band at all is
+ignored and the screen opens on 41 m.
+
+**`[ham]`** is the band the ham voice screen was last on, by its id
+(`ssb_160`, `ssb_80`, `ssb_40` and so on up to `ssb_2` and `ssb_70`), and under
+`[ham.bands.<id>]` where it listened on each band it has been on: the
+frequency in Hz, `LSB` or `USB`, and the width in Hz. They are written as
+you go; an id that isn't an amateur band is ignored, and without a band the
+screen opens on 20 m, or on the first band your radio can tune.
+
+**`[airband]`** is the airport the airband screen was last on, by its
+ident as OurAirports lists it (`LHBP`, `LOWW`), written once you have
+picked one with the arrows or a click. Without it the screen watches the
+airport nearest your position; an ident OurAirports doesn't have is
+ignored, and the nearest stands.
 
 **`[radio.boost]`** remembers the front end boost (`a`) per radio, under the
 name the header shows, so a HackRF you left with its amp on does not hand
@@ -303,7 +336,7 @@ added by hand, or one a newer version wrote, survives either of them.
 | Blocks | Whose | Written by |
 |---|---|---|
 | `[radio]`, `[sweep]`, `[net]`, `[record]`, `[pager]`, `[station]`, `[ft8]`, `[tinysa]`, `[airspy]`, `[airspyhf]`, `[sdrplay]`, `[plutosky]` | the engine's: the radio and what it measures with | sdrtop on `q`, monasd when it stops |
-| `[display]`, `[theme]`, `[presets.*]` | the terminal's: how it shows things | sdrtop on `q` |
+| `[display]`, `[theme]`, `[shortwave]`, `[airband]`, `[ham]`, `[presets.*]` | the terminal's: how it shows things | sdrtop on `q` |
 | `[monasd]` | yours | nobody; you edit it |
 
 So a monasd that ran all week in the attic can't reset your layout, and an
@@ -313,7 +346,8 @@ monasd starts there next time, and the other way round.
 
 The `[monasd]` block holds `listen` (the address it serves on, `host:port`),
 `token` (what a client off this machine has to present; required for anything
-but loopback) and `mode` (what it computes, by a view's name). A flag on
+but loopback), `mode` (what it computes, by a view's name) and `job`
+(`occupancy` logs the 2.4 GHz band a minute at a time). A flag on
 monasd's command line wins over the file. The [monasd page](monasd.md) has the
 rest.
 

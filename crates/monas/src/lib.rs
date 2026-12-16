@@ -17,6 +17,7 @@
 // such link, and a broken one fails the doc build as it always did.
 #![allow(rustdoc::private_intra_doc_links)]
 
+pub mod audio;
 pub mod config;
 pub mod engine;
 pub mod export;
@@ -24,5 +25,6 @@ pub mod geo;
 pub mod hardware;
 pub mod host;
 pub mod signal;
+pub mod sked;
 pub mod state;
 pub mod tasks;

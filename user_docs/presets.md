@@ -23,7 +23,9 @@ name as a built-in (`command_rail`, `spectrum`, `waterfall`,
 `lab_sweep`, `micro_main`, `micro_signal`, `micro_gain`, `micro_health`,
 `micro_sweep`, `net`, `net_survey`, `net_census`, `net_ble`, `net_bt`,
 `net_piconet`, `net_bench`, `net_connection`, `net_coded`, `wifi_survey`,
-`wifi_frames`, `wifi_airtime`, `radio_pocsag`, `radio_ft8`, `lab_ft8_signal`, `lab_ft8_band`, `lab_ft8_receiver`, `observer`) and your version replaces it, so the number key that
+`wifi_frames`, `wifi_airtime`, `radio_pocsag`, `radio_ft8`, `listen`, `listen_fm`,
+`listen_air`, `listen_marine`, `listen_sw`, `listen_pmr446`, `listen_lpd433`, `listen_cb`,
+`listen_ham`, `lab_ft8_signal`, `lab_ft8_band`, `lab_ft8_receiver`, `observer`) and your version replaces it, so the number key that
 opens it now opens your layout. Those names are the whole list; a name that isn't
 on it is a new preset, which appears in the menu automatically rather than taking
 over a key.
@@ -60,11 +62,13 @@ panels  = [ ... ]   # exactly as above
 
 | Field | What it does |
 |-------|--------------|
-| `section` | Which group it belongs to, by id: `command_rail` (**Spectrum**), `sweep` (**Sweep**), `lab` (**Receiver**), `micro` (**Compact**), `net` (**Overview**), `le` (**Low Energy**), `classic` (**Classic**), `coded` (**Long range**), `wifi_channel` (**Channel**), `pocsag` (**POCSAG**, under Radio), `ft8` (**FT8**, under Radio), `ft8_lab` (**FT8**, under Lab › Measure a mode), or a name of your own, which becomes a group under **Lab › Other**. The ids are older than the names and stay as they are, so a preset written for an earlier sdrtop still lands in the right place. `hidden` keeps it out of the menu entirely |
+| `section` | Which group it belongs to, by id: `command_rail` (**Spectrum**), `sweep` (**Sweep**), `lab` (**Receiver**), `micro` (**Compact**), `net` (**Overview**), `le` (**Low Energy**), `classic` (**Classic**), `coded` (**Long range**), `wifi_channel` (**Channel**), `pocsag` (**POCSAG**, under Radio), `ft8` (**FT8**, under Radio), `ft8_lab` (**FT8**, under Lab › Measure a mode), `listen` (**Any frequency**, under Radio › Listen), `listen_fm`, `listen_air`, `listen_marine` (**FM broadcast**, **Aviation**, **Marine**, under Radio › Listen), `listen_ham` (**Ham bands**), `listen_walkie` (**Walkie-talkies**), or a name of your own, which becomes a group under **Lab › Other**. The ids are older than the names and stay as they are, so a preset written for an earlier sdrtop still lands in the right place. `hidden` keeps it out of the menu entirely |
 | `slot` | The number key, `1` to `9`, **within that group**. Leave it out and the layout is still listed, just without a shortcut |
 | `title` | What the menu calls it. Defaults to the preset name |
 | `blurb` | The half-line under the title. Optional, and worth writing: it is what tells you which of two similar layouts you want |
 | `about` | A sentence or two for the menu's card: what you will see on this layout. Optional; without it the card leaves that paragraph out |
+| `mouse` | `true` to have sdrtop take the mouse while this layout is on screen, so a click on the spectrum or the waterfall tunes there and the wheel steps. Off unless you ask, because a screen that takes the mouse is one where your terminal can't select text without `Ctrl+O` ([the mouse](keys.md#the-mouse)) |
+| `band` | On a layout with the `listen` panel, the band it opens on: `fm_broadcast`, `aviation`, `marine`, `pmr446`, `lpd433`, or `cb`. The layout starts on the band's own channel in its mode, unless you were already listening somewhere on the band, and the arrows, the wheel and a click go by its channels. Leave it out to listen anywhere |
 
 A few things follow from how these are read:
 
@@ -212,7 +216,74 @@ share of the time heard, frames a second and airtime a frame.
 frames took over the last 20 s with its 1 sigma, the energy's beside it,
 and the rhythm, the gaps between frames against SIFS and DIFS.
 
-**Radio:** `pager_face`, a POCSAG pager as one looks: the page on its
+**Radio:** `listen`, the Listen screen's radio: the listening frequency in
+big digits (five rows on a wide screen, three otherwise), each digit one you
+can move, the mode, the bandwidth and the step, the station as its RDS names
+it with what it plays, the level in dB over the channel's own noise, and on
+the right, in columns of their own, the sound (squelch, volume, where it
+goes) and the radio's own gain, a slider per stage. `listen_dial`, the
+spectrum's own scale standing over it, the needle where you listen, with
+the stations whose names RDS gave centred over their traces where you
+heard them, and on a band its channels by their names. `listen_sound`, what you hear drawn as a spectrogram, the
+sound's latency, gaps and the sound card's clock, where it goes, and when
+the speakers or another sink refuse it, why; it gives
+its column up under 120 columns. `watch_now`, the PMR446 screen's top:
+the channel someone is talking on in big digits, the code the handhelds
+would show beside the tone in Hz, how long this over has run, the level
+over the channel's own noise, that channel's last two minutes drawn as
+bars, whether the sound follows the talker or stays locked, and on the
+right the squelch, the volume, where the sound goes and the radio's gain.
+`watch_activity`, every channel of the band against time, a row each over
+the last 5, 15 or 60 minutes: a cell lit wherever someone talked, as warm
+as they were strong, solid where you heard them and shaded where the sound
+was elsewhere, with the last code heard, how long ago, and the session's
+conversations on it; a skipped channel stays on the board, dim.
+`watch_calls`, the conversations of the session, the latest first: when
+each began, the channel, the code where it was measured, its overs, how
+long, its peak, and whether it is on now, was missed or is skipped, with
+the busiest channel and the silent ones at the foot; it gives its column up
+under 120 columns. `watch_band`, the band's own spectrum, channel by
+channel, with a live waterfall under it, a row every tenth of a second,
+and the channels numbered along the foot; it gives way first on a short
+screen.
+`sw_bands`, the shortwave screen's bands: a tile for each broadcasting
+band your ITU region has (the tropical ones marked `tropics`), how many
+broadcasts the schedule has on it now, and what you heard there when you
+last watched it; without a position set, every band with its regions.
+`sw_now`, the station you listen to: the frequency in big digits, the
+carrier heard over the band's floor and its last minute, and on rows of
+their own what the schedule says is on it, where it is sent from, how far
+and whether the path is dark. `sw_clock`, UTC in big digits, your local
+time, day or night where you are, the minutes to the top of the hour, and
+the schedule's season; it stands beside `sw_now` and gives way under 140
+columns. `sw_stations`, the band's frequencies heard or on the schedule,
+a row each, `◆` where a broadcast is aimed at you. `sw_band`, the band's
+spectrum with its waterfall and the kilohertz every 50; it gives way under
+120 columns.
+`ham_bands`, the ham voice screen's bands: a tile for each amateur band
+with an SSB phone segment, 160 m to 70 cm, its sideband, and the voices you
+heard there and how long ago; a band your radio can't tune says so, dim.
+`ham_now`, the frequency you listen to in big digits, as hams quote it (the
+suppressed carrier), how far it stands over the band's floor, its last
+minute, and under it OVERS, two minutes of who talked when. `ham_waterfall`,
+the whole voice segment with the band plan's marks over it, and a loupe a
+few kilohertz either side of you. `ham_voices`, every signal in the segment
+by frequency, the ones that aren't voices said so; it gives its column up
+under 120 columns. `ham_beacons`, the eighteen NCDXF beacons and the dashes
+heard from each; it only stands on a screen of 170 by 38 or more.
+`air_now`, the airband frequency you hear, in big digits: whose it is,
+the airport and how far, who has been talking and for how long, FOLLOW or
+LOCK, and during a playback which over it is, how far in, and what live
+said meanwhile. `air_desk`, the airports within 250 km, controlled ones first, the watched one lit, and
+a lamp for each of its frequencies: `●` talking lately, `○` quiet, `≋` a
+broadcast loop, `·` out of hearing. `air_talk`, every watched frequency on
+one timeline of the last two minutes, so a call and its reply sit one above
+the other; what the radio cannot hear is named on a row of its own, never
+drawn as quiet. `air_overs`, every over of the session, newest first, with
+`♪` on the ones you heard; it gives its column up under 125 columns.
+`air_band`, 118 to 137 MHz with the radio's window bracketed and the desk's
+frequencies marked on it.
+`pager_face`, a POCSAG pager as one looks: the page on its
 dot-matrix display, its address and what it took repairing, the buttons
 with their keys, and the link along the bottom. `pager_inbox`, every page
 received this session, newest first, with its text. `pager_card`, the page

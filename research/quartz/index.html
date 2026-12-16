@@ -1,0 +1,957 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (C) 2026 MusiThang <viktor.laszlo92@protonmail.com> -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monas · Quartz</title>
+<link rel="icon" href="favicon.svg">
+<style>
+  /* Laid out for a 1920x1080 recording; --u is one unit of that, scaled to the window. */
+  :root { --ejfel: #0B0C0B; --foszfor: #E6E2D6; --vivo: #FFB547; --hamu: #6B7068; --racs: #232623; --u: 1px; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: var(--ejfel); color: var(--foszfor); overflow: hidden; }
+  body { font-family: "JetBrains Mono", ui-monospace, monospace; }
+  #c { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+
+  .head { position: fixed; top: calc(var(--u) * 52); left: calc(var(--u) * 60); pointer-events: none; }
+  .head h1 { font-weight: 500; font-size: calc(var(--u) * 64); letter-spacing: -0.01em; line-height: 1.05; }
+  .head p { margin-top: calc(var(--u) * 14); color: #A9A69C; font-size: calc(var(--u) * 26); }
+
+  .count { position: fixed; top: calc(var(--u) * 52); right: calc(var(--u) * 60); text-align: right; pointer-events: none; }
+  .count .n { font-weight: 300; font-size: calc(var(--u) * 76); line-height: 1; }
+  .count .l { margin-top: calc(var(--u) * 8); font-size: calc(var(--u) * 18); letter-spacing: 0.12em; color: #A9A69C; }
+  .count .stale { margin-top: calc(var(--u) * 6); font-size: calc(var(--u) * 16); letter-spacing: 0.12em; display: none; }
+
+  .spot { position: fixed; top: calc(var(--u) * 250); right: calc(var(--u) * 60); width: calc(var(--u) * 440); pointer-events: none; }
+  .spot .name { font-size: calc(var(--u) * 30); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .spot .kind { margin-top: calc(var(--u) * 6); font-size: calc(var(--u) * 20); color: #A9A69C; }
+  .spot .big { margin-top: calc(var(--u) * 22); font-size: calc(var(--u) * 120); font-weight: 300; letter-spacing: -0.04em; line-height: 1; }
+  .spot .unit { margin-top: calc(var(--u) * 10); font-size: calc(var(--u) * 20); color: #A9A69C; }
+  .spot .unit b { color: var(--foszfor); font-weight: 400; }
+  .spot canvas { display: block; width: calc(var(--u) * 440); height: calc(var(--u) * 140); margin-top: calc(var(--u) * 26); }
+  .spot .verdict { margin-top: calc(var(--u) * 16); font-size: calc(var(--u) * 22); line-height: 1.45; color: #A9A69C; }
+  .spot .verdict b { color: var(--foszfor); font-weight: 400; }
+  /* A rotation found takes the panel for a while: the question, big, and
+     the two numbers it rests on. */
+  .spot .moment { display: none; }
+  .spot.is-moment .name, .spot.is-moment .kind, .spot.is-moment .big, .spot.is-moment .unit, .spot.is-moment .verdict { display: none; }
+  .spot.is-moment .moment { display: block; }
+  .moment .mo-kicker { font-size: calc(var(--u) * 22); letter-spacing: 0.14em; color: #A9A69C; }
+  .moment .mo-kicker i { display: inline-block; width: calc(var(--u) * 10); height: calc(var(--u) * 10); border-radius: 50%;
+    background: var(--vivo); margin-right: calc(var(--u) * 12); vertical-align: calc(var(--u) * 1); }
+  .moment .mo-head { margin-top: calc(var(--u) * 10); font-size: calc(var(--u) * 62); font-weight: 400; line-height: 1.02; letter-spacing: -0.02em; }
+  .moment .mo-facts { margin-top: calc(var(--u) * 26); font-size: calc(var(--u) * 21); line-height: 1.55; color: #A9A69C; }
+  .moment .mo-facts b { color: var(--foszfor); font-weight: 400; }
+
+  .foot { position: fixed; left: calc(var(--u) * 60); bottom: calc(var(--u) * 44); max-width: calc(var(--u) * 1200);
+          font-size: calc(var(--u) * 18); line-height: 1.5; color: #A9A69C; pointer-events: none; }
+  .foot b { color: var(--foszfor); font-weight: 400; }
+  .powered { position: fixed; right: calc(var(--u) * 60); bottom: calc(var(--u) * 36); display: flex; align-items: center;
+             gap: calc(var(--u) * 16); padding: calc(var(--u) * 12) calc(var(--u) * 20) calc(var(--u) * 12) calc(var(--u) * 16);
+             border: 1px solid var(--racs); border-radius: calc(var(--u) * 6); background: var(--ejfel); }
+  .powered img { height: calc(var(--u) * 40); display: block; }
+  .powered .t { font-size: calc(var(--u) * 13); color: #A9A69C; letter-spacing: 0.18em; }
+  .powered .w { font-size: calc(var(--u) * 24); font-weight: 500; margin-top: calc(var(--u) * 2); }
+  /* What to do when there is nothing to show: a card over the plot. */
+  .empty { position: fixed; left: calc(var(--u) * 150); top: calc(var(--u) * 270); width: calc(var(--u) * 1180);
+           height: calc(var(--u) * 470); display: none; align-items: center; justify-content: center; pointer-events: none; }
+  .empty .card { pointer-events: auto; max-width: calc(var(--u) * 860); padding: calc(var(--u) * 36) calc(var(--u) * 44);
+                 background: rgba(11,12,11,0.94); border: 1px solid var(--racs); }
+  .empty .t { color: var(--foszfor); font-size: calc(var(--u) * 34); font-weight: 500; margin-bottom: calc(var(--u) * 16); }
+  .empty .b { color: #A9A69C; font-size: calc(var(--u) * 22); line-height: 1.65; }
+  .empty .b p + p { margin-top: calc(var(--u) * 14); }
+  .empty code { color: var(--foszfor); background: #151715; border: 1px solid var(--racs); padding: 0.1em 0.45em; white-space: nowrap; }
+  .empty a, .empty q { color: var(--foszfor); }
+  .spot.is-empty { visibility: hidden; }
+  #prov { display: none; }
+  /* A recording's speed, and where its playback stands: for a recording only. */
+  .play { position: fixed; bottom: calc(var(--u) * 40); right: calc(var(--u) * 300); display: none; flex-direction: column;
+          gap: calc(var(--u) * 10); color: #A9A69C; font-size: calc(var(--u) * 16); letter-spacing: 0.1em; }
+  .play .row { display: flex; align-items: center; gap: calc(var(--u) * 14); }
+  .play b { color: var(--foszfor); font-weight: 500; letter-spacing: 0.04em; }
+  .play input { -webkit-appearance: none; appearance: none; width: calc(var(--u) * 200); height: 2px; background: var(--hamu); outline: none; cursor: pointer; }
+  .play input::-webkit-slider-thumb { -webkit-appearance: none; width: calc(var(--u) * 14); height: calc(var(--u) * 14); border-radius: 50%; background: var(--foszfor); }
+  .play input::-moz-range-thumb { width: calc(var(--u) * 14); height: calc(var(--u) * 14); border: none; border-radius: 50%; background: var(--foszfor); }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div class="head">
+  <h1>The flaw in the quartz</h1>
+  <p>Bluetooth LE devices nearby, placed by the error of their crystal.</p>
+</div>
+
+<div class="count">
+  <div class="n" id="n">–</div>
+  <div class="l" id="nl">CRYSTALS</div>
+  <div class="stale" id="stale"></div>
+</div>
+
+<div class="spot" id="spot">
+  <div class="moment" id="mo">
+    <div class="mo-kicker"><i></i>NEW ADDRESS</div>
+    <div class="mo-head" id="mo-h">SAME QUARTZ?</div>
+    <div class="mo-facts" id="mo-f"></div>
+  </div>
+  <div class="name" id="sp-name">–</div>
+  <div class="kind" id="sp-kind"></div>
+  <div class="big" id="sp-big">–</div>
+  <div class="unit" id="sp-unit">ppm</div>
+  <canvas id="g" width="880" height="280"></canvas>
+  <div class="verdict" id="sp-v"></div>
+</div>
+
+<div class="foot">Measured against this receiver's own clock<span id="prov"> (<b id="dev"></b>, <span id="ref"></span>)</span>:
+the distances between crystals are the measurement, where zero sits is not.</div>
+
+<div class="powered">
+  <img src="mark.svg" alt="monas">
+  <div><div class="t">POWERED BY</div><div class="w">monasd</div></div>
+</div>
+<div class="play" id="play">
+  <div class="row">RECORDING <b id="playhead">00:00 / 00:00</b></div>
+  <div class="row"><input type="range" id="speed" min="0" max="4" step="1" aria-label="playback speed"><b id="speed-v"></b></div>
+</div>
+<div class="empty" id="empty"><div class="card"><div class="t" id="em-t"></div><div class="b" id="em-b"></div></div></div>
+
+<script>
+const PH = [230,226,214], HA = [107,112,104], DIM = [169,166,156], VI = [255,181,71];
+// An offset in ppm to two decimals, signed, except where it rounds to zero:
+// a sign there would claim a direction the measurement does not have.
+const ppm = v => { const r = Math.abs(v).toFixed(2); return (r === "0.00" ? "" : v > 0 ? "+" : "−") + r; };
+const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${Math.max(0, Math.min(1, a))})`;
+// Local fonts only: JetBrains Mono if installed, the system's monospace otherwise.
+const FONT = "'JetBrains Mono', ui-monospace, monospace";
+const cv = document.getElementById("c"), ctx = cv.getContext("2d");
+let W = 0, H = 0, U = 1, DPR = 1, grain = null;
+// A size in units of a 1080-line frame, as a canvas font.
+const fnt = (n, w = 400) => `${w} ${n * U}px ${FONT}`;
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight; U = Math.min(H / 1080, W / 1920);
+  document.documentElement.style.setProperty("--u", U + "px");
+  cv.width = W * DPR; cv.height = H * DPR; ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  const g = document.createElement("canvas"); g.width = g.height = 256;
+  const gx = g.getContext("2d"), im = gx.createImageData(256, 256);
+  for (let i = 0; i < im.data.length; i += 4) { const v = Math.random() * 255; im.data[i] = im.data[i+1] = im.data[i+2] = v; im.data[i+3] = 9; }
+  gx.putImageData(im, 0, 0); grain = ctx.createPattern(g, "repeat");
+}
+addEventListener("resize", resize); resize();
+
+// ---- What the API says, and what this page remembers of it ----
+let devices = [], testimony = null, gone = new Map(), links = [], polls = 0;
+
+// ?fixture plays a recording ({reference, polls: [{t, census}]}) by its own
+// clock instead of asking monasd; ?fixture=path plays another file, &speed=N
+// plays it N times faster.
+const QS = new URLSearchParams(location.search);
+const FIXTURE = QS.has("fixture") ? (QS.get("fixture") || "fixture.json") : null;
+// A recording is played from this page's own folder only: a path with a
+// scheme, a host or a way up would let a link feed it someone else's file.
+const FIXTURE_OK = !FIXTURE || /^[\w.-]+(\/[\w.-]+)*$/.test(FIXTURE) && !FIXTURE.split("/").includes("..");
+// Five times faster unless &speed says otherwise: fifteen minutes in three. A
+// speed that is not a positive number plays at that too, rather than holding
+// the first poll forever. The slider offers SPEEDS.
+const SPEEDS = [1, 2, 5, 10, 20];
+let speed = (s => (s > 0 && isFinite(s) ? s : 5))(Number(QS.get("speed")));
+let recording = null, recordingStart = 0, askT = 0;
+// An answer that is not one. server.py says 502 when nothing answers; any
+// other error is monasd's own, and is carried as it said it (e.said).
+async function answer(url) {
+  const r = await fetch(url, { cache: "no-store" });
+  let j = null;
+  try { j = await r.json(); } catch (e) {}
+  if (r.ok && !(j && j.error)) return j;
+  const e = new Error(`${url}: ${r.status}`);
+  if (!r.ok && r.status !== 502 && !FIXTURE) e.said = { code: r.status, words: (j && (j.reason || j.error)) || "" };
+  throw e;
+}
+async function ask(route) {
+  if (!FIXTURE) { askT = performance.now() / 1000; return answer(route); }
+  if (!FIXTURE_OK) throw new Error("refused");
+  if (!recording) { recording = await answer(FIXTURE); recordingStart = performance.now(); }
+  if (route === "/v1/provenance") return { reference: recording.reference, device: recording.device };
+  const t = playhead();
+  let at = recording.polls[0];
+  for (const p of recording.polls) { if (p.t <= t) at = p; else break; }
+  askT = at.t;
+  return at.census;
+}
+// Where the playback stands, in the recording's seconds.
+const playhead = () => (recording ? (performance.now() - recordingStart) / 1000 * speed : 0);
+const clock = s => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+function showPlayhead() {
+  const end = recording.polls[recording.polls.length - 1].t;
+  document.getElementById("playhead").textContent = `${clock(Math.min(playhead(), end))} / ${clock(end)}`;
+}
+// The slider, for a recording only. A new speed keeps the playback where it
+// is: the start is moved so that the playhead stays put.
+{
+  const slider = document.getElementById("speed"), said = document.getElementById("speed-v");
+  document.getElementById("play").style.display = FIXTURE ? "flex" : "none";
+  slider.value = String(SPEEDS.reduce((b, s, i) => (Math.abs(Math.log(s / speed)) < Math.abs(Math.log(SPEEDS[b] / speed)) ? i : b), 0));
+  said.textContent = `${speed}×`;
+  slider.addEventListener("input", () => {
+    const t = playhead();
+    speed = SPEEDS[Number(slider.value)] || 5;
+    if (recording) recordingStart = performance.now() - t * 1000 / speed;
+    said.textContent = `${speed}×`;
+  });
+}
+// What a test reads; nothing on the page uses it.
+window.__quartz = { devices: () => devices, links: () => links, label: d => shortName(d), moment: () => activeMoment(performance.now()), sep: (a, b) => sep(a, b), groups: () => groups, view: () => ({ ...view }), labels: () => labelShown, playhead };
+// The labels drawn in the last frame, for the test; and what each labelled
+// device keeps: its place beside its point, its value and when that was drawn.
+let labelShown = [];
+const labelKeep = new Map();
+const view = { x0: -6, x1: 2, y0: 0.47, y1: 0.53 }, target = { ...view };
+
+// When each address was first and last heard, on the stream's clock (the
+// census gives both as ages in seconds), and its latest reading.
+const heard = new Map();
+// A rotating address counts as gone once silent this long; a new one is its
+// successor only if it started within SWAP_S of the old one falling silent;
+// a gone address is remembered for MEMORY_S.
+// Two addresses are compared as they were heard at the swap, the old one's
+// last WINDOW_S against the new one's first: over minutes a crystal drifts
+// (a phone warming), by more than a whole life's average can carry.
+const SILENT_S = 20, SWAP_S = 30, MEMORY_S = 600, WINDOW_S = 60;
+// A window with fewer packets than this is no measurement: its sigma would be
+// wide enough to match anything.
+const MIN_PACKETS = 10;
+// How the page keeps still: a device pulses at most once in PULSE_MS, a
+// label's value is redrawn every VALUE_MS, and what comes or goes fades over
+// FADE_MS.
+const PULSE_MS = 3000, VALUE_MS = 2000, FADE_MS = 500;
+// Devices on their way out, drawn fading where they were.
+let leaving = [];
+const rotating = d => d.kind === "RPA" || d.kind === "NRPA";
+// Addresses a device can change: the rotating ones, and static random
+// addresses, which some devices change too.
+const changeable = d => rotating(d) || d.kind === "static";
+
+// One census at a time: a poll that finds the last one still out waits for
+// the next second, so an older answer never lands after a newer one.
+let polling = false;
+async function poll() {
+  if (polling) return;
+  polling = true;
+  try { take(await ask("/v1/net/census")); }
+  catch (e) { await down(e); }
+  finally { polling = false; }
+}
+
+function take(d) {
+  testimony = d.testimony || null;
+  const now = performance.now(), T = askT;
+  const answered = (d.devices || []).filter(x => x.crystal_offset_ppm && x.modulation_index);
+  for (const x of answered) {
+    const h = heard.get(x.address);
+    const at = T - x.last_seen_s, rs = h ? h.rs : [];
+    // The census's running means, one each time the packet count moved, for
+    // the windows the rule compares.
+    if (!rs.length || rs[rs.length - 1].n !== x.packets) rs.push({ at, n: x.packets, d: x });
+    while (rs.length > 2 && rs[1].at < T - MEMORY_S - WINDOW_S) rs.shift();
+    heard.set(x.address, { first: h ? h.first : T - x.first_seen_s, last: at, d: x, born: h && h.born, rs });
+  }
+  const inAnswer = new Set(answered.map(x => x.address));
+  const live = a => inAnswer.has(a) && T - heard.get(a).last <= SILENT_S;
+  const fresh = answered.filter(x => live(x.address));
+  gone = new Map();
+  for (const [a, h] of heard)
+    if (!live(a) && T - h.last <= MEMORY_S) gone.set(a, { ...h.d, goneAt: now - (T - h.last) * 1000 });
+  for (const x of fresh) {
+    const o = devices.find(q => q.address === x.address);
+    // A device that falls quiet and comes back keeps its first arrival, so
+    // a slow advertiser is not drawn arriving again at every packet.
+    const h = heard.get(x.address);
+    Object.assign(x, o ? { _born: o._born, _px: o._px, _py: o._py, _pulses: o._pulses, _pulsed: o._pulsed }
+                       : { _born: h.born ?? (polls ? now : now - 5000), _px: null, _py: null, _pulses: [], _pulsed: -Infinity });
+    h.born = x._born;
+    // A pulse is news that it was heard, not a count: one in PULSE_MS at most,
+    // so a fast playback does not ripple the whole plot.
+    if (o && x.packets > o.packets && now - x._pulsed >= PULSE_MS) { x._pulses.push(now); x._pulsed = now; }
+    x._pulses = x._pulses.filter(t => now - t < 1400);
+  }
+  // A device that leaves fades out where it was, rather than vanishing.
+  for (const o of devices) if (o._px != null && !fresh.some(x => x.address === o.address)) leaving.push({ d: o, at: now });
+  devices = fresh; polls++;
+  if (FIXTURE) showPlayhead();
+  relink(T, now, live);
+  regroup(T, live);
+  fit(); meta();
+}
+
+// No census: a recording that cannot be played, monasd's own refusal, or
+// nobody answering, in which case server.py knows whether it started monasd
+// and how that went.
+async function down(e) {
+  if (FIXTURE) testimony = { absent: !FIXTURE_OK ? "This page plays recordings from its own folder only."
+    : "The recording could not be read." };
+  else if (e.said) testimony = { said: e.said };
+  else {
+    let st = {};
+    try { const r = await fetch("/quartz/status"); if (r.ok) st = (await r.json()) || {}; } catch (e2) {}
+    testimony = { down: st };
+  }
+  meta();
+}
+
+// How far apart two readings are, in combined sigma on both axes. A reading
+// with no uncertainty on an axis cannot be compared on it: never within 2.
+const sep = (a, b) => {
+  if (!a || !b) return Infinity;
+  const sp = Math.hypot(a.crystal_offset_ppm.sigma, b.crystal_offset_ppm.sigma);
+  const sh = Math.hypot(a.modulation_index.sigma, b.modulation_index.sigma);
+  if (!(sp > 0) || !(sh > 0)) return Infinity;
+  return Math.hypot((a.crystal_offset_ppm.value - b.crystal_offset_ppm.value) / sp,
+                    (a.modulation_index.value - b.modulation_index.value) / sh);
+};
+// Every new rotating address with the silent ones it could have replaced:
+// the same company, started within SWAP_S of the old one's last packet,
+// within 2 combined sigma on both axes. k is how many qualify: one is drawn
+// as NEW ADDRESS, SAME QUARTZ?, several as "k CRYSTALS MATCH".
+// The latest rotation found, shown big for MOMENT_MS while its new address
+// is live: the panel tells it, and the plot dims everything else.
+const MOMENT_MS = 15000;
+let moment = null;
+const activeMoment = now => moment && now - moment.at < MOMENT_MS && devices.some(d => d.address === moment.to) ? moment : null;
+
+// The mean of the packets heard between t0 and t1, as a reading: the census
+// gives running means, so the one before t0 is taken out of the one at t1.
+function windowed(rs, t0, t1) {
+  let a = null, e = null;
+  for (const r of rs) { if (r.at <= t0) a = r; if (r.at <= t1) e = r; }
+  if (!e) return null;
+  const p = e.d.crystal_offset_ppm, h = e.d.modulation_index;
+  if (!a || a.n >= e.n) return e.n >= MIN_PACKETS ? e.d : null;
+  const k = e.n - a.n, f = Math.sqrt(e.n / k);
+  if (k < MIN_PACKETS) return null;
+  return {
+    crystal_offset_ppm: { value: (p.value * e.n - a.d.crystal_offset_ppm.value * a.n) / k, sigma: p.sigma * f },
+    modulation_index: { value: (h.value * e.n - a.d.modulation_index.value * a.n) / k, sigma: h.sigma * f },
+  };
+}
+
+// Parallel addresses: one device can advertise under several addresses at
+// once. Live changeable addresses of one company, heard together for 10 s or
+// more, every pair within 2 sigma over all the time they shared (one device's
+// drift moves both alike, so nothing is gained by narrowing it), are a group:
+// grown from the most packets down, a member joining only if it is close to
+// every one already in, never by a chain.
+let groups = [];
+// When each group was first drawn, so a new one is named for a few seconds.
+const groupDebut = new Map();
+function regroup(T, live) {
+  const close = (x, y) => {
+    const lo = Math.max(x.first, y.first), hi = Math.min(x.last, y.last);
+    if (hi - lo < 10) return false;
+    return sep(windowed(x.rs, lo, hi), windowed(y.rs, lo, hi)) <= 2;
+  };
+  const cand = [...heard].filter(([a, h]) => changeable(h.d) && live(a))
+    .sort(([a, x], [b, y]) => (y.d.packets - x.d.packets) || (a < b ? -1 : 1));
+  const used = new Set(), next = [];
+  for (const [a, x] of cand) {
+    if (used.has(a)) continue;
+    const g = [[a, x]];
+    for (const [b, y] of cand)
+      if (b !== a && !used.has(b) && (y.d.company || "") === (x.d.company || "") && g.every(([, m]) => close(m, y))) g.push([b, y]);
+    if (g.length > 1) { for (const [m] of g) used.add(m); next.push(g.map(([m]) => m)); }
+  }
+  groups = next;
+  // A debut is remembered for a while, so a group that flickers is not named
+  // again each time; then forgotten.
+  const now = performance.now(), current = new Set(next.map(g => [...g].sort().join(" ")));
+  for (const [k, at] of groupDebut) if (!current.has(k) && now - at > MEMORY_S * 1000) groupDebut.delete(k);
+}
+
+function relink(T, now, live) {
+  const before = new Map(links.map(L => [L.from.address + ">" + L.to, L.at]));
+  const next = [];
+  for (const [xa, x] of heard) {
+    if (!changeable(x.d) || !live(xa) || x.first < T - MEMORY_S) continue;
+    const xw = windowed(x.rs, x.first, x.first + WINDOW_S);
+    const c = [];
+    for (const [ga, g] of heard) {
+      if (ga === xa || !changeable(g.d) || live(ga) || (g.d.company || "") !== (x.d.company || "")) continue;
+      if (x.first - g.last < -2 || x.first - g.last > SWAP_S) continue;
+      const s = sep(windowed(g.rs, g.last - WINDOW_S, g.last), xw);
+      if (s <= 2) c.push({ g: g.d, s });
+    }
+    for (const { g, s } of c) {
+      const key = g.address + ">" + xa, fresh = !before.has(key);
+      const L = { from: g, to: xa, k: c.length, sep: s, gap: x.first - heard.get(g.address).last, at: before.get(key) ?? now };
+      next.push(L);
+      if (fresh && polls > 1) moment = L;
+    }
+  }
+  links = next.slice(-40);
+}
+
+// Zoomed by the wheel, the view stays where it was put until a double click.
+let zoomed = false;
+function fit() {
+  if (!devices.length || zoomed) return;
+  let x0 = 0, x1 = 0, y0 = 1, y1 = 0;
+  for (const d of devices) {
+    const p = d.crystal_offset_ppm, h = d.modulation_index;
+    x0 = Math.min(x0, p.value - 2 * p.sigma); x1 = Math.max(x1, p.value + 2 * p.sigma);
+    // A wide index still has its point: the point is in, its spread need not be.
+    const e = h.sigma < 0.004 ? 2 * h.sigma : 0;
+    y0 = Math.min(y0, h.value - e); y1 = Math.max(y1, h.value + e);
+  }
+  if (y1 < y0) { y0 = 0.495; y1 = 0.505; }
+  const mid = (y0 + y1) / 2, half = Math.max(0.005, (y1 - y0) / 2);
+  y0 = mid - half; y1 = mid + half;
+  const px = Math.max(0.6, Math.max(-x0, x1) * 0.12), py = half * 0.25;
+  // And at least 40 px clear of every edge, in the plot's own scale.
+  const a = f(x0 - px), b = f(x1 + px), mx = (b - a) * 40 / Math.max(200, W - 740 * U);
+  const lo = y0 - py, hi = y1 + py, my = (hi - lo) * 40 / Math.max(200, H - 610 * U);
+  Object.assign(target, { x0: fi(a - mx), x1: fi(b + mx), y0: lo - my, y1: hi + my });
+}
+
+function meta() {
+  const n = devices.length, rot = devices.filter(x => x.kind === "RPA" || x.kind === "NRPA").length;
+  document.getElementById("n").textContent = n;
+  document.getElementById("nl").textContent = `CRYSTALS · ${rot} ROTATING`;
+  const st = document.getElementById("stale");
+  const tags = [testimony?.stale && "[STALE]", testimony?.feed_loss && "[FEED LOSS]"].filter(Boolean);
+  st.style.display = tags.length ? "block" : "none"; st.textContent = tags.join(" ");
+  document.getElementById("spot").classList.toggle("is-empty", !n);
+  const c = card(n);
+  const em = document.getElementById("empty");
+  em.style.display = c ? "flex" : "none";
+  if (c) { document.getElementById("em-t").textContent = c.t; document.getElementById("em-b").innerHTML = c.b; }
+}
+
+// When there is nothing to draw, what to do about it.
+const REC = `<p>No radio at hand? <a href="?fixture&amp;speed=5">Watch the recording</a>.</p>`;
+const LIVE = "<code>python3 -I server.py --live</code>";
+function card(n) {
+  const s = testimony && testimony.said;
+  if (s) return { t: `monasd answered ${s.code}`,
+    b: `<p>${s.words ? `<q>${esc(s.words)}</q>` : "It gave no reason."}</p><p>` + (s.code === 404 ? "An older monasd? This page needs 0.8.2 or newer."
+      : s.code === 401 ? "It asks for a token, which it needs only when it listens beyond this machine."
+      : "The terminal where monasd runs has its log.") + "</p>" };
+  const d = testimony && testimony.down;
+  if (d) {
+    if (d.monasd === "not installed") return { t: "monasd is not installed",
+      b: `<p>Install it with <code>cargo install monasd --locked</code>, then start this page again with ${LIVE}.</p>${REC}` };
+    if (d.monasd === "stopped") return { t: "monasd stopped",
+      b: `<p>Its last words: <q>${esc(d.last || "nothing")}</q></p>` + (/no radio/i.test(d.last || "")
+        ? `<p>Plug the HackRF in, and run ${LIVE} again.</p>` : `<p>The terminal where server.py runs has the whole log.</p>`) + REC };
+    if (d.live && d.monasd === "running") return { t: "Starting monasd",
+      b: "<p>The radio is opening. The first dots come within seconds.</p>" };
+    return { t: "Waiting for monasd",
+      b: `<p>Nothing answers on 127.0.0.1:7373. With a HackRF plugged in, start this page with ${LIVE}: it starts monasd for you.</p>${REC}` };
+  }
+  if (testimony && testimony.absent) return FIXTURE ? { t: testimony.absent, b: "" }
+    : { t: "No census from monasd", b: `<p><q>${esc(testimony.absent)}</q></p><p>The census needs <code>--mode net_census</code>; ${LIVE} starts monasd that way.</p>` };
+  if (!n) return { t: "Listening", b: "<p>No transmitter heard yet. Give it half a minute.</p>" };
+  return null;
+}
+
+async function provenance() {
+  try {
+    const p = await ask("/v1/provenance");
+    document.getElementById("ref").textContent = (p.reference || "not said").split(",")[0];
+    // The radio by its name only: its serial number names one unit.
+    document.getElementById("dev").textContent = (p.device || "the receiver").split(/\s+serial\s/)[0].trim();
+    document.getElementById("prov").style.display = "inline";
+  } catch (e) {}
+}
+
+// ---- Geometry, in units ----
+const M = () => ({ l: 150 * U, r: W - 1360 * U - 150 * U < 0 ? 560 * U : W - (150 + 1210) * U, t: 268 * U, b: 330 * U });
+const K = 1.0, f = v => Math.asinh(v / K), fi = u => K * Math.sinh(u);
+let G;
+const PW = () => W - G.l - G.r;
+const sx = v => G.l + (f(v) - f(view.x0)) / (f(view.x1) - f(view.x0)) * PW();
+const xv = x => fi(f(view.x0) + (x - G.l) / PW() * (f(view.x1) - f(view.x0)));
+const sy = v => H - G.b - (v - view.y0) / (view.y1 - view.y0) * (H - G.t - G.b);
+// A device is called by its company alone: an advertised name is often a
+// person's ("X's iPhone"), and this page never shows one.
+// The vendor a masked or registrant-form address names ("GREE ... #13",
+// "Apple·mfr #4", "Apple ..ee:ff"), never its session number or its bytes.
+// An unlisted prefix comes as its bytes ("1C-2B-3D #12"): that is part of an
+// address, not a maker.
+const vendorOf = a => {
+  const m = /^(.*?)(·\w+)?\s+(#\d+|#-|\.\.[0-9a-f]{2}:[0-9a-f]{2})$/i.exec(a || "");
+  if (!m || /^(RPA|NRPA|static|public)$/i.test(m[1]) || /([0-9a-f]{2}:){2}/i.test(m[1])
+      || /^[0-9a-f]{2}(-[0-9a-f]{2}){2}$/i.test(m[1])) return null;
+  return m[1];
+};
+const shortName = d => (d.company || d.vendor || vendorOf(d.address) || "unnamed").replace(/,? (Inc\.|Co\. Ltd\.|Corporation|Electronics.*|Semiconductor.*)$/, "");
+const kindWords = k => ({ RPA: "rotating address", NRPA: "rotating address", public: "fixed address", static: "random address" }[k] || k);
+
+// ---- Spotlight: hover wins, otherwise it walks the loudest ----
+let mouse = { x: -1, y: -1 }, hover = null, focus = null, walkAt = 0, walkI = 0, pinned = null;
+// Where a pointer is: on the plot, on the strip under it (which shares its x
+// axis, one axis, one scale), or elsewhere.
+const STRIP_TOP = 78, STRIP_H = 120;   // the strip's place under the plot, in units
+function region(x, y) {
+  if (!G || x < G.l || x > G.l + PW()) return null;
+  const B = H - G.b;
+  if (y >= G.t && y <= B) return "plot";
+  if (y >= B + STRIP_TOP * U && y <= B + (STRIP_TOP + STRIP_H) * U) return "strip";
+  return null;
+}
+
+let drag = null;
+addEventListener("click", () => {
+  if (drag && drag.moved) { drag = null; return; }
+  drag = null;
+  pinned = hover ? (pinned === hover.address ? null : hover.address) : null;
+});
+addEventListener("mousedown", e => { drag = { x: e.clientX, y: e.clientY, where: region(e.clientX, e.clientY), moved: false }; });
+addEventListener("mouseup", () => { if (drag && !drag.moved) drag = null; });
+addEventListener("mousemove", e => {
+  mouse.x = e.clientX; mouse.y = e.clientY;
+  // Dragging a zoomed view moves it, the strip along x alone; the view
+  // follows the hand at once.
+  if (!drag || !zoomed || !drag.where) return;
+  if (Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) > 4) drag.moved = true;
+  const du = (e.clientX - drag.x) / PW() * (f(target.x1) - f(target.x0));
+  target.x0 = fi(f(target.x0) - du); target.x1 = fi(f(target.x1) - du);
+  if (drag.where === "plot") {
+    const dv = (e.clientY - drag.y) / (H - G.t - G.b) * (target.y1 - target.y0);
+    target.y0 += dv; target.y1 += dv;
+  }
+  Object.assign(view, target);
+  drag.x = e.clientX; drag.y = e.clientY;
+});
+// The wheel zooms about the pointer, in the plot's own scale: both axes on
+// the plot, x alone on the strip. Out past the whole room it hands the view
+// back to the fit.
+addEventListener("wheel", e => {
+  const where = region(e.clientX, e.clientY);
+  if (!where) return;
+  e.preventDefault();
+  const z = Math.exp(Math.max(-1, Math.min(1, e.deltaY * 0.0015)));
+  // The first turn starts from what is on the screen, not from the fit the
+  // view is still easing toward.
+  if (!zoomed) Object.assign(target, view);
+  // The point under the pointer, read in the view being zoomed toward, so
+  // that turns of the wheel in quick succession stay on it.
+  const u = f(target.x0) + (e.clientX - G.l) / PW() * (f(target.x1) - f(target.x0));
+  const u0 = u - (u - f(target.x0)) * z, u1 = u + (f(target.x1) - u) * z;
+  let v0 = target.y0, v1 = target.y1;
+  if (where === "plot") {
+    const v = target.y0 + (H - G.b - e.clientY) / (H - G.t - G.b) * (target.y1 - target.y0);
+    v0 = v - (v - target.y0) * z; v1 = v + (target.y1 - v) * z;
+  }
+  if (u1 - u0 < 0.01 || v1 - v0 < 0.0004) return;
+  const want = { x0: fi(u0), x1: fi(u1), y0: v0, y1: v1 };
+  zoomed = false; fit();
+  if (f(want.x1) - f(want.x0) >= f(target.x1) - f(target.x0)) return;
+  zoomed = true; Object.assign(target, want);
+}, { passive: false });
+addEventListener("dblclick", () => { zoomed = false; drag = null; fit(); });
+addEventListener("mouseleave", () => { mouse.x = -1; });
+function chooseFocus(now) {
+  if (pinned && devices.some(d => d.address === pinned)) { focus = pinned; walkAt = now; return; }
+  if (hover) { focus = hover.address; walkAt = now; return; }
+  const live = [...devices].filter(d => d.last_seen_s < 20).sort((a, b) => b.packets - a.packets).slice(0, 12);
+  if (!live.length) { focus = null; return; }
+  if (!focus || !devices.some(d => d.address === focus) || now - walkAt > 6000) {
+    walkI = (walkI + 1) % live.length; focus = live[walkI].address; walkAt = now;
+  }
+}
+
+// ---- The frame ----
+function frame(t) {
+  const now = performance.now();
+  G = { l: 150 * U, r: 590 * U, t: 270 * U, b: 340 * U };
+  for (const k of ["x0", "x1", "y0", "y1"]) view[k] += (target[k] - view[k]) * 0.06;
+  ctx.fillStyle = "#0B0C0B"; ctx.fillRect(0, 0, W, H);
+  const B = H - G.b, R = W - G.r;
+
+  ctx.fillStyle = "rgba(20,21,19,1)";
+  const yb0 = Math.max(G.t, sy(0.55)), yb1 = Math.min(B, sy(0.45));
+  ctx.fillRect(G.l, yb0, PW(), yb1 - yb0);
+  ctx.lineWidth = 1; ctx.font = fnt(18);
+  // Wide, the fixed ppm steps of the stretched scale; zoomed in, even steps
+  // with as many decimals as they need.
+  const nice = (span, n) => { const s = span / n, e = Math.pow(10, Math.floor(Math.log10(s))); return e * ([1, 2, 5, 10].find(m => m * e >= s)); };
+  const dec = s => Math.max(0, -Math.floor(Math.log10(s) + 1e-9));
+  const xspan = view.x1 - view.x0, xs = xspan < 6 ? nice(xspan, 8) : 0;
+  const xticks = xs ? Array.from({ length: Math.floor(view.x1 / xs) - Math.ceil(view.x0 / xs) + 1 }, (_, i) => (Math.ceil(view.x0 / xs) + i) * xs)
+    : [-100, -50, -20, -10, -5, -2, -1, 0, 1, 2, 5, 10, 20, 50, 100];
+  for (const v of xticks) {
+    if (v < view.x0 || v > view.x1) continue;
+    const x = Math.round(sx(v)) + 0.5, txt = xs ? Math.abs(v).toFixed(dec(xs)) : String(Math.abs(v));
+    ctx.strokeStyle = "#232623"; ctx.beginPath(); ctx.moveTo(x, G.t); ctx.lineTo(x, B); ctx.stroke();
+    ctx.fillStyle = rgba(DIM, 1); ctx.textAlign = "center"; ctx.fillText((v > 1e-9 ? "+" : v < -1e-9 ? "−" : "") + txt, x, B + 28 * U);
+  }
+  const ys = nice(view.y1 - view.y0, 6), ydec = Math.max(3, dec(ys));
+  ctx.font = fnt(16);
+  for (let v = Math.ceil(view.y0 / ys) * ys; v <= view.y1 + 1e-9; v += ys) {
+    const y = Math.round(sy(v)) + 0.5;
+    ctx.strokeStyle = "#232623"; ctx.beginPath(); ctx.moveTo(G.l, y); ctx.lineTo(R, y); ctx.stroke();
+    ctx.fillStyle = rgba(DIM, 1); ctx.textAlign = "right"; ctx.fillText(v.toFixed(ydec), G.l - 14 * U, y + 6 * U);
+  }
+  ctx.strokeStyle = "#232623"; ctx.strokeRect(G.l + 0.5, G.t + 0.5, PW() - 1, B - G.t - 1);
+  const z = Math.round(sx(0)) + 0.5;
+  ctx.strokeStyle = rgba(PH, 0.55); ctx.setLineDash([2, 5]);
+  ctx.beginPath(); ctx.moveTo(z, G.t - 12 * U); ctx.lineTo(z, B + 170 * U); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = rgba(PH, 0.9); ctx.textAlign = "center"; ctx.font = fnt(18, 500);
+  if (z > G.l && z < R) ctx.fillText("THIS RECEIVER'S CLOCK", z, G.t - 20 * U);
+  if (zoomed) {
+    ctx.font = fnt(16); ctx.textAlign = "left"; ctx.fillStyle = rgba(DIM, 1);
+    ctx.fillText("ZOOMED · DRAG TO MOVE · DOUBLE-CLICK FOR THE WHOLE ROOM", G.l, G.t - 20 * U);
+  }
+  ctx.save(); ctx.translate(G.l - 100 * U, B); ctx.rotate(-Math.PI / 2); ctx.textAlign = "left";
+  ctx.font = fnt(16); ctx.fillStyle = rgba(DIM, 1); ctx.fillText("MODULATION INDEX h →", 0, 0); ctx.restore();
+
+  hover = null; let best = 1e9;
+  for (const d of devices) {
+    if (d._px == null || d._px < G.l || d._px > R || d._py < G.t || d._py > B) continue;
+    const dist = Math.hypot(mouse.x - d._px, mouse.y - d._py);
+    if (mouse.x >= 0 && dist < 40 * U && dist < best) { best = dist; hover = d; }
+  }
+  cv.style.cursor = hover ? "pointer" : drag && drag.moved ? "grabbing" : zoomed && region(mouse.x, mouse.y) ? "grab" : "default";
+  chooseFocus(now);
+  // While a moment holds the stage, everything but its two addresses steps
+  // back, and the new address is the one in focus.
+  // Looking elsewhere ends it: pointing at or pinning another device hands
+  // the stage back, and the link keeps its small label beside the point.
+  if (moment && ((hover && hover.address !== moment.to) || (pinned && pinned !== moment.to))) moment = null;
+  const M = activeMoment(now);
+  const F = devices.find(d => d.address === (M ? M.to : focus));
+
+  ctx.save(); ctx.beginPath(); ctx.rect(G.l, G.t, PW(), B - G.t); ctx.clip();
+
+  const back = a => (M && a !== M.to && a !== M.from.address ? 0.3 : 1);
+  for (const g of gone.values()) {
+    const a = (M && g.address === M.from.address ? 0.95 : 0.5 * back(g.address)) * (1 - (now - g.goneAt) / 600000); if (a <= 0) continue;
+    const x = sx(g.crystal_offset_ppm.value), y = sy(g.modulation_index.value);
+    ctx.strokeStyle = rgba(HA, a); ctx.setLineDash([2, 4]); ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.arc(x, y, 9 * U, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+  }
+  // One voice at a time: a sentence about the points is said for the moment,
+  // or else for the point in focus, or for a group the first seconds after
+  // it forms. The rest keep their lines and rings and say nothing.
+  const speaker = M ? M.to : F ? F.address : null;
+  let spoken = false;
+  // Where the labels went, and where the points are, so labels keep off both.
+  const labelled = new Set(), taken = [legendBox(R)];
+  const marks = devices.filter(d => d._px != null).map(d => ({ x: d._px - 22 * U, y: d._py - 22 * U, w: 44 * U, h: 44 * U }));
+  for (const L of links) {
+    const to = devices.find(d => d.address === L.to); if (!to || to._px == null) continue;
+    const x0 = sx(L.from.crystal_offset_ppm.value), y0 = sy(L.from.modulation_index.value);
+    const isM = M && L.to === M.to && L.from.address === M.from.address;
+    const a = Math.max(0, 1 - (now - L.at) / 90000) * (L.k > 1 ? 0.6 : 1) * (M && !isM ? 0.3 : 1);
+    // The moment's line draws itself from the old address to the new one.
+    const pr = isM ? Math.min(1, (now - M.at) / 900) : 1;
+    ctx.strokeStyle = rgba(PH, isM ? 0.95 : 0.15 + 0.45 * a); ctx.setLineDash([4, 5]); ctx.lineWidth = isM ? 2.2 : 1.4;
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0 + (to._px - x0) * pr, y0 + (to._py - y0) * pr); ctx.stroke(); ctx.setLineDash([]);
+    if (a > 0) {
+      ctx.fillStyle = rgba(VI, a); ctx.beginPath(); ctx.arc(x0, y0, 4 * U, 0, 7); ctx.fill();
+      ctx.font = fnt(18, 500); ctx.textAlign = "left"; ctx.fillStyle = rgba(PH, a);
+      if (!labelled.has(L.to) && !spoken && L.to === speaker) {
+        labelled.add(L.to);
+        // Right of the pair, else left of it, a line up or down if another
+        // label is there; left out rather than drawn over one (the line stays).
+        const text = L.k > 1 ? `${L.k} CRYSTALS MATCH` : "NEW ADDRESS, SAME QUARTZ?";
+        const tw = ctx.measureText(text).width, mid = (y0 + to._py) / 2 - 8 * U;
+        const hit = (x, y) => b => x - 6 * U < b.x + b.w && x + tw + 6 * U > b.x && y - 22 * U < b.y + b.h && y + 10 * U > b.y;
+        const fits = (x, y) => x > G.l + 4 * U && x + tw < G.l + PW() - 4 * U && y - 22 * U > G.t && y + 10 * U < B
+          && !taken.some(hit(x, y)) && !marks.some(hit(x, y));
+        let at = null;
+        for (const dy of [0, -32, 32, -64, 64, -96, 96]) {
+          for (const x of [Math.max(x0, to._px) + 30 * U, Math.min(x0, to._px) - 30 * U - tw])
+            if (fits(x, mid + dy * U)) { at = [x, mid + dy * U]; break; }
+          if (at) break;
+        }
+        if (at) {
+          ctx.fillText(text, at[0], at[1]); spoken = true;
+          taken.push({ x: at[0] - 6 * U, y: at[1] - 22 * U, w: tw + 12 * U, h: 32 * U });
+        }
+      }
+    }
+  }
+
+  // Each group of parallel addresses: a faint ring around its points, and
+  // its count beside it where nothing else is.
+  for (const g of groups) {
+    const pts = g.map(a => devices.find(d => d.address === a)).filter(d => d && d._px != null);
+    if (pts.length < 2) continue;
+    const cx = pts.reduce((s, d) => s + d._px, 0) / pts.length, cy = pts.reduce((s, d) => s + d._py, 0) / pts.length;
+    const r = Math.max(...pts.map(d => Math.hypot(d._px - cx, d._py - cy))) + 26 * U;
+    const key = [...g].sort().join(" "), debut = groupDebut.get(key) ?? (groupDebut.set(key, now), now);
+    const a = (M ? 0.15 : 0.7) * Math.min(1, (now - debut) / FADE_MS);
+    ctx.strokeStyle = rgba(PH, a); ctx.setLineDash([4, 5]); ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+    if (M || spoken || !(g.includes(speaker) || now - debut < 8000)) continue;
+    ctx.font = fnt(16, 500); ctx.textAlign = "left"; ctx.fillStyle = rgba(PH, 0.85);
+    const text = `${pts.length} ADDRESSES, ONE QUARTZ?`, tw = ctx.measureText(text).width;
+    // Beside the ring if there is room, else above or below it, farther out
+    // step by step, with a thin line back to the ring.
+    const spots = [[cx + r + 10 * U, cy - r * 0.7], [cx - r - 10 * U - tw, cy - r * 0.7]];
+    for (const d of [10, 50, 90, 130, 170]) spots.push([cx - tw / 2, cy - r - d * U], [cx - tw / 2, cy + r + (d + 14) * U]);
+    for (const [x, y] of spots) {
+      const box = { x: x - 6 * U, y: y - 20 * U, w: tw + 12 * U, h: 28 * U };
+      const inside = box.x > G.l && box.x + box.w < G.l + PW() && box.y > G.t && box.y + box.h < B;
+      // Clear of other labels and of every point and its packet rings.
+      const hits = b => box.x < b.x + b.w && box.x + box.w > b.x && box.y < b.y + b.h && box.y + box.h > b.y;
+      if (inside && !taken.some(hits) && !marks.some(hits)) {
+        const ty = y < cy ? y + 6 * U : y - 20 * U, ry = y < cy ? cy - r : cy + r;
+        if (Math.abs(ty - ry) > 14 * U) {
+          ctx.strokeStyle = rgba(PH, 0.4); ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(cx, ry); ctx.lineTo(Math.max(x, Math.min(cx, x + tw)), ty); ctx.stroke();
+        }
+        ctx.fillText(text, x, y); taken.push(box); spoken = true; break;
+      }
+    }
+  }
+
+  leaving = leaving.filter(l => now - l.at < FADE_MS);
+  for (const { d, at } of leaving) {
+    const a = (1 - (now - at) / FADE_MS) * (d._A ?? 1), dot = 5 * (d._s ?? U);
+    ctx.strokeStyle = ctx.fillStyle = rgba(PH, a); ctx.lineWidth = 2.4 * U;
+    ctx.beginPath(); ctx.arc(d._px, d._py, dot, 0, 7);
+    if (d.kind === "RPA" || d.kind === "NRPA") ctx.stroke(); else ctx.fill();
+  }
+  const order = [...devices].sort((a, b) => b.last_seen_s - a.last_seen_s);
+  for (const d of order) {
+    const p = d.crystal_offset_ppm, h = d.modulation_index;
+    const x = sx(p.value), y = sy(h.value);
+    d._px = d._px == null ? x : d._px + (x - d._px) * 0.12;
+    d._py = d._py == null ? y : d._py + (y - d._py) * 0.12;
+    // While the view is still easing toward the room, a point waits at the
+    // edge rather than slipping off it; zoomed in, what is outside is outside.
+    if (!zoomed) {
+      d._px = Math.max(G.l + 16 * U, Math.min(R - 16 * U, d._px));
+      d._py = Math.max(G.t + 16 * U, Math.min(B - 16 * U, d._py));
+    }
+    const X = d._px, Y = d._py, isF = d === F;
+    const born = Math.min(1, (now - d._born) / FADE_MS);
+    // How present it is, before any stepping back for a moment: what decides
+    // whether it keeps a label, so a moment dims the names, not removes them.
+    d._present = Math.max(0.3, 1 - d.last_seen_s / 120) * born;
+    const A = Math.max(0.3, 1 - d.last_seen_s / 120) * born * (F && !isF && !M ? 0.8 : 1) * back(d.address);
+    const rx = Math.max(2, Math.abs(sx(p.value + 2 * p.sigma) - sx(p.value)));
+    const ry = Math.max(2, Math.min(200 * U, Math.abs(sy(h.value + 2 * h.sigma) - sy(h.value))));
+    if (isF) {
+      const cg = ctx.createRadialGradient(X, Y, 0, X, Y, Math.max(rx, ry));
+      cg.addColorStop(0, rgba(PH, 0.08)); cg.addColorStop(1, rgba(PH, 0));
+      ctx.fillStyle = cg; ctx.beginPath(); ctx.ellipse(X, Y, rx, ry, 0, 0, 7); ctx.fill();
+      ctx.strokeStyle = rgba(PH, 0.6); ctx.setLineDash([2, 4]); ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.ellipse(X, Y, rx, ry, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+    }
+    const s = (1 + Math.max(0, Math.min(1, ((d.best_snr_db || 10) - 6) / 30)) * 0.8) * U;
+    const dot = 5 * s, rotating = d.kind === "RPA" || d.kind === "NRPA";
+    for (const pt of d._pulses) {
+      const k = (now - pt) / 1200; if (k < 0 || k >= 1) continue;
+      const sp = 0.66, e = 1 - Math.pow(1 - k, 2);
+      ctx.lineCap = "butt"; ctx.lineWidth = 2.4 * U * (1 - k);
+      for (const r of [dot + 8 * U + e * 30 * U]) {
+        ctx.strokeStyle = rgba(PH, 0.3 * (1 - k) * A * (M && !isF ? 0.3 : 1));
+        ctx.beginPath(); ctx.arc(X, Y, r, -sp, sp); ctx.stroke();
+        ctx.beginPath(); ctx.arc(X, Y, r, Math.PI - sp, Math.PI + sp); ctx.stroke();
+      }
+    }
+    if (isF || d === hover) {
+      ctx.strokeStyle = rgba(PH, isF ? 0.85 : 0.5); ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(X, Y, dot + 10 * U, 0, 7); ctx.stroke();
+    }
+    ctx.fillStyle = "rgba(11,12,11,0.95)"; ctx.beginPath(); ctx.arc(X, Y, dot + 2.5 * U, 0, 7); ctx.fill();
+    const col = isF ? rgba(VI, 1) : rgba(PH, A);
+    if (rotating) { ctx.strokeStyle = col; ctx.lineWidth = 2.4 * U; ctx.beginPath(); ctx.arc(X, Y, dot - 1.2 * U, 0, 7); ctx.stroke(); }
+    else { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(X, Y, dot, 0, 7); ctx.fill(); }
+    d._A = A; d._s = s;
+  }
+
+  // Labels: one line, name and value, where they collide with nothing, five
+  // at most. A label stays with its device, in its place, while the device
+  // is on the plot; its value is redrawn every VALUE_MS. What the viewer
+  // chose (pointed at, pinned, the moment's new address) is named first; a
+  // free label goes to the device with the most packets, which changes least.
+  const boxes = devices.filter(d => d._px != null).map(d => ({ x: d._px - 16 * d._s, y: d._py - 16 * d._s, w: 32 * d._s, h: 32 * d._s }))
+    .concat(taken, [legendBox(R)]);
+  const free = (x, y, w, h) => x > G.l + 4 && x + w < R - 4 && y > G.t + 4 && y + h < B - 4 &&
+    !boxes.some(b => x < b.x + b.w && x + w > b.x && y < b.y + b.h && y + h > b.y);
+  const chosen = d => (hover && d === hover) || d.address === pinned || (M && d.address === M.to);
+  // Placed in this order, five at most: what the viewer chose, what already has
+  // a label, then the most packets. A choice can take a kept label's place,
+  // once; it never makes names flap.
+  const lab = [...devices].filter(d => d._px != null && d._present > 0.35)
+    .sort((a, b) => (chosen(b) - chosen(a)) || (labelKeep.has(b.address) - labelKeep.has(a.address)) || (b.packets - a.packets));
+  const placed = new Set();
+  let shown = 0;
+  labelShown = [];
+  for (const d of lab) {
+    if (shown >= 5) break;
+    const name = shortName(d).toUpperCase().slice(0, 14), p = d.crystal_offset_ppm;
+    const keep = labelKeep.get(d.address);
+    const val = keep && now - keep.at < VALUE_MS ? keep.text : ppm(p.value);
+    ctx.font = fnt(19, 500);
+    const nw = ctx.measureText(name + "  ").width;
+    ctx.font = fnt(19);
+    const w = nw + ctx.measureText(val).width + 4 * U, hh = 26 * U;
+    let at = null, spot = null;
+    const spots = [[24, -34], [24, 10], [-24, -34], [-24, 10], [34, -58], [-34, -58], [34, 34], [-34, 34]];
+    // Its own place first, if it still has one.
+    for (const [dx, dy] of keep ? [keep.spot, ...spots] : spots) {
+      const x = dx > 0 ? d._px + dx * U : d._px + dx * U - w, y = d._py + dy * U;
+      if (free(x, y, w, hh)) { at = [x, y]; spot = [dx, dy]; break; }
+    }
+    if (!at) continue;
+    shown++; placed.add(d.address); labelShown.push({ address: d.address, text: val });
+    labelKeep.set(d.address, { spot, text: val, at: keep && keep.text === val ? keep.at : now });
+    boxes.push({ x: at[0] - 6 * U, y: at[1] - 6 * U, w: w + 12 * U, h: hh + 12 * U });
+    const A = d._A, isF = d === F, right = at[0] > d._px;
+    ctx.strokeStyle = rgba(PH, (isF ? 0.8 : 0.35) * A); ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(d._px + (right ? 12 : -12) * U, d._py); ctx.lineTo(right ? at[0] - 4 * U : at[0] + w + 4 * U, at[1] + 13 * U); ctx.stroke();
+    ctx.textAlign = "left";
+    ctx.fillStyle = rgba(PH, (isF ? 1 : 0.9) * A); ctx.font = fnt(19, 500); ctx.fillText(name, at[0], at[1] + 19 * U);
+    ctx.fillStyle = rgba(isF ? VI : PH, (isF ? 1 : 0.75) * A); ctx.font = fnt(19); ctx.fillText(val, at[0] + nw, at[1] + 19 * U);
+  }
+  // A device that lost its label or left the plot frees its place.
+  for (const a of [...labelKeep.keys()]) if (!placed.has(a)) labelKeep.delete(a);
+  ctx.restore();
+  // With nothing on the plot the card speaks there, and the legend waits.
+  if (devices.length) legend(R);
+  spectrum(F, B, R);
+
+  ctx.fillStyle = grain; ctx.fillRect(0, 0, W, H);
+  const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.4, W / 2, H / 2, Math.max(W, H) * 0.78);
+  vg.addColorStop(0, "rgba(0,0,0,0)"); vg.addColorStop(1, "rgba(0,0,0,0.4)");
+  ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
+  document.getElementById("spot").classList.toggle("is-moment", !!M);
+  if (M) momentPanel(M); else spotlight(F);
+  next(frame);
+}
+
+// ---- What the marks mean ----
+const LEGEND = [["stays", "fixed address"], ["rotates", "rotating address"], ["packet", "a packet heard"]];
+// The legend's box, which the labels keep off as well.
+function legendBox(R) {
+  ctx.font = fnt(17);
+  const w = Math.max(...LEGEND.map(i => ctx.measureText(i[1]).width)) + 64 * U, h = LEGEND.length * 30 * U + 18 * U;
+  return { x: R - w - 14 * U, y: G.t + 14 * U, w, h };
+}
+function legend(R) {
+  const items = LEGEND;
+  const { x: x0, y: y0, w, h } = legendBox(R);
+  ctx.fillStyle = "rgba(11,12,11,0.9)"; ctx.fillRect(x0, y0, w, h);
+  ctx.strokeStyle = "#232623"; ctx.lineWidth = 1; ctx.strokeRect(x0 + 0.5, y0 + 0.5, w - 1, h - 1);
+  items.forEach(([k, label], i) => {
+    const cx = x0 + 26 * U, cy = y0 + 24 * U + i * 30 * U;
+    if (k === "stays") { ctx.fillStyle = rgba(PH, 1); ctx.beginPath(); ctx.arc(cx, cy, 6 * U, 0, 7); ctx.fill(); }
+    if (k === "rotates") { ctx.strokeStyle = rgba(PH, 1); ctx.lineWidth = 2.4 * U; ctx.beginPath(); ctx.arc(cx, cy, 5 * U, 0, 7); ctx.stroke(); }
+    if (k === "packet") {
+      ctx.fillStyle = rgba(PH, 1); ctx.beginPath(); ctx.arc(cx, cy, 3 * U, 0, 7); ctx.fill();
+      ctx.strokeStyle = rgba(PH, 0.85); ctx.lineWidth = 1.6 * U;
+      for (const r of [10]) { ctx.beginPath(); ctx.arc(cx, cy, r * U, -0.66, 0.66); ctx.stroke(); ctx.beginPath(); ctx.arc(cx, cy, r * U, Math.PI - 0.66, Math.PI + 0.66); ctx.stroke(); }
+    }
+    ctx.fillStyle = rgba(DIM, 1); ctx.textAlign = "left"; ctx.fillText(label, cx + 26 * U, cy + 6 * U);
+  });
+}
+
+// ---- The quartz spectrum: each crystal a peak as wide as its uncertainty ----
+function spectrum(F, B, R) {
+  const top = B + STRIP_TOP * U, hgt = STRIP_H * U, base = top + hgt;
+  ctx.font = fnt(17); ctx.textAlign = "left"; ctx.fillStyle = rgba(DIM, 1);
+  ctx.fillText("EACH CRYSTAL A PEAK, AS WIDE AS ITS UNCERTAINTY", G.l, top - 12 * U);
+  ctx.textAlign = "right"; ctx.fillText("PPM FROM THIS RECEIVER'S CLOCK →", R, top - 12 * U); ctx.textAlign = "left";
+  ctx.strokeStyle = "#232623"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(G.l, base + 0.5); ctx.lineTo(R, base + 0.5); ctx.stroke();
+  const n = Math.floor(R - G.l), sum = new Float32Array(n);
+  const ax = new Float64Array(n + 1);
+  for (let i = 0; i <= n; i++) ax[i] = xv(G.l + i);
+  for (const d of devices.filter(d => d._px != null)) {
+    const p = d.crystal_offset_ppm, c = Math.round(sx(p.value) - G.l);
+    const pw = Math.abs(ax[Math.min(n, Math.max(1, c + 1))] - ax[Math.min(n - 1, Math.max(0, c))]);
+    const sg = Math.max(p.sigma, pw * 1.5);
+    const i0 = Math.max(0, Math.floor(sx(p.value - 6 * sg) - G.l) - 1), i1 = Math.min(n - 1, Math.ceil(sx(p.value + 6 * sg) - G.l) + 1);
+    if (i1 < 0 || i0 > n - 1) continue;
+    const isF = d === F;
+    ctx.beginPath(); ctx.moveTo(G.l + i0, base);
+    for (let i = i0; i <= i1; i++) { const zz = (ax[i] - p.value) / sg, y = Math.exp(-0.5 * zz * zz); sum[i] += y; ctx.lineTo(G.l + i, base - y * (hgt - 8 * U)); }
+    ctx.lineTo(G.l + i1, base); ctx.closePath();
+    ctx.fillStyle = rgba(isF ? VI : PH, isF ? 0.2 : 0.05 * d._A); ctx.fill();
+    ctx.strokeStyle = rgba(isF ? VI : PH, isF ? 1 : 0.45 * d._A); ctx.lineWidth = (isF ? 2.4 : 1.4) * U; ctx.stroke();
+  }
+}
+
+// ---- A rotation found, told in the panel ----
+let lastM = null;
+// A maker's name comes from the air or a recording: written as text, never as markup.
+const esc = t => String(t).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+function momentPanel(M) {
+  if (lastM === M) return;
+  lastM = M;
+  const to = devices.find(d => d.address === M.to);
+  const when = M.gap < 1 ? "at the same moment" : `<b>${Math.round(M.gap)} s</b> later`;
+  document.getElementById("mo-h").textContent = M.k > 1 ? `${M.k} CRYSTALS MATCH` : "SAME QUARTZ?";
+  document.getElementById("mo-f").innerHTML = M.k > 1
+    ? `${M.k} quiet ${shortName(to) === "unnamed" ? "addresses with no maker named" : esc(shortName(to)) + " addresses"} fit this one within 30 s and 2σ: the quartz alone cannot say which.`
+    : `${/^[aeiou]/i.test(shortName(to)) ? "An" : "A"} ${esc(shortName(to))} address went quiet, and this one began ${when}.<br><b>${M.sep.toFixed(1)}σ</b> apart in quartz and modulation.`;
+  // The two crystals, old and new, on the panel's spectrum.
+  const Wg = 880, Hg = 280, o = M.from.crystal_offset_ppm, n = to.crystal_offset_ppm;
+  const span = Math.max(6 * Math.max(o.sigma, n.sigma), Math.abs(o.value - n.value) * 2, 0.1), c = (o.value + n.value) / 2;
+  gc.clearRect(0, 0, Wg, Hg);
+  const peak = (q, col, lw, fill, dash) => {
+    gc.beginPath(); gc.moveTo(0, Hg - 3);
+    for (let i = 0; i <= Wg; i += 2) {
+      const zz = (c - span + i / Wg * 2 * span - q.value) / Math.max(q.sigma, span / 300);
+      gc.lineTo(i, Hg - 3 - Math.exp(-0.5 * zz * zz) * (Hg - 20));
+    }
+    gc.lineTo(Wg, Hg - 3);
+    if (fill) { gc.fillStyle = fill; gc.fill(); }
+    gc.setLineDash(dash || []); gc.strokeStyle = col; gc.lineWidth = lw; gc.stroke(); gc.setLineDash([]);
+  };
+  peak(o, rgba(DIM, 0.9), 3, null, [10, 8]);
+  peak(n, rgba(VI, 1), 5, rgba(VI, 0.12));
+  gc.strokeStyle = "#3a3d39"; gc.lineWidth = 3; gc.beginPath(); gc.moveTo(0, Hg - 1.5); gc.lineTo(Wg, Hg - 1.5); gc.stroke();
+  lastF = null;
+}
+
+// ---- The spotlight panel ----
+const g = document.getElementById("g"), gc = g.getContext("2d");
+let lastF = null;
+function spotlight(F) {
+  if (!F) return;
+  const p = F.crystal_offset_ppm;
+  if (lastF !== F.address) {
+    lastF = F.address;
+    document.getElementById("sp-name").textContent = shortName(F);
+    document.getElementById("sp-kind").textContent = kindWords(F.kind);
+  }
+  document.getElementById("sp-big").textContent = ppm(p.value);
+  document.getElementById("sp-unit").innerHTML = `ppm, <b>±${(2 * p.sigma).toFixed(2)}</b> (2σ)`;
+  const Wg = 880, Hg = 280; gc.clearRect(0, 0, Wg, Hg);
+  const others = devices.filter(d => d !== F).map(d => ({ d, s: sep(F, d) })).sort((a, b) => a.s - b.s);
+  const span = Math.max(8 * p.sigma, 0.25, others[0] ? Math.abs(others[0].d.crystal_offset_ppm.value - p.value) * 1.6 : 0);
+  const peak = (q, col, lw, fill) => {
+    gc.beginPath(); gc.moveTo(0, Hg - 3);
+    for (let i = 0; i <= Wg; i += 2) {
+      const v = p.value - span + i / Wg * 2 * span, zz = (v - q.value) / Math.max(q.sigma, span / 300);
+      gc.lineTo(i, Hg - 3 - Math.exp(-0.5 * zz * zz) * (Hg - 20));
+    }
+    gc.lineTo(Wg, Hg - 3);
+    if (fill) { gc.fillStyle = fill; gc.fill(); }
+    gc.strokeStyle = col; gc.lineWidth = lw; gc.stroke();
+  };
+  for (const o of others.slice(0, 6)) peak(o.d.crystal_offset_ppm, rgba(DIM, 0.8), 3, null);
+  peak(p, rgba(VI, 1), 5, rgba(VI, 0.12));
+  gc.strokeStyle = "#3a3d39"; gc.lineWidth = 3; gc.beginPath(); gc.moveTo(0, Hg - 1.5); gc.lineTo(Wg, Hg - 1.5); gc.stroke();
+  const near = others[0];
+  const grp = groups.find(g => g.includes(F.address));
+  document.getElementById("sp-v").innerHTML = grp ? `Heard at the same time as ${grp.length - 1} other address${grp.length > 2 ? "es" : ""} within 2σ: <b>one device, several addresses?</b>` :
+    !near ? "Alone in this room's quartz." :
+    !isFinite(near.s) ? "No uncertainty given: cannot be compared." :
+    near.s <= 2 ? `Nearest crystal ${near.s.toFixed(1)}σ away: <b>could be the same device.</b>` :
+    `Nearest crystal <b>${near.s.toFixed(0)}σ</b> away: <b>told apart by its quartz alone.</b>`;
+}
+
+const next = location.search.includes("shot") ? (fn => setTimeout(() => fn(performance.now()), 16)) : requestAnimationFrame;
+poll(); provenance();
+setInterval(poll, 1000); setInterval(provenance, 5000);
+next(frame);
+</script>
+</body>
+</html>

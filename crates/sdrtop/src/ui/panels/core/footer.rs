@@ -115,6 +115,17 @@ fn section_group(m: &crate::ui::View<'_>) -> Group {
     let mut out = Vec::new();
     for (_, rows) in GLOBAL {
         for row in rows.iter() {
+            if let Footer::Watch(label) = row.footer {
+                if m.ui.watch_band.is_some() {
+                    out.push(match row.ch {
+                        Some('z') => {
+                            format!("[{}] {label}={} min", row.key, m.ui.watch_span_s / 60)
+                        }
+                        _ => format!("[{}] {label}", row.key),
+                    });
+                }
+                continue;
+            }
             let Footer::Section(sections, label) = row.footer else {
                 continue;
             };
@@ -154,6 +165,24 @@ fn section_group(m: &crate::ui::View<'_>) -> Group {
                 ),
                 // FT8's, the same way.
                 Some('z') if ft8 => format!("[{}] {label}={}", row.key, m.ft8.view.range.label()),
+                Some('z') if m.ui.ham_band.is_some() => {
+                    format!(
+                        "[{}] {label}=\u{b1}{} kHz",
+                        row.key,
+                        m.ui.ham_loupe_hz / 1000
+                    )
+                }
+                Some('u') if m.ui.ham_band.is_some() => {
+                    let side = match m.listen.tuning.map(|t| t.mode) {
+                        Some(crate::signal::listen::ListenMode::Lsb) => "LSB",
+                        Some(crate::signal::listen::ListenMode::Usb) => "USB",
+                        _ => "-",
+                    };
+                    format!("[{}] {label}={side}", row.key)
+                }
+                Some('z') if m.ui.airband_screen => {
+                    format!("[{}] {label}={} min", row.key, m.ui.airband_span_s / 60)
+                }
                 Some('u') if ft8 => format!(
                     "[{}] {label}={}",
                     row.key,
@@ -296,7 +325,13 @@ fn normal_groups(m: &crate::ui::View<'_>, available_width: u16) -> Vec<Group> {
     // On FT8 the arrows choose a station, so the gain does not offer them:
     // one key, one meaning on screen.
     // A stage picked with `,` `.` takes them back, and then they are shown.
-    if m.ui.is_ft8_section() && m.ui.gain_stage.is_none() {
+    // The shortwave screen's arrows walk the bands the same way.
+    if (m.ui.is_ft8_section()
+        || m.ui.shortwave_band.is_some()
+        || m.ui.ham_band.is_some()
+        || m.ui.airband_screen)
+        && m.ui.gain_stage.is_none()
+    {
         radio.retain(|item| !item.starts_with("[\u{2191}\u{2193}]"));
     }
     let mut groups = vec![radio];
@@ -433,12 +468,20 @@ fn wrap_items<S: AsRef<str>>(items: &[S], sep: &str, inner_w: usize) -> Vec<Stri
     lines
 }
 
+/// Where a footer item's `[key]` closes: its first `]`, or the last of a
+/// run of them, so the bracket keys (`[[ ]] Step size`) keep their own `]`.
+fn key_end(item: &str) -> Option<usize> {
+    let first = item.find(']')?;
+    let run = item[first..].chars().take_while(|&c| c == ']').count();
+    Some(first + run - 1)
+}
+
 /// Style one footer item into spans: a bright bolded key in faint brackets, a
 /// dim description, and an accented `▸` active-marker. Items without a `[key]`
 /// (e.g. `micro 1/5`) render as a single dim label.
 fn item_spans(item: &str, theme: &crate::Theme) -> Vec<Span<'static>> {
     if item.starts_with('[') {
-        if let Some(end) = item.find(']') {
+        if let Some(end) = key_end(item) {
             let inner = item[1..end].to_string(); // key text, e.g. "Q" / "↑↓" / "Space"
             let rest = &item[end + 1..]; // " Quit" or "▸signal" or ""
             let mut spans = vec![
@@ -889,6 +932,17 @@ mod tests {
         assert_eq!(spans[3].style.fg, Some(t.label));
     }
 
+    /// The bracket keys are one key, both brackets lit: `[[ ]] Step size`
+    /// once lit `[` alone and left `]` to the description (issue #30).
+    #[test]
+    fn a_key_of_brackets_is_lit_whole() {
+        let t = crate::theme::Theme::sdr();
+        let spans = item_spans("[[ ]] Step size", &t);
+        let contents: Vec<&str> = spans.iter().map(|s| s.content.as_ref()).collect();
+        assert_eq!(contents, vec!["[", "[ ]", "]", " Step size"]);
+        assert_eq!(spans[1].style.fg, Some(t.value_hi));
+    }
+
     #[test]
     fn item_spans_highlights_active_marker() {
         let t = crate::theme::Theme::sdr();
@@ -1113,6 +1167,155 @@ mod tests {
         assert_eq!(text, "[M] mode LOCK");
     }
 
+    /// **A watched band's footer names the watch's keys**, ACTIVITY's span
+    /// as it stands, and a Listen screen in the same section names none.
+    #[test]
+    fn the_watch_footer_names_its_keys() {
+        let m = SdrMetrics::fixture();
+        let walkie = slots(&[
+            ("listen_pmr446", "PMR446"),
+            ("listen_lpd433", "LPD433"),
+            ("listen_cb", "CB"),
+        ]);
+        let mut ui = crate::ui::UiState {
+            active_preset: "listen_pmr446".to_string(),
+            section: "listen_walkie".to_string(),
+            scope: walkie,
+            watch_band: crate::signal::listen::bands::band("pmr446"),
+            ..crate::ui::UiState::default()
+        };
+        let groups = normal_groups(&crate::ui::View::new(&m, &ui), 200);
+        assert_eq!(
+            groups[1],
+            vec![
+                "[\u{21e7}F] follow",
+                "[L] lock",
+                "[\u{2190} \u{2192}] channel",
+                "[X] skip",
+                "[G] code",
+                "[Z] span=15 min"
+            ]
+        );
+        ui.active_preset = "listen_lpd433".to_string();
+        ui.watch_band = None;
+        let groups = normal_groups(&crate::ui::View::new(&m, &ui), 200);
+        assert!(
+            !groups.iter().flatten().any(|i| i.contains("follow")),
+            "{groups:?}"
+        );
+    }
+
+    /// **The shortwave footer names the arrows**, and the gain gives them
+    /// up there until a stage is picked with `,` or `.`.
+    #[test]
+    fn the_shortwave_footer_names_its_keys() {
+        let m = SdrMetrics::fixture();
+        let mut ui = crate::ui::UiState {
+            active_preset: "listen_sw".to_string(),
+            section: "listen_sw".to_string(),
+            shortwave_band: crate::signal::listen::bands::band("sw_41"),
+            ..crate::ui::UiState::default()
+        };
+        let groups = normal_groups(&crate::ui::View::new(&m, &ui), 200);
+        assert_eq!(
+            groups[1],
+            vec![
+                "[\u{2190} \u{2192}] station",
+                "[\u{2191} \u{2193}] band",
+                "[\u{21e7}W] width",
+                "[\u{21e7}S] sync"
+            ]
+        );
+        assert!(
+            !groups[0]
+                .iter()
+                .any(|i| i.starts_with("[\u{2191}\u{2193}]")),
+            "{groups:?}"
+        );
+        ui.gain_stage = Some(0);
+        let groups = normal_groups(&crate::ui::View::new(&m, &ui), 200);
+        assert!(
+            groups[0]
+                .iter()
+                .any(|i| i.starts_with("[\u{2191}\u{2193}]")),
+            "{groups:?}"
+        );
+        ui.shortwave_band = None;
+        ui.section = "listen_air".to_string();
+        let groups = normal_groups(&crate::ui::View::new(&m, &ui), 200);
+        assert!(!groups.iter().flatten().any(|i| i.contains("station")));
+    }
+
+    /// **The ham footer names its keys**, with the loupe's reach beside
+    /// `Z`, and the gain gives up the arrows there as on shortwave.
+    #[test]
+    fn the_ham_footer_names_its_keys() {
+        let m = SdrMetrics::fixture();
+        let ui = crate::ui::UiState {
+            active_preset: "listen_ham".to_string(),
+            section: "listen_ham".to_string(),
+            ham_band: crate::signal::listen::bands::band("ssb_20"),
+            ..crate::ui::UiState::default()
+        };
+        let groups = normal_groups(&crate::ui::View::new(&m, &ui), 200);
+        assert_eq!(
+            groups[1],
+            vec![
+                "[\u{2190} \u{2192}] voice",
+                "[\u{21e7}\u{2190} \u{2192}] 10 Hz",
+                "[\u{2191} \u{2193}] band",
+                "[U] sideband=-",
+                "[\u{21e7}W] width",
+                "[Z] loupe=\u{b1}5 kHz",
+                "[{ }] contrast",
+                "[\u{21e7}R] play back",
+                "[\u{21e7}B] scan",
+                "[Esc] live"
+            ]
+        );
+        assert!(
+            !groups[0]
+                .iter()
+                .any(|i| i.starts_with("[\u{2191}\u{2193}]")),
+            "{groups:?}"
+        );
+    }
+
+    /// **The airband footer names its keys**, and the gain gives up the
+    /// arrows there as on shortwave.
+    #[test]
+    fn the_airband_footer_names_its_keys() {
+        let m = SdrMetrics::fixture();
+        let ui = crate::ui::UiState {
+            active_preset: "listen_air".to_string(),
+            section: "listen_air".to_string(),
+            airband_screen: true,
+            ..crate::ui::UiState::default()
+        };
+        let groups = normal_groups(&crate::ui::View::new(&m, &ui), 200);
+        assert_eq!(
+            groups[1],
+            vec![
+                "[\u{2190} \u{2192}] frequency",
+                "[\u{2191} \u{2193}] airport",
+                "[\u{21e7}R] play back",
+                "[Esc] live",
+                "[\u{21e7}F] follow",
+                "[L] lock",
+                "[\u{21e7}X] skip",
+                "[Z] span=2 min",
+                "[Enter] watch again",
+                "[\u{21e7}Del] own off"
+            ]
+        );
+        assert!(
+            !groups[0]
+                .iter()
+                .any(|i| i.starts_with("[\u{2191}\u{2193}]")),
+            "{groups:?}"
+        );
+    }
+
     /// **No focus letters on the footer**: every panel that takes focus names
     /// its letter in its own title, so the footer holds only keys that are
     /// not a panel's.
@@ -1132,9 +1335,9 @@ mod tests {
         ] {
             for group in footer_at(preset, section, scope, 200) {
                 for item in group {
-                    let key = &item[1..item.find(']').unwrap()];
+                    let key = &item[1..key_end(&item).unwrap()];
                     let ok = key.chars().all(|c| c.is_ascii_digit())
-                        || matches!(key, "↑↓" | "[ " | ", .")
+                        || matches!(key, "↑↓" | "[ ]" | ", .")
                         || filed.contains(&key);
                     assert!(
                         ok,

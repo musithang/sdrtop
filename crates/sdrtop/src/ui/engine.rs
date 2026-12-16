@@ -200,6 +200,52 @@ impl LayoutEngine {
         &self.config.active_preset
     }
 
+    /// Whether the layout on screen asks for the mouse.
+    pub fn wants_mouse(&self) -> bool {
+        self.config.active_wants_mouse()
+    }
+
+    /// The band the layout on screen opens on, when it names one the engine
+    /// knows.
+    pub fn band(&self) -> Option<&'static crate::signal::listen::bands::Band> {
+        self.config
+            .active_band()
+            .and_then(crate::signal::listen::bands::band)
+    }
+
+    /// The panel under `column`, `row` on a screen of `size`, and what that
+    /// cell means to it: found in the placement [`Self::draw`] draws from,
+    /// and asked of the panel in the rect it draws in.
+    pub fn hit(
+        &self,
+        size: Rect,
+        column: u16,
+        row: u16,
+        state: &crate::ui::View<'_>,
+    ) -> Option<(String, crate::ui::panel::Target)> {
+        let at = ratatui::layout::Position { x: column, y: row };
+        let focused = self.focused_panel.as_deref();
+        let placed = self.place(size, state);
+        if let Some((upper, lower, halves)) = placed.bonded {
+            for (panel, area, bond) in [
+                (upper, halves[0], Bond::Below),
+                (lower, halves[1], Bond::Above),
+            ] {
+                if area.contains(at) {
+                    let focus = focused == Some(panel.name());
+                    return panel
+                        .hit(area, bond, column, row, state, focus)
+                        .map(|t| (panel.name().to_string(), t));
+                }
+            }
+        }
+        let (spec, area) = placed.stacked.iter().find(|(_, r)| r.contains(at))?;
+        let focus = focused == Some(spec.name.as_str());
+        self.registry
+            .hit_panel(&spec.name, *area, column, row, state, focus)
+            .map(|t| (spec.name.clone(), t))
+    }
+
     pub fn saved_active_preset(&self) -> &str {
         &self.saved_active_preset
     }
@@ -282,6 +328,11 @@ impl LayoutEngine {
     #[cfg(test)]
     pub fn registry(&self) -> &PanelRegistry {
         &self.registry
+    }
+
+    /// Whether the layout on screen lists panel `name`, shown or hidden.
+    pub fn lists_panel(&self, name: &str) -> bool {
+        self.config.active_panels().iter().any(|s| s.name == name)
     }
 
     pub fn is_panel_visible(&self, name: &str) -> bool {
@@ -396,7 +447,10 @@ impl LayoutEngine {
         size: Rect,
         state: &crate::ui::View<'_>,
     ) -> Placement<'a> {
-        let visible = |name: &str| !self.hidden_panels.contains(name);
+        let visible = |name: &str| {
+            !self.hidden_panels.contains(name)
+                && self.registry.get(name).is_none_or(|p| p.shown_on(size))
+        };
         let mut placed = Placement {
             stacked: Vec::new(),
             bonded: None,
@@ -435,8 +489,24 @@ impl LayoutEngine {
             })
         };
 
+        // A top panel that stands beside the one before it takes no row of
+        // its own; one that gives its place up is not drawn at all.
+        let beside: Vec<Option<u16>> = top_specs
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                (i > 0)
+                    .then(|| self.registry.get(&s.name))
+                    .flatten()
+                    .and_then(|p| p.beside_width(size.width))
+            })
+            .collect();
         // Compute heights once - reused for both total-height sum and per-panel Rect.
-        let top_heights: Vec<u16> = top_specs.iter().map(panel_h).collect();
+        let top_heights: Vec<u16> = top_specs
+            .iter()
+            .zip(&beside)
+            .map(|(s, b)| if b.is_some() { 0 } else { panel_h(s) })
+            .collect();
         let bottom_heights: Vec<u16> = bottom_specs.iter().map(panel_h).collect();
         let top_h: u16 = top_heights.iter().sum();
         let bot_h: u16 = bottom_heights.iter().sum();
@@ -455,12 +525,35 @@ impl LayoutEngine {
         // panel keeps only the rows left of it inside the band and the
         // screen: one drawn past the last row would write outside the
         // frame's buffer. A panel with no row left is not drawn.
-        for (band, specs, heights) in [
-            (outer[0], &top_specs, &top_heights),
-            (outer[2], &bottom_specs, &bottom_heights),
+        let no_beside = vec![None; bottom_specs.len()];
+        for (band, specs, heights, beside) in [
+            (outer[0], &top_specs, &top_heights, &beside),
+            (outer[2], &bottom_specs, &bottom_heights, &no_beside),
         ] {
             let mut y = band.y;
-            for (spec, &h) in specs.iter().zip(heights.iter()) {
+            let mut row: Option<(usize, u16)> = None;
+            for ((spec, &h), b) in specs.iter().zip(heights.iter()).zip(beside.iter()) {
+                if let Some(w) = *b {
+                    // Beside the row before: that panel gives up the
+                    // columns at its right.
+                    let Some((i, row_y)) = row.filter(|_| w > 0) else {
+                        continue;
+                    };
+                    let (_, left) = &mut placed.stacked[i];
+                    let w = w.min(left.width);
+                    left.width -= w;
+                    let area = Rect {
+                        x: left.x + left.width,
+                        y: row_y,
+                        width: w,
+                        height: left.height,
+                    };
+                    if area.height > 0 && area.width > 0 {
+                        placed.stacked.push((*spec, area));
+                    }
+                    continue;
+                }
+                row = None;
                 let area = Rect {
                     x: band.x,
                     y,
@@ -470,6 +563,7 @@ impl LayoutEngine {
                 .intersection(band)
                 .intersection(size);
                 if area.height > 0 && area.width > 0 {
+                    row = Some((placed.stacked.len(), area.y));
                     placed.stacked.push((*spec, area));
                 }
                 y = y.saturating_add(h);
@@ -523,11 +617,37 @@ impl LayoutEngine {
                 .stacked
                 .extend(column(&left_specs, columns[0], &self.registry));
         }
-        if let Some((upper, lower)) = self.bonded_pair(&center_specs) {
+        // A bonded pair at the foot of the column, under panels that each
+        // ask for their own height (the Listen dial over its spectrum): those
+        // stack on top, the instrument takes the rest.
+        let split = center_specs.len().saturating_sub(2);
+        let (lead, pair) = center_specs.split_at(split);
+        // Each asked once, of the whole column: asking again of the strip
+        // they were given would get a different answer from a panel whose
+        // height follows its column's.
+        let lead_h: Option<Vec<u16>> = lead
+            .iter()
+            .map(|s| {
+                self.registry
+                    .get(&s.name)
+                    .and_then(|p| p.column_height(columns[1].height))
+            })
+            .collect();
+        if let (Some((upper, lower)), Some(lead_h)) = (self.bonded_pair(pair), lead_h) {
+            let mut constraints: Vec<Constraint> =
+                lead_h.iter().map(|&h| Constraint::Length(h)).collect();
+            constraints.push(Constraint::Min(0));
+            let parts = Layout::default()
+                .direction(Direction::Vertical)
+                .constraints(constraints)
+                .split(columns[1]);
+            placed
+                .stacked
+                .extend(lead.iter().copied().zip(parts.iter().copied()));
             let halves = Layout::default()
                 .direction(Direction::Vertical)
                 .constraints([Constraint::Min(0), Constraint::Min(0)])
-                .split(columns[1]);
+                .split(parts[lead.len()]);
             placed.bonded = Some((upper, lower, [halves[0], halves[1]]));
         } else {
             placed
@@ -708,6 +828,34 @@ mod tests {
         }
     }
 
+    /// A panel with a height of its own in a column, which says where it
+    /// was drawn.
+    struct Sized(&'static str);
+    impl Panel for Sized {
+        fn name(&self) -> &'static str {
+            self.0
+        }
+        fn min_size(&self) -> (u16, u16) {
+            (1, 1)
+        }
+        /// A sixth of its column: asked again of its own strip, it would
+        /// say less.
+        fn column_height(&self, column: u16) -> Option<u16> {
+            Some((column / 6).max(1))
+        }
+        fn render(
+            &self,
+            f: &mut Frame,
+            area: Rect,
+            _: &crate::ui::View<'_>,
+            _: &crate::Theme,
+            _: bool,
+        ) {
+            let text = format!("{}:plain:{}", self.0, area.height);
+            f.render_widget(ratatui::widgets::Paragraph::new(text), area);
+        }
+    }
+
     fn draw_preset(preset: &str) -> String {
         use crate::ui::panel::Bonding;
         let below = |partner| {
@@ -727,6 +875,14 @@ mod tests {
             ("pair", vec![spec("top"), spec("bottom")]),
             ("one_sided", vec![spec("top"), spec("silent")]),
             ("wrong_partner", vec![spec("top"), spec("stranger")]),
+            (
+                "sized_lead",
+                vec![spec("lead"), spec("top"), spec("bottom")],
+            ),
+            (
+                "unsized_lead",
+                vec![spec("silent"), spec("top"), spec("bottom")],
+            ),
         ] {
             presets.insert(
                 name.to_string(),
@@ -745,6 +901,7 @@ mod tests {
         registry.register(Half("bottom", above("top")));
         registry.register(Half("silent", None));
         registry.register(Half("stranger", above("someone_else")));
+        registry.register(Sized("lead"));
         let engine = LayoutEngine::new(cfg, registry);
         let backend = ratatui::backend::TestBackend::new(60, 20);
         let mut term = ratatui::Terminal::new(backend).unwrap();
@@ -777,6 +934,17 @@ mod tests {
         let one_sided = draw_preset("one_sided");
         assert!(one_sided.contains("top:plain"), "{one_sided}");
         assert!(one_sided.contains("silent:plain"), "{one_sided}");
+
+        // Under a panel with a height of its own (the Listen dial over its
+        // spectrum), the pair still bonds and the panel keeps its height;
+        // under one that shares the column, the three stack.
+        let lead = draw_preset("sized_lead");
+        // 60x20: the body column is 20 rows, a sixth of it 3.
+        assert!(lead.contains("lead:plain:3"), "{lead}");
+        assert!(lead.contains("top:bonded:Below"), "{lead}");
+        assert!(lead.contains("bottom:bonded:Above"), "{lead}");
+        let shared = draw_preset("unsized_lead");
+        assert!(shared.contains("top:plain"), "{shared}");
 
         let wrong = draw_preset("wrong_partner");
         assert!(wrong.contains("top:plain"), "{wrong}");
@@ -1043,5 +1211,137 @@ mod tests {
             let e = real_engine(name);
             assert_eq!(e.menu().locate(e.active_preset()), None, "{name}");
         }
+    }
+
+    /// A top panel that says how wide it stands beside the top panel before
+    /// it shares that panel's row, at the right; one that gives its width up
+    /// is not drawn and costs the stack no row.
+    #[test]
+    fn a_top_panel_can_stand_beside_the_one_before() {
+        struct Beside(u16);
+        impl Panel for Beside {
+            fn name(&self) -> &'static str {
+                "beside"
+            }
+            fn min_size(&self) -> (u16, u16) {
+                (1, 1)
+            }
+            fn beside_width(&self, _screen: u16) -> Option<u16> {
+                Some(self.0)
+            }
+            fn render(
+                &self,
+                _: &mut Frame,
+                _: Rect,
+                _: &crate::ui::View<'_>,
+                _: &crate::Theme,
+                _: bool,
+            ) {
+            }
+        }
+        let top = |name: &str, height| PanelSpec {
+            name: name.into(),
+            position: Position::Top,
+            height,
+            width_pct: None,
+        };
+        let placed = |w: u16| {
+            let mut presets = HashMap::new();
+            presets.insert(
+                "p".to_string(),
+                PresetConfig {
+                    panels: vec![
+                        top("one", Some(9)),
+                        top("beside", None),
+                        top("two", Some(4)),
+                    ],
+                    ..Default::default()
+                },
+            );
+            let mut registry = PanelRegistry::new();
+            registry.register(Stub("one", &[]));
+            registry.register(Stub("two", &[]));
+            registry.register(Beside(w));
+            let engine = LayoutEngine::new(
+                LayoutConfig {
+                    active_preset: "p".into(),
+                    presets,
+                },
+                registry,
+            );
+            let m = SdrMetrics::fixture();
+            let size = Rect::new(0, 0, 100, 30);
+            let at = |n: &str| engine.area_of(n, size, &crate::ui::View::of(&m));
+            (at("one"), at("beside"), at("two"))
+        };
+        let (one, beside, two) = placed(40);
+        assert_eq!(one, Some(Rect::new(0, 0, 60, 9)));
+        assert_eq!(beside, Some(Rect::new(60, 0, 40, 9)));
+        assert_eq!(two, Some(Rect::new(0, 9, 100, 4)));
+        let (one, beside, two) = placed(0);
+        assert_eq!(one, Some(Rect::new(0, 0, 100, 9)));
+        assert_eq!(beside, None);
+        assert_eq!(two, Some(Rect::new(0, 9, 100, 4)));
+    }
+    /// A panel that is not shown on a screen of the size is laid out as if
+    /// the preset did not list it: the column it would have led goes to the
+    /// body.
+    #[test]
+    fn a_panel_not_shown_on_a_small_screen_gives_its_column_up() {
+        struct Wide;
+        impl Panel for Wide {
+            fn name(&self) -> &'static str {
+                "wide"
+            }
+            fn min_size(&self) -> (u16, u16) {
+                (1, 1)
+            }
+            fn shown_on(&self, screen: Rect) -> bool {
+                screen.width >= 120
+            }
+            fn column_width(&self, _body: u16) -> Option<u16> {
+                Some(30)
+            }
+            fn render(
+                &self,
+                _: &mut Frame,
+                _: Rect,
+                _: &crate::ui::View<'_>,
+                _: &crate::Theme,
+                _: bool,
+            ) {
+            }
+        }
+        let spec = |name: &str, position| PanelSpec {
+            name: name.into(),
+            position,
+            height: None,
+            width_pct: None,
+        };
+        let mut presets = HashMap::new();
+        presets.insert(
+            "p".to_string(),
+            PresetConfig {
+                panels: vec![spec("body", Position::Body), spec("wide", Position::Right)],
+                ..Default::default()
+            },
+        );
+        let mut registry = PanelRegistry::new();
+        registry.register(Stub("body", &[]));
+        registry.register(Wide);
+        let engine = LayoutEngine::new(
+            LayoutConfig {
+                active_preset: "p".into(),
+                presets,
+            },
+            registry,
+        );
+        let m = SdrMetrics::fixture();
+        let at =
+            |n: &str, w: u16| engine.area_of(n, Rect::new(0, 0, w, 30), &crate::ui::View::of(&m));
+        assert_eq!(at("wide", 150), Some(Rect::new(120, 0, 30, 30)));
+        assert_eq!(at("body", 150), Some(Rect::new(0, 0, 120, 30)));
+        assert_eq!(at("wide", 100), None);
+        assert_eq!(at("body", 100), Some(Rect::new(0, 0, 100, 30)));
     }
 }

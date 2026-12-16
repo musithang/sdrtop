@@ -59,6 +59,10 @@ impl Needs {
     }
 }
 
+/// The menu section the band watch's screens sit in.
+#[cfg(test)]
+const WATCH_SECTION: &str = "listen_walkie";
+
 /// Where a key is named on the deck's footer, if anywhere: the footer is
 /// built from this table, the same one the Keys pane draws and the dispatch
 /// check reads, so the three cannot disagree.
@@ -76,6 +80,10 @@ pub enum Footer {
     Section(&'static [&'static str], &'static str),
     /// The group every footer ends with.
     Tail(&'static str),
+    /// The band watch's own group, on a screen that watches a band, under
+    /// this short label. Not a section's: the walkie-talkie section holds
+    /// Listen screens too, where these keys mean nothing.
+    Watch(&'static str),
 }
 
 /// A global key and what it does.
@@ -292,6 +300,218 @@ pub const GLOBAL: &[(&str, &[Binding])] = &[
                 Some('c'),
                 "on the pager: empty the inbox",
                 Footer::Section(&[crate::signal::pocsag::SECTION], "clear"),
+            ),
+        ],
+    ),
+    (
+        "A watched band",
+        &[
+            f(
+                "\u{21e7}F",
+                None,
+                "on a watched band: the sound follows whoever talks",
+                Footer::Watch("follow"),
+            ),
+            f(
+                "L",
+                Some('l'),
+                "on a watched band: the sound stays on this channel",
+                Footer::Watch("lock"),
+            ),
+            f(
+                "\u{2190} \u{2192}",
+                None,
+                "on a watched band: the next channel down or up, locked there",
+                Footer::Watch("channel"),
+            ),
+            f(
+                "X",
+                Some('x'),
+                "on a watched band: skip the picked channel (the listened one if none), or follow it again",
+                Footer::Watch("skip"),
+            ),
+            f(
+                "G",
+                Some('g'),
+                "on a watched band: lock here, opened only by the code this channel carries",
+                Footer::Watch("code"),
+            ),
+            f(
+                "Z",
+                Some('z'),
+                "on a watched band: ACTIVITY's span, 5, 15 or 60 minutes",
+                Footer::Watch("span"),
+            ),
+            f(
+                "O",
+                None,
+                "on a watched band out of the radio's window: tune the radio back over it",
+                Footer::No,
+            ),
+        ],
+    ),
+    (
+        "The shortwave screen",
+        &[
+            f(
+                "\u{2190} \u{2192}",
+                None,
+                "on shortwave: the next station down or up, heard or on the schedule",
+                Footer::Section(&[crate::ui::panels::radio::shortwave::SECTION], "station"),
+            ),
+            f(
+                "\u{2191} \u{2193}",
+                None,
+                "on shortwave: the next band up or down; with a gain stage picked (, .) the gain",
+                Footer::Section(&[crate::ui::panels::radio::shortwave::SECTION], "band"),
+            ),
+            f(
+                "\u{21e7}W",
+                None,
+                "on shortwave: the width, 9, 6 or 4 kHz",
+                Footer::Section(&[crate::ui::panels::radio::shortwave::SECTION], "width"),
+            ),
+            f(
+                "\u{21e7}S",
+                None,
+                "on shortwave: AM, or sync AM locked to the carrier",
+                Footer::Section(&[crate::ui::panels::radio::shortwave::SECTION], "sync"),
+            ),
+        ],
+    ),
+    (
+        "The airband screen",
+        &[
+            f(
+                "\u{2190} \u{2192}",
+                None,
+                "on the airband: the airport's next frequency down or up the desk, locked there",
+                Footer::Section(&[crate::ui::panels::radio::airband::SECTION], "frequency"),
+            ),
+            f(
+                "\u{2191} \u{2193}",
+                None,
+                "on the airband: the next or previous airport in DESK's order; with a gain stage picked (, .) the gain",
+                Footer::Section(&[crate::ui::panels::radio::airband::SECTION], "airport"),
+            ),
+            f(
+                "\u{21e7}R",
+                None,
+                "on the airband: play the last over back, again the one before it; a plain R still resets",
+                Footer::Section(&[crate::ui::panels::radio::airband::SECTION], "play back"),
+            ),
+            f(
+                "Esc",
+                None,
+                "on the airband, playing back: back to live; otherwise the menu as ever",
+                Footer::Section(&[crate::ui::panels::radio::airband::SECTION], "live"),
+            ),
+            f(
+                "\u{21e7}F",
+                None,
+                "on the airband: the sound follows whoever talks",
+                Footer::Section(&[crate::ui::panels::radio::airband::SECTION], "follow"),
+            ),
+            f(
+                "L",
+                Some('l'),
+                "on the airband: the sound stays on this frequency",
+                Footer::Section(&[crate::ui::panels::radio::airband::SECTION], "lock"),
+            ),
+            f(
+                "\u{21e7}X",
+                None,
+                "on the airband: never follow the frequency listened to, or follow it again",
+                Footer::Section(&[crate::ui::panels::radio::airband::SECTION], "skip"),
+            ),
+            f(
+                "Z",
+                Some('z'),
+                "on the airband: TALK's span, 2, 10 or 30 minutes",
+                Footer::Section(&[crate::ui::panels::radio::airband::SECTION], "span"),
+            ),
+            f(
+                "Enter",
+                None,
+                "on the airband: watch the airport again, the radio moved back over its desk",
+                Footer::Section(&[crate::ui::panels::radio::airband::SECTION], "watch again"),
+            ),
+            f(
+                "F",
+                None,
+                "on the airband: type a frequency of your own (122.975), added to the airport's and listened to, locked",
+                Footer::No,
+            ),
+            f(
+                "\u{21e7}Del",
+                None,
+                "on the airband: take your own frequency off again",
+                Footer::Section(&[crate::ui::panels::radio::airband::SECTION], "own off"),
+            ),
+        ],
+    ),
+    (
+        "The ham voice screen",
+        &[
+            f(
+                "\u{2190} \u{2192}",
+                None,
+                "on the ham bands: the next voice down or up in VOICES; none that way, 1 kHz",
+                Footer::Section(&[crate::ui::panels::radio::ham::SECTION], "voice"),
+            ),
+            f(
+                "\u{21e7}\u{2190} \u{2192}",
+                None,
+                "on the ham bands: 10 Hz down or up; the wheel the same, with Shift 1 kHz",
+                Footer::Section(&[crate::ui::panels::radio::ham::SECTION], "10 Hz"),
+            ),
+            f(
+                "\u{2191} \u{2193}",
+                None,
+                "on the ham bands: the next band up or down the radio can tune; with a gain stage picked (, .) the gain",
+                Footer::Section(&[crate::ui::panels::radio::ham::SECTION], "band"),
+            ),
+            f(
+                "U",
+                Some('u'),
+                "on the ham bands: LSB or USB, kept for the band",
+                Footer::Section(&[crate::ui::panels::radio::ham::SECTION], "sideband"),
+            ),
+            f(
+                "\u{21e7}W",
+                None,
+                "on the ham bands: the width, 2.4, 2.7 or 3.0 kHz",
+                Footer::Section(&[crate::ui::panels::radio::ham::SECTION], "width"),
+            ),
+            f(
+                "Z",
+                Some('z'),
+                "on the ham bands: the loupe, 5, 12 or 25 kHz either side",
+                Footer::Section(&[crate::ui::panels::radio::ham::SECTION], "loupe"),
+            ),
+            f(
+                "{ }",
+                None,
+                "on the ham bands: the waterfall's contrast, 10 to 50 dB over the floor",
+                Footer::Section(&[crate::ui::panels::radio::ham::SECTION], "contrast"),
+            ),
+            f(
+                "\u{21e7}R",
+                None,
+                "on the ham bands: play the last 15 s back, again 30 s; a plain R still resets",
+                Footer::Section(&[crate::ui::panels::radio::ham::SECTION], "play back"),
+            ),
+            f(
+                "\u{21e7}B",
+                None,
+                "on the ham bands: scan the band from voice to voice, the sound along",
+                Footer::Section(&[crate::ui::panels::radio::ham::SECTION], "scan"),
+            ),
+            f(
+                "Esc",
+                None,
+                "on the ham bands, playing back or scanning: back to live (Space too, playing back); otherwise the menu as ever",
+                Footer::Section(&[crate::ui::panels::radio::ham::SECTION], "live"),
             ),
         ],
     ),
@@ -653,6 +873,9 @@ mod tests {
             include_str!("../../app/input/global/mod.rs"),
             include_str!("../../app/input/pager.rs"),
             include_str!("../../app/input/ft8.rs"),
+            include_str!("../../app/input/watch.rs"),
+            include_str!("../../app/input/airband.rs"),
+            include_str!("../../app/input/ham.rs"),
         ]
         .concat();
         for (group, bindings) in GLOBAL {
@@ -685,6 +908,10 @@ mod tests {
                         (Footer::Section(a, _), Footer::Section(b, _)) => {
                             !a.iter().any(|s| b.contains(s))
                         }
+                        // A watched band is only ever on a walkie-talkie
+                        // screen.
+                        (Footer::Section(a, _), Footer::Watch(_))
+                        | (Footer::Watch(_), Footer::Section(a, _)) => !a.contains(&WATCH_SECTION),
                         _ => false,
                     };
                     assert!(apart, "[{other}] is documented twice");

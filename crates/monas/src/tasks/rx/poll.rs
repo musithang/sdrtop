@@ -209,6 +209,38 @@ pub(super) fn drain(
     if ft8_drops > 0 {
         m.ft8.feed.last_loss = Some(now);
     }
+    // The doppler feed's, the same way.
+    let (doppler_depth, doppler_drops) = rx_ctx.doppler_feed.take();
+    m.doppler.feed.peak_depth = doppler_depth;
+    m.doppler.feed.refused = doppler_drops;
+    m.doppler.feed.refused_session += doppler_drops;
+    if doppler_drops > 0 {
+        m.doppler.feed.last_loss = Some(now);
+    }
+    // The floor's.
+    let (floor_depth, floor_drops) = rx_ctx.floor_feed.take();
+    m.floor.feed.peak_depth = floor_depth;
+    m.floor.feed.refused = floor_drops;
+    m.floor.feed.refused_session += floor_drops;
+    if floor_drops > 0 {
+        m.floor.feed.last_loss = Some(now);
+    }
+    // And the listening worker's.
+    let (listen_depth, listen_drops) = rx_ctx.listen_feed.take();
+    m.listen.feed.peak_depth = listen_depth;
+    m.listen.feed.refused = listen_drops;
+    m.listen.feed.refused_session += listen_drops;
+    if listen_drops > 0 {
+        m.listen.feed.last_loss = Some(now);
+    }
+    // And the watch worker's.
+    let (watch_depth, watch_drops) = rx_ctx.watch_feed.take();
+    m.watch.feed.peak_depth = watch_depth;
+    m.watch.feed.refused = watch_drops;
+    m.watch.feed.refused_session += watch_drops;
+    if watch_drops > 0 {
+        m.watch.feed.last_loss = Some(now);
+    }
     let buf_sample = (m.iq.buf_fill_pct * 10.0) as u64;
     if m.iq.buf_fill_history.len() >= THROUGHPUT_HISTORY_LEN {
         m.iq.buf_fill_history.pop_front();
@@ -251,6 +283,14 @@ mod tests {
             pager_feed: FeedHealth::default(),
             ft8_tx: crossbeam_channel::bounded(1).0,
             ft8_feed: FeedHealth::default(),
+            doppler_tx: crossbeam_channel::bounded(1).0,
+            doppler_feed: crate::hardware::FeedHealth::default(),
+            floor_tx: crossbeam_channel::bounded(1).0,
+            floor_feed: crate::hardware::FeedHealth::default(),
+            listen_tx: crossbeam_channel::bounded(1).0,
+            listen_feed: crate::hardware::FeedHealth::default(),
+            watch_tx: crossbeam_channel::bounded(1).0,
+            watch_feed: crate::hardware::FeedHealth::default(),
             power_tx,
             geometry: SampleGeometry {
                 format: SampleFormat::Int8,

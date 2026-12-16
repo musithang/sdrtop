@@ -9,7 +9,8 @@
 # Kali and Raspberry Pi OS Bookworm. Built on the runner's Ubuntu 24.04 it would
 # demand glibc 2.39 and lose the older half for nothing.
 #
-# SDR libraries are loaded at runtime. This image needs only the build tools
+# SDR libraries are loaded at runtime. This image needs only the build tools,
+# and the ALSA headers sdrtop's local sound links against.
 #
 # Pinned by digest, not by the `debian:12` tag. A tag is a moving pointer: it
 # advances on every Debian point release, so the same commit built two months
@@ -31,7 +32,7 @@ ENV CARGO_TERM_COLOR=never
 
 RUN apt-get update -qq \
  && apt-get install -y -qq --no-install-recommends \
-        curl ca-certificates build-essential \
+        curl ca-certificates build-essential libasound2-dev pkg-config \
  && rm -rf /var/lib/apt/lists/*
 
 # Debian ships rustc 1.63; sdrtop needs 1.88 (`slice::as_chunks`). The distro

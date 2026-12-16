@@ -243,8 +243,8 @@ Three views of the same quadrature question, from three directions.
 - **FM MPX · Demod** *(right, focus `m`)*: the one panel that actually
   demodulates. Deviation, the MPX baseband with its 19 kHz pilot, stereo
   injection, CTCSS tones, AM depth, and RDS station name, PI, programme type and
-  RadioText. There is no audio anywhere in sdrtop, deliberately. This is an
-  instrument, not a receiver.
+  RadioText. It plays nothing: this panel is an instrument, not a
+  receiver.
 
 ### USB & timing · `Receiver 3`
 

@@ -34,3 +34,15 @@ pub use carrier::{centre_radius_bins, strongest_real_bin};
 /// Public because the NET receivers report powers in the same dBFS, and one
 /// scale for one quantity everywhere it appears is rule 5.
 pub const DB_FLOOR: f32 = -160.0;
+
+/// The share of the sampled band a floor is taken from, centred: the outer
+/// tenth on each side is the radio's anti-alias filter rolling off, where the
+/// floor falls away. On the HF+ the skirts sit 28 to 47 dB under the noise at
+/// the high rates; the middle 80 % clears them at every rate measured.
+pub const USABLE_FRACTION: f64 = 0.8;
+
+/// The bins of an `n`-bin, centred spectrum inside [`USABLE_FRACTION`].
+pub fn usable_span(n: usize) -> std::ops::Range<usize> {
+    let edge = ((1.0 - USABLE_FRACTION) / 2.0 * n as f64).round() as usize;
+    edge..n - edge
+}

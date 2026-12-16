@@ -281,70 +281,14 @@ fn biphase(buf: &[f32], off: f64, sps: f64) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{encode_block, BlockOffset, RdsDecoder, BLOCK_BITS};
+    use crate::testing::{group_bits, mpx_with_rds};
+    use crate::RdsDecoder;
     use std::f64::consts::TAU;
-
-    /// Build an MPX waveform carrying a pilot and an RDS bitstream, the way a
-    /// broadcast transmitter would.
-    fn mpx_with_rds(rate: f64, bits: &[u8], pilot_dev: f64, rds_dev: f64) -> Vec<f32> {
-        // Differential encoding, then biphase - the transmitter's order.
-        let mut sym = false;
-        let symbols: Vec<bool> = bits
-            .iter()
-            .map(|&b| {
-                sym ^= b == 1;
-                sym
-            })
-            .collect();
-
-        let sps = rate / BITRATE;
-        let n = (symbols.len() as f64 * sps) as usize;
-        (0..n)
-            .map(|i| {
-                let t = i as f64 / rate;
-                let si = (i as f64 / sps) as usize;
-                let frac = (i as f64 / sps).fract();
-                // Manchester: each symbol is a half-high, half-low pulse (or inverted).
-                let level = if symbols.get(si).copied().unwrap_or(false) {
-                    if frac < 0.5 {
-                        1.0
-                    } else {
-                        -1.0
-                    }
-                } else if frac < 0.5 {
-                    -1.0
-                } else {
-                    1.0
-                };
-                let pilot = pilot_dev * (TAU * PILOT_HZ * t).sin();
-                // The subcarrier is locked to the pilot's third harmonic.
-                let rds = rds_dev * level * (TAU * SUBCARRIER_HZ * t).sin();
-                (pilot + rds) as f32
-            })
-            .collect()
-    }
 
     /// Block B of a group 0A: type 0 and version A are both zero, TP is set, PTY
     /// is 3, and the low bits carry the PS segment index.
     fn block_b(segment: u16) -> u16 {
         (1 << 10) | (3 << 5) | segment
-    }
-
-    fn group_bits(info: [u16; 4]) -> Vec<u8> {
-        let offs = [
-            BlockOffset::A,
-            BlockOffset::B,
-            BlockOffset::C,
-            BlockOffset::D,
-        ];
-        let mut bits = Vec::new();
-        for (w, off) in info.iter().zip(offs.iter()) {
-            let block = encode_block(*w, *off);
-            for i in (0..BLOCK_BITS).rev() {
-                bits.push(((block >> i) & 1) as u8);
-            }
-        }
-        bits
     }
 
     #[test]
