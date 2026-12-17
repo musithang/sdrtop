@@ -1218,6 +1218,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "monas-adsb"
+version = "0.8.4"
+dependencies = [
+ "monas-dsp",
+ "num-complex",
+ "serde_json",
+]
+
+[[package]]
 name = "monas-ble"
 version = "0.8.4"
 dependencies = [
