@@ -482,6 +482,11 @@ impl UiState {
         self.section == crate::signal::pocsag::SECTION
     }
 
+    /// Whether the deck is on an ADS-B view, which turns the ADS-B feed on.
+    pub fn is_adsb_section(&self) -> bool {
+        self.section == crate::signal::adsb::SECTION
+    }
+
     /// Whether the deck is on an FT8 view, World or the Lab, which turns
     /// the FT8 feed on.
     pub fn is_ft8_section(&self) -> bool {
@@ -651,6 +656,7 @@ mod tests {
             assert_eq!(mode.view, *preset, "{at}");
             assert_eq!(mode.feeds.net, ui.is_net_section(), "{at}: net feed");
             assert_eq!(mode.feeds.pager, ui.is_pager_section(), "{at}: pager feed");
+            assert_eq!(mode.feeds.adsb, ui.is_adsb_section(), "{at}: adsb feed");
             assert_eq!(mode.feeds.ft8, ui.is_ft8_section(), "{at}: ft8 feed");
             assert_eq!(mode.ft8_lab, ui.is_ft8_lab(), "{at}: ft8 lab");
             // The terminal feeds the demodulator to the views that show its

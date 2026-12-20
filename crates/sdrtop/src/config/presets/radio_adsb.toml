@@ -1,0 +1,18 @@
+# ADS-B: the sky as you would look up at it. The horizon unrolled across the
+# top, every aircraft where to look for it; under it the map, each aircraft's
+# pass as a lane, and the chosen one's card. On a narrow screen the map gives
+# way first, then the card.
+section = "adsb"
+slot    = 1
+title   = "Sky"
+blurb   = "every aircraft where to look for it"
+about   = "ADS-B at 1090 MHz, decoded by sdrtop's own receiver: each aircraft drawn where to look for it from your station, the sun among them, and when each comes closest if it holds its course. Set your position under Options, Station; arrows choose an aircraft and turn the sky, z the map's range."
+
+panels = [
+    { name = "header_slim", position = "top", height = 4 },
+    { name = "adsb_sky",    position = "top" },
+    { name = "adsb_map",    position = "left" },
+    { name = "adsb_passes", position = "body" },
+    { name = "adsb_card",   position = "right" },
+    { name = "footer",      position = "bottom" },
+]

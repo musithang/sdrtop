@@ -94,8 +94,9 @@ const KNOWN: &[(&str, &str, Option<&str>)] = &[
     (WIFI, "Wi-Fi", None),
     // The Lab tile's FT8: the Radio tile's decoder, measured.
     (crate::signal::ft8::LAB_SECTION, "FT8", None),
-    // The Radio tile's groups: a pager, then FT8.
+    // The Radio tile's groups: a pager, the aircraft, then FT8.
     (crate::signal::pocsag::SECTION, "POCSAG", None),
+    (crate::signal::adsb::SECTION, "ADS-B", None),
     (crate::signal::ft8::SECTION, "FT8", None),
     (crate::signal::listen::SECTION, "Listen", None),
     // Listen's bands, each a row of the Radio tile of its own.
@@ -299,7 +300,7 @@ mod tests {
 
     /// The built-ins land in these sections, in order: the Lab's own, the
     /// four Bluetooth groups, the band first among them, Wi-Fi's Channel, the
-    /// FT8 Lab, then the Radio tile's POCSAG, FT8, Listen and its five bands.
+    /// FT8 Lab, then the Radio tile's POCSAG, ADS-B, FT8, Listen and its five bands.
     #[test]
     fn the_builtins_build_their_sections_in_order() {
         let menu = build(&LayoutConfig::default_config().presets);
@@ -318,6 +319,7 @@ mod tests {
                 "wifi_channel",
                 "ft8_lab",
                 "pocsag",
+                "adsb",
                 "ft8",
                 "listen",
                 "listen_fm",
@@ -354,6 +356,7 @@ mod tests {
                 "wifi_channel",
                 "ft8_lab",
                 "pocsag",
+                "adsb",
                 "ft8",
                 "listen",
                 "listen_fm",
@@ -394,6 +397,7 @@ mod tests {
                 ("wifi_channel", Some("Wi-Fi")),
                 ("ft8_lab", None),
                 ("pocsag", None),
+                ("adsb", None),
                 ("ft8", None),
                 ("listen", None),
                 ("listen_fm", None),
@@ -626,6 +630,7 @@ mod tests {
                 "wifi_channel",
                 "ft8_lab",
                 "pocsag",
+                "adsb",
                 "ft8",
                 "listen",
                 "listen_fm",

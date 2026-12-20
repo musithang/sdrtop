@@ -18,13 +18,16 @@ use crate::app::{App, FocusKeys};
 
 /// What `signal::net::gate` decided on this radio: the band (and with it
 /// Bluetooth), and Wi-Fi, which needs the band and a 20 MHz channel's rate
-/// on top, each with the gate's sentence when it refused. A plain `bool`
-/// means both or neither, which is what every caller but the startup path
-/// and Wi-Fi's own test wants.
+/// on top, each with the gate's sentence when it refused. Beside them the
+/// ADS-B screen's own gate (`signal::adsb::worker::verdict`), which is the
+/// same kind of decision about another band. A plain `bool` means both NET
+/// verdicts or neither, with ADS-B admitted, which is what every caller but
+/// the startup path and the gates' own tests wants.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct NetAdmitted {
     pub band: Result<(), String>,
     pub wifi: Result<(), String>,
+    pub adsb: Result<(), String>,
 }
 
 impl From<bool> for NetAdmitted {
@@ -37,6 +40,7 @@ impl From<bool> for NetAdmitted {
         Self {
             band: verdict.clone(),
             wifi: verdict,
+            adsb: Ok(()),
         }
     }
 }
@@ -133,6 +137,10 @@ impl App {
         registry.register(ui::PagerFacePanel);
         registry.register(ui::PagerInboxPanel);
         registry.register(ui::PagerCardPanel);
+        registry.register(ui::AdsbSkyPanel);
+        registry.register(ui::AdsbPassesPanel);
+        registry.register(ui::AdsbMapPanel);
+        registry.register(ui::AdsbCardPanel);
         registry.register(ui::ListenPanel);
         registry.register(ui::ListenDialPanel);
         registry.register(ui::ListenSoundPanel);
@@ -183,6 +191,9 @@ impl App {
                 crate::signal::net::is_net as fn(&str) -> bool,
             ),
             (&net_admitted.wifi, crate::signal::net::is_wifi),
+            (&net_admitted.adsb, |s: &str| {
+                s == crate::signal::adsb::SECTION
+            }),
         ] {
             let Err(why) = verdict else { continue };
             let taken: HashMap<String, crate::config::PresetConfig> = layout
@@ -1410,6 +1421,7 @@ mod tests {
         let refused = NetAdmitted {
             band: Err("this radio tunes 24.000 to 1800.000 MHz".into()),
             wifi: Err("this radio tunes 24.000 to 1800.000 MHz".into()),
+            adsb: Ok(()),
         };
         let (engine, _) = App::build_ui("command_rail", &user, None, refused);
         let tree = engine.menu_tree();
@@ -1437,6 +1449,7 @@ mod tests {
         let short = NetAdmitted {
             band: Ok(()),
             wifi: Err("this radio reaches 10.000 Msps".into()),
+            adsb: Ok(()),
         };
         let (engine, _) = App::build_ui("command_rail", &HashMap::new(), None, short);
         let tree = engine.menu_tree();
@@ -1449,6 +1462,32 @@ mod tests {
             Some("this radio reaches 10.000 Msps")
         );
         assert!(!engine.has_preset("wifi_frames"));
+    }
+
+    /// A radio that cannot read 1090 MHz is shown the ADS-B screen in the
+    /// menu, refused with the gate's sentence, and nothing opens it; the
+    /// other views are untouched.
+    #[test]
+    fn a_radio_that_cannot_read_1090_mhz_is_refused_the_sky() {
+        let deaf = NetAdmitted {
+            band: Ok(()),
+            wifi: Ok(()),
+            adsb: Err("this radio tunes 9 kHz to 260 MHz, and ADS-B is at 1090 MHz".into()),
+        };
+        let (engine, _) = App::build_ui("command_rail", &HashMap::new(), None, deaf);
+        assert!(!engine.has_preset("radio_adsb"));
+        let tree = engine.menu_tree();
+        let (tile, path) = tree.locate("radio_adsb").expect("the sky is listed");
+        let node = tree.node(tile, &path).unwrap();
+        assert!(!node.opens());
+        assert!(node
+            .refused
+            .as_deref()
+            .is_some_and(|w| w.contains("1090 MHz")));
+        assert!(engine.has_preset("radio_pocsag"));
+
+        let (able, _) = App::build_ui("command_rail", &HashMap::new(), None, true);
+        assert!(able.has_preset("radio_adsb"));
     }
 
     /// An able radio is refused nothing.
@@ -1506,6 +1545,7 @@ mod tests {
         let both = NetAdmitted {
             band: Ok(()),
             wifi: Ok(()),
+            adsb: Ok(()),
         };
         let (able, _) = App::build_ui("command_rail", &user, None, both);
         assert!(able.has_preset("my_wifi"));
@@ -1514,6 +1554,7 @@ mod tests {
         let band_only = NetAdmitted {
             band: Ok(()),
             wifi: Err("this radio reaches 10.000 Msps".into()),
+            adsb: Ok(()),
         };
         let (short, _) = App::build_ui("command_rail", &user, None, band_only);
         assert!(!short.has_preset("my_wifi"));
@@ -1660,6 +1701,7 @@ mod tests {
             ("lab_ft8_band", false),
             ("lab_ft8_receiver", true),
             ("radio_pocsag", false),
+            ("radio_adsb", false),
             ("main", true),
             ("lab_signal", true),
             ("spectrum", true),
@@ -1811,6 +1853,19 @@ mod tests {
             crate::ui::panels::radio::watch::sample::watching(),
             &path,
         );
+    }
+
+    /// The ADS-B screen the same way, to the path in `ADSB_HTML`.
+    #[test]
+    #[ignore]
+    fn render_the_adsb_screen() {
+        let Ok(path) = std::env::var("ADSB_HTML") else {
+            return;
+        };
+        let mut m = crate::state::SdrMetrics::fixture();
+        m.radio.hw_streaming = true;
+        m.adsb.readiness = crate::state::adsb::Readiness::Listening;
+        render_html("radio_adsb", m, &path);
     }
 
     /// The shortwave screen the same way, on the B26 schedule at 19:10 UTC

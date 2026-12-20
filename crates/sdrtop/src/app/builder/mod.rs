@@ -148,6 +148,10 @@ impl App {
                 crate::signal::net::gate::wifi_verdict(&m.caps),
             )
         };
+        let adsb = {
+            let m = state.lock().unwrap_or_else(|e| e.into_inner());
+            crate::signal::adsb::worker::verdict(&m.caps)
+        };
 
         let active = preset_override.unwrap_or(&cfg.tui.display.active_preset);
         let acquisition = state
@@ -162,6 +166,7 @@ impl App {
             registry::NetAdmitted {
                 band: net.clone(),
                 wifi: wifi.clone(),
+                adsb,
             },
             acquisition,
         )?;
@@ -257,6 +262,7 @@ impl App {
             end_answered: false,
             band_opened: None,
             band_watched: None,
+            adsb_opened: false,
             airport_asked: None,
             user_presets: cfg.tui.presets,
         })

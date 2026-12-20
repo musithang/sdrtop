@@ -31,7 +31,7 @@ use crossbeam_channel::Receiver as Feed;
 use num_complex::Complex;
 
 use super::{FrameOutcome, Receiver, ReceiverStats, StreamEvent};
-use crate::hardware::{SampleGeometry, StreamBlock};
+use crate::hardware::{AcquisitionKind, DeviceCapabilities, SampleGeometry, StreamBlock};
 use crate::signal::stream::plan_block;
 use crate::state::adsb::{Readiness, Stamp};
 use crate::state::SdrMetrics;
@@ -57,6 +57,41 @@ pub fn readiness(centre_hz: u64, rate_hz: f64) -> Readiness {
     } else {
         Readiness::Listening
     }
+}
+
+/// The rate the ADS-B screen sets: the first qualified rate the radio
+/// gives exactly, 2.5 MS/s where it can, so the receiver spends a quarter
+/// of what 10 MS/s would cost.
+pub fn rate_for(caps: &DeviceCapabilities) -> Option<f64> {
+    PROFILES_HZ.into_iter().find(|&r| {
+        if caps.sample_rates.is_empty() {
+            (caps.sample_rate_min_hz..=caps.sample_rate_max_hz).contains(&r)
+        } else {
+            caps.sample_rates.iter().any(|&o| (o - r).abs() < 0.5)
+        }
+    })
+}
+
+/// Whether this radio can run the ADS-B screen, and if not, the one sentence
+/// that says why: on the menu beside the refused view.
+pub fn verdict(caps: &DeviceCapabilities) -> Result<(), String> {
+    if caps.acquisition != AcquisitionKind::IqSamples {
+        return Err("this radio gives spectrum traces, and ADS-B is read from IQ samples".into());
+    }
+    if !caps.tunes(CENTRE_HZ) {
+        return Err(format!(
+            "this radio tunes {}, and ADS-B is at 1090 MHz",
+            caps.bands_text()
+        ));
+    }
+    if rate_for(caps).is_none() {
+        return Err(format!(
+            "this radio runs at {:.3} to {:.3} MS/s, and the ADS-B receiver is qualified at 2.5 or 10 MS/s",
+            caps.sample_rate_min_hz / 1e6,
+            caps.sample_rate_max_hz / 1e6
+        ));
+    }
+    Ok(())
 }
 
 pub struct AdsbWorker {
@@ -408,6 +443,34 @@ mod tests {
             }
         );
         assert_eq!(m.adsb.received, 0);
+    }
+
+    /// The R2 runs the screen at 2.5 MS/s; a HackRF at 2.5 too, from its
+    /// continuous range; an HF+ never reaches 1090 MHz, and a tinySA's
+    /// traces are no IQ. Each refusal says which.
+    #[test]
+    fn a_radio_is_admitted_by_its_reach_its_samples_and_its_rates() {
+        let r2 = crate::hardware::native::airspy::caps();
+        assert_eq!(verdict(&r2), Ok(()));
+        assert_eq!(rate_for(&r2), Some(2_500_000.0));
+        let hackrf = crate::hardware::native::hackrf::caps();
+        assert_eq!(rate_for(&hackrf), Some(2_500_000.0));
+
+        let hf = crate::hardware::native::airspyhf::observer_caps();
+        assert!(verdict(&hf).unwrap_err().contains("1090 MHz"));
+
+        let traces = DeviceCapabilities {
+            acquisition: AcquisitionKind::PowerTrace,
+            ..r2.clone()
+        };
+        assert!(verdict(&traces).unwrap_err().contains("IQ samples"));
+
+        let slow = DeviceCapabilities {
+            sample_rates: vec![3_000_000.0, 6_000_000.0],
+            ..r2
+        };
+        assert_eq!(rate_for(&slow), None);
+        assert!(verdict(&slow).unwrap_err().contains("2.5 or 10 MS/s"));
     }
 
     /// The tuning check itself.

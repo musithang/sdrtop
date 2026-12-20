@@ -23,7 +23,7 @@ name as a built-in (`command_rail`, `spectrum`, `waterfall`,
 `lab_sweep`, `micro_main`, `micro_signal`, `micro_gain`, `micro_health`,
 `micro_sweep`, `net`, `net_survey`, `net_census`, `net_ble`, `net_bt`,
 `net_piconet`, `net_bench`, `net_connection`, `net_coded`, `wifi_survey`,
-`wifi_frames`, `wifi_airtime`, `radio_pocsag`, `radio_ft8`, `listen`, `listen_fm`,
+`wifi_frames`, `wifi_airtime`, `radio_pocsag`, `radio_adsb`, `radio_ft8`, `listen`, `listen_fm`,
 `listen_air`, `listen_marine`, `listen_sw`, `listen_pmr446`, `listen_lpd433`, `listen_cb`,
 `listen_ham`, `lab_ft8_signal`, `lab_ft8_band`, `lab_ft8_receiver`, `observer`) and your version replaces it, so the number key that
 opens it now opens your layout. Those names are the whole list; a name that isn't
@@ -290,7 +290,15 @@ received this session, newest first, with its text. `pager_card`, the page
 on the display as it was received: rate and clock error, shift, offset,
 level and decision SNR, preamble and sync, codewords and repairs, polarity,
 address, what decided its kind, how it ended, and one codeword's bits with
-the repaired ones lit. `ft8_map`, the world around you as FT8 hears it:
+the repaired ones lit. `adsb_sky`, the sky as you would look up at it:
+the horizon unrolled, bearing across and elevation up, every aircraft
+drawn where to look for it from your station (`[station]`), the sun among
+them; 17 rows on a wide screen, 13 below. `adsb_passes`, a lane per
+aircraft from five minutes back to ten ahead, its elevation as a bar,
+heard bright and the forecast dim and labelled as one. `adsb_map`, north
+up, your station in the middle, range rings and airports; it gives its
+column up under 185 columns. `adsb_card`, the chosen aircraft, every
+field with its age; it gives its column up under 150. `ft8_map`, the world around you as FT8 hears it:
 centred on your position (`[station]`), every station in the true direction
 of its path and drawn only where it said it was, the land coloured by the
 sun for day, grey line and night, on a logarithmic or a linear range. `ft8_cycles`,

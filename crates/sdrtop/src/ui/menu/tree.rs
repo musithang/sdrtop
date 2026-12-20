@@ -555,6 +555,16 @@ fn radio_table() -> Vec<Node> {
         )
         .hint("POCSAG")
         .about("One-way messages to pocket pagers: hospitals, fire services, and DAPNET, the radio amateurs' own network."),
+        heading("AIRCRAFT"),
+        branch(
+            "Aircraft",
+            Radio,
+            vec![group(Radio, crate::signal::adsb::SECTION)
+                .hint("1090 MHz")
+                .about("ADS-B, what airliners broadcast twice a second: who they are, where, how high and how fast. Read by sdrtop's own receiver, at 2.5 or 10 MS/s.")],
+        )
+        .hint("ADS-B · 1090 MHz")
+        .about("The aircraft overhead, drawn where to look for them from your station, and when each comes closest."),
         heading("LISTEN"),
         branch(
             "Any frequency",
@@ -869,6 +879,7 @@ mod tests {
             live,
             [
                 "Pagers",
+                "Aircraft",
                 "Any frequency",
                 "FM broadcast",
                 "Aviation",
@@ -901,6 +912,18 @@ mod tests {
         assert_eq!(
             tree.section_at(tile, &path),
             Some(crate::signal::pocsag::SECTION)
+        );
+        let (tile, path) = tree.locate("radio_adsb").expect("the sky is listed");
+        assert_eq!(tile, Tile::Radio);
+        let titles: Vec<&str> = tree
+            .trail(tile, &path)
+            .iter()
+            .map(|n| n.title.as_str())
+            .collect();
+        assert_eq!(titles, ["Aircraft", "ADS-B", "Sky"]);
+        assert_eq!(
+            tree.section_at(tile, &path),
+            Some(crate::signal::adsb::SECTION)
         );
         let ham = tree
             .clamp(

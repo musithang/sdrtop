@@ -95,6 +95,9 @@ pub struct App {
     pub(super) band_opened: Option<&'static str>,
     /// The band the screen last asked the engine to watch.
     pub(super) band_watched: Option<&'static str>,
+    /// Whether the ADS-B screen was on show last frame: arriving on it tunes
+    /// the radio to 1090 MHz, once, and leaves it alone after.
+    pub(super) adsb_opened: bool,
     /// The airport the screen last asked the engine to watch: `Some(None)`
     /// the nearest, `None` while the airband screen is not on show.
     pub(super) airport_asked: Option<Option<&'static str>>,
@@ -587,6 +590,34 @@ impl App {
         self.note(line);
     }
 
+    /// Tune for ADS-B: 1090 MHz, at a rate its receiver is qualified at,
+    /// 2.5 MS/s unless the radio already runs at one. Each answer is in the
+    /// log; a refusal leaves the screen to say why it is not listening.
+    fn open_adsb(&self, m: &crate::state::SdrMetrics) {
+        use crate::engine::command::{Command, Reply};
+        use crate::signal::adsb::worker::{rate_for, CENTRE_HZ, PROFILES_HZ};
+        let Some(core) = self.core.as_ref() else {
+            return;
+        };
+        let mut commands = Vec::new();
+        let rate = m.radio.config_sample_rate;
+        if !PROFILES_HZ.iter().any(|&r| (r - rate).abs() < 0.5) {
+            if let Some(hz) = rate_for(&m.caps) {
+                commands.push(Command::SampleRate { hz });
+            }
+        }
+        if m.radio.frequency != CENTRE_HZ {
+            commands.push(Command::Tune { hz: CENTRE_HZ });
+        }
+        for command in commands {
+            let line = match core.apply(command) {
+                Reply::Applied { detail } => format!("ADS-B: {detail}"),
+                Reply::Refused { reason } => format!("ADS-B refused: {reason}"),
+            };
+            self.note(line);
+        }
+    }
+
     /// A line in the app's own log, from outside the event loop.
     pub fn note(&self, line: impl Into<String>) {
         self.state
@@ -674,6 +705,13 @@ impl App {
             }
         }
         ui.listen_band = band;
+        let adsb = ui.is_adsb_section();
+        if adsb != self.adsb_opened {
+            self.adsb_opened = adsb;
+            if adsb {
+                self.open_adsb(&m);
+            }
+        }
         // A band watch on screen watches its band; leaving it stops the
         // watch, so its feed and its worker cost nothing elsewhere.
         let shortwave = self.engine.lists_panel("sw_now");
