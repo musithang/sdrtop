@@ -6,7 +6,8 @@ section = "adsb"
 slot    = 1
 title   = "Sky"
 blurb   = "every aircraft where to look for it"
-about   = "ADS-B at 1090 MHz, decoded by sdrtop's own receiver: each aircraft drawn where to look for it from your station, the sun among them, and when each comes closest if it holds its course. Set your position under Options, Station; arrows choose an aircraft and turn the sky, z the map's range."
+mouse   = true
+about   = "ADS-B at 1090 MHz, decoded by sdrtop's own receiver: each aircraft drawn where to look for it from your station, the sun among them, and when each comes closest if it holds its course. Set your position under Options, Station; arrows choose an aircraft and turn the sky, z the map's range, a click on an aircraft chooses it."
 
 panels = [
     { name = "header_slim", position = "top", height = 4 },

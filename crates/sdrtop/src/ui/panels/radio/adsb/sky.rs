@@ -90,6 +90,35 @@ impl Panel for AdsbSkyPanel {
             ))
     }
 
+    fn takes_mouse(&self) -> bool {
+        true
+    }
+
+    fn hit(
+        &self,
+        inner: Rect,
+        _bond: crate::ui::panel::Bond,
+        column: u16,
+        row: u16,
+        state: &crate::ui::View<'_>,
+        _focused: bool,
+    ) -> Option<crate::ui::panel::Target> {
+        state.home.position()?;
+        if inner.height < 4 || inner.width <= GUTTER + 10 {
+            return None;
+        }
+        let sky = Sky::of(inner, state);
+        let planes = super::aircraft(state).readings.aircraft;
+        let marks = planes.iter().filter_map(|p| {
+            let l = p.look.value()?;
+            Some((
+                sky.cell(sky.x(l.bearing_deg), sky.y(l.elevation_deg)),
+                p.address(),
+            ))
+        });
+        super::picked(column, row, marks).map(crate::ui::panel::Target::Aircraft)
+    }
+
     fn render(
         &self,
         f: &mut Frame,
@@ -116,15 +145,7 @@ impl Panel for AdsbSkyPanel {
         if inner.height < 4 || inner.width <= GUTTER + 10 {
             return;
         }
-        let sky = Sky {
-            plot: Rect::new(
-                inner.x + GUTTER,
-                inner.y,
-                inner.width - GUTTER,
-                inner.height - 1,
-            ),
-            facing: f64::from(state.adsb.view.facing_deg),
-        };
+        let sky = Sky::of(inner, state);
         let mut taken = Taken::new(inner);
         let mut dots = Dots::new(usize::from(sky.plot.width), usize::from(sky.plot.height));
         sky.grid(&mut dots, theme.map_grid);
@@ -340,6 +361,19 @@ struct Sky {
 }
 
 impl Sky {
+    /// The sky drawn in `inner`; its size is checked before.
+    fn of(inner: Rect, state: &crate::ui::View<'_>) -> Self {
+        Sky {
+            plot: Rect::new(
+                inner.x + GUTTER,
+                inner.y,
+                inner.width - GUTTER,
+                inner.height - 1,
+            ),
+            facing: f64::from(state.adsb.view.facing_deg),
+        }
+    }
+
     fn w(&self) -> f64 {
         f64::from(self.plot.width) * 2.0
     }
@@ -600,6 +634,24 @@ mod tests {
 
     /// The scale: the horizon at the bottom, straight up at the top, and
     /// a degree above the horizon an eighth of the way up already.
+    #[test]
+    fn a_click_on_a_mark_or_beside_it_picks_that_aircraft() {
+        let _clock = sample::at_noon();
+        let m = sample::busy();
+        let view = crate::ui::View::of(&m);
+        let inner = Rect::new(1, 1, 189, 15);
+        let sky = Sky::of(inner, &view);
+        let planes = super::super::aircraft(&view).readings.aircraft;
+        let ryr = planes.iter().find(|p| p.name() == "RYR8KX").unwrap();
+        let l = ryr.look.value().unwrap();
+        let (x, y) = sky.cell(sky.x(l.bearing_deg), sky.y(l.elevation_deg));
+        let hit = |c, r| AdsbSkyPanel.hit(inner, crate::ui::panel::Bond::None, c, r, &view, false);
+        let ryr_at = Some(crate::ui::panel::Target::Aircraft(ryr.address()));
+        assert_eq!(hit(x, y), ryr_at);
+        assert_eq!(hit(x + 4, y), ryr_at, "on its name");
+        assert_eq!(hit(inner.x + 1, inner.y), None, "the empty sky");
+    }
+
     #[test]
     fn the_low_sky_has_the_rows() {
         assert_eq!(lift(0.0), 0.0);

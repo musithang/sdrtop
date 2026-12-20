@@ -163,6 +163,9 @@ fn section_group(m: &crate::ui::View<'_>) -> Group {
                     row.key,
                     view.display.as_deref().unwrap_or("theme")
                 ),
+                Some('z') if m.ui.is_adsb_section() => {
+                    format!("[{}] {label}={} km", row.key, m.adsb.view.range_km)
+                }
                 // FT8's, the same way.
                 Some('z') if ft8 => format!("[{}] {label}={}", row.key, m.ft8.view.range.label()),
                 Some('z') if m.ui.ham_band.is_some() => {
@@ -327,6 +330,7 @@ fn normal_groups(m: &crate::ui::View<'_>, available_width: u16) -> Vec<Group> {
     // A stage picked with `,` `.` takes them back, and then they are shown.
     // The shortwave screen's arrows walk the bands the same way.
     if (m.ui.is_ft8_section()
+        || m.ui.is_adsb_section()
         || m.ui.shortwave_band.is_some()
         || m.ui.ham_band.is_some()
         || m.ui.airband_screen)

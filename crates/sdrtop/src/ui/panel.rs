@@ -437,6 +437,8 @@ pub enum Target {
     Lane(usize),
     /// An over kept this session, by its id: clicking plays it back.
     Over(u64),
+    /// An aircraft, by its ICAO address: clicking chooses it.
+    Aircraft(u32),
     /// A moment of the listened frequency's last two minutes, seconds
     /// back: clicking plays from there to now.
     Earlier(f64),

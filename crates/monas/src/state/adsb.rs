@@ -236,6 +236,52 @@ pub struct AdsbView {
     pub range_km: u16,
 }
 
+/// The map's ranges, km, in the order `z` steps through them.
+pub const RANGES_KM: [u16; 6] = [25, 50, 100, 150, 250, 400];
+
+/// How far the sky turns at a step, degrees.
+pub const TURN_DEG: u16 = 45;
+
+impl AdsbView {
+    /// The next range, back to the first after the last; a range that is
+    /// not one of them steps to the first above it.
+    pub fn next_range(&mut self) -> u16 {
+        self.range_km = RANGES_KM
+            .iter()
+            .copied()
+            .find(|&r| r > self.range_km)
+            .unwrap_or(RANGES_KM[0]);
+        self.range_km
+    }
+
+    /// Turn the sky's middle a step clockwise or back.
+    pub fn turn(&mut self, clockwise: bool) -> u16 {
+        let step = if clockwise { TURN_DEG } else { 360 - TURN_DEG };
+        self.facing_deg = (self.facing_deg + step) % 360;
+        self.facing_deg
+    }
+
+    /// The aircraft one down or up `order` from the chosen one, the first
+    /// when none is chosen or the chosen one has gone, held at the ends.
+    pub fn step(&mut self, order: &[u32], down: bool) -> Option<u32> {
+        if order.is_empty() {
+            return None;
+        }
+        let at = self
+            .selected
+            .and_then(|s| order.iter().position(|&a| a == s));
+        let next = match at {
+            // Nothing chosen shows the first: a step down goes past it.
+            None if down => order.len().min(2) - 1,
+            None => 0,
+            Some(i) if down => (i + 1).min(order.len() - 1),
+            Some(i) => i.saturating_sub(1),
+        };
+        self.selected = Some(order[next]);
+        self.selected
+    }
+}
+
 impl Default for AdsbView {
     fn default() -> Self {
         AdsbView {
@@ -558,6 +604,38 @@ mod tests {
         s.heard(&odd, 0.5, at(1.0), None);
         s.heard(&even, 0.5, at(1.6), None);
         assert_eq!(s.tracks[&POS_40621D].path.len(), 2);
+    }
+
+    #[test]
+    fn the_range_steps_through_and_wraps() {
+        let mut v = AdsbView::default();
+        assert_eq!(v.next_range(), 250);
+        assert_eq!(v.next_range(), 400);
+        assert_eq!(v.next_range(), 25);
+        v.range_km = 120;
+        assert_eq!(v.next_range(), 150);
+    }
+
+    #[test]
+    fn the_sky_turns_by_eighths_both_ways() {
+        let mut v = AdsbView::default();
+        assert_eq!(v.turn(true), 225);
+        v.facing_deg = 0;
+        assert_eq!(v.turn(false), 315);
+    }
+
+    /// The choice is by address: a reorder keeps it, a step moves from it,
+    /// and nothing chosen starts from the first shown.
+    #[test]
+    fn a_step_moves_from_the_chosen_address() {
+        let mut v = AdsbView::default();
+        assert_eq!(v.step(&[7, 8, 9], true), Some(8));
+        assert_eq!(v.step(&[9, 8, 7], true), Some(7));
+        assert_eq!(v.step(&[9, 8, 7], true), Some(7));
+        assert_eq!(v.step(&[9, 8, 7], false), Some(8));
+        assert_eq!(v.step(&[], false), None);
+        let mut v = AdsbView::default();
+        assert_eq!(v.step(&[7, 8], false), Some(7));
     }
 
     /// Halves from either side of a break are never paired.

@@ -63,6 +63,25 @@ impl Panel for AdsbPassesPanel {
             .suffix(" who comes closest to you, and when")
     }
 
+    fn takes_mouse(&self) -> bool {
+        true
+    }
+
+    fn hit(
+        &self,
+        inner: Rect,
+        _bond: crate::ui::panel::Bond,
+        _column: u16,
+        row: u16,
+        state: &crate::ui::View<'_>,
+        _focused: bool,
+    ) -> Option<crate::ui::panel::Target> {
+        let planes = super::aircraft(state).readings.aircraft;
+        let i = usize::from(row.checked_sub(inner.y + 1)?);
+        (i < shown(inner, planes.len()))
+            .then(|| crate::ui::panel::Target::Aircraft(planes[i].address()))
+    }
+
     fn render(
         &self,
         f: &mut Frame,
@@ -115,14 +134,8 @@ impl Panel for AdsbPassesPanel {
         put(buf, inner, when_x, y, "closest", ruler);
         put(buf, inner, when_x + WHEN_W - 5, y, "look", ruler);
 
-        let rows = inner.height.saturating_sub(2);
-        let shown = planes.len().min(usize::from(rows));
+        let shown = shown(inner, planes.len());
         let more = planes.len() - shown;
-        let shown = if more > 0 {
-            shown.saturating_sub(1)
-        } else {
-            shown
-        };
         for (i, p) in planes.iter().take(shown).enumerate() {
             let y = inner.y + 1 + i as u16;
             let is_chosen = chosen.as_deref() == Some(p.icao.as_str());
@@ -178,7 +191,7 @@ impl Panel for AdsbPassesPanel {
                 inner,
                 inner.x + 1,
                 y,
-                &format!("+{} more, further down the order", more + 1),
+                &format!("+{} more, further down the order", more),
                 quiet,
             );
         }
@@ -264,6 +277,17 @@ fn quiet_account(buf: &mut Buffer, inner: Rect, state: &crate::ui::View<'_>, the
         &fit(note, inner.width.saturating_sub(3)),
         quiet,
     );
+}
+
+/// How many lanes fit, of `n`: the ruler and the legend take a row each,
+/// and when some do not fit, a row says how many.
+fn shown(inner: Rect, n: usize) -> usize {
+    let rows = usize::from(inner.height.saturating_sub(2));
+    if n > rows {
+        rows.saturating_sub(1)
+    } else {
+        n
+    }
 }
 
 struct Styles {
@@ -498,6 +522,28 @@ mod tests {
             .iter()
             .find(|l| l.contains(name))
             .unwrap_or_else(|| panic!("no {name}:\n{}", lines.join("\n")))
+    }
+
+    /// A click on a lane picks its aircraft; the ruler and the count of
+    /// those not shown pick nothing.
+    #[test]
+    fn a_click_on_a_lane_picks_its_aircraft() {
+        let _clock = sample::at_noon();
+        let m = sample::busy();
+        let view = crate::ui::View::of(&m);
+        let planes = super::super::aircraft(&view).readings.aircraft;
+        let inner = Rect::new(1, 1, 90, 6);
+        let hit = |r| AdsbPassesPanel.hit(inner, crate::ui::panel::Bond::None, 30, r, &view, false);
+        assert_eq!(hit(1), None, "the ruler");
+        assert_eq!(
+            hit(2),
+            Some(crate::ui::panel::Target::Aircraft(planes[0].address()))
+        );
+        assert_eq!(
+            hit(4),
+            Some(crate::ui::panel::Target::Aircraft(planes[2].address()))
+        );
+        assert_eq!(hit(5), None, "the count of the rest");
     }
 
     /// The bar is the SKY's scale in eighths, an eighth at least.

@@ -516,6 +516,29 @@ pub const GLOBAL: &[(&str, &[Binding])] = &[
         ],
     ),
     (
+        "The ADS-B sky",
+        &[
+            f(
+                "\u{2191} \u{2193}",
+                None,
+                "on the sky: choose an aircraft down PASSES' order; with a gain stage picked (, .) the gain",
+                Footer::Section(&[crate::signal::adsb::SECTION], "aircraft"),
+            ),
+            f(
+                "\u{2190} \u{2192}",
+                None,
+                "on the sky: turn its middle an eighth, 45 degrees",
+                Footer::Section(&[crate::signal::adsb::SECTION], "turn"),
+            ),
+            f(
+                "Z",
+                Some('z'),
+                "on the sky: the map's range, 25, 50, 100, 150, 250 or 400 km",
+                Footer::Section(&[crate::signal::adsb::SECTION], "range"),
+            ),
+        ],
+    ),
+    (
         "The FT8 views",
         &[
             f(

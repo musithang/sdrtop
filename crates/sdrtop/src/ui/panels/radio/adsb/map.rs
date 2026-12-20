@@ -31,6 +31,9 @@ pub struct AdsbMapPanel;
 /// Ring spacings, km: the largest that leaves at least two rings inside.
 const RING_STEPS_KM: [f64; 7] = [5.0, 10.0, 20.0, 25.0, 50.0, 100.0, 200.0];
 
+/// The kinds of airport drawn as landmarks: those an airliner uses.
+const LANDMARKS: [&str; 2] = ["large_airport", "medium_airport"];
+
 /// The course ahead of the chosen aircraft, seconds, as the SKY's.
 const AHEAD_S: f64 = 600.0;
 
@@ -65,6 +68,34 @@ impl Panel for AdsbMapPanel {
             ))
     }
 
+    fn takes_mouse(&self) -> bool {
+        true
+    }
+
+    fn hit(
+        &self,
+        inner: Rect,
+        _bond: crate::ui::panel::Bond,
+        column: u16,
+        row: u16,
+        state: &crate::ui::View<'_>,
+        _focused: bool,
+    ) -> Option<crate::ui::panel::Target> {
+        let home = state.home.position()?;
+        if inner.width < 10 || inner.height < 4 {
+            return None;
+        }
+        let map = Map::new(field(inner), f64::from(state.adsb.view.range_km.max(1)));
+        let planes = super::aircraft(state).readings.aircraft;
+        let marks = planes.iter().filter_map(|p| {
+            let pos = p.position.value()?;
+            let (x, y) = map.cell(east_north(home, (pos.latitude_deg, pos.longitude_deg)));
+            map.inside(x, y)
+                .then(|| ((x as u16, y as u16), p.address()))
+        });
+        super::picked(column, row, marks).map(crate::ui::panel::Target::Aircraft)
+    }
+
     fn render(
         &self,
         f: &mut Frame,
@@ -97,12 +128,7 @@ impl Panel for AdsbMapPanel {
         }
         let planes = super::aircraft(state).readings.aircraft;
         let chosen = super::chosen(state, &planes).map(|p| p.icao.clone());
-        // The foot keeps its rows: a mark is never under the legend.
-        let foot_rows = if inner.height > 6 { 2 } else { 1 };
-        let field = Rect {
-            height: inner.height - foot_rows,
-            ..inner
-        };
+        let field = field(inner);
         let map = Map::new(field, f64::from(state.adsb.view.range_km.max(1)));
 
         // Dots first: rings, tails, the course ahead.
@@ -216,6 +242,22 @@ impl Panel for AdsbMapPanel {
                 None => {}
             }
         }
+        // The airports where they fit, after every aircraft: landmarks,
+        // never in the way.
+        let mut airports = false;
+        for (_, a) in monas::sked::airports::nearest(home.0, home.1, map.range_km * 1.5, 400) {
+            if !LANDMARKS.contains(&a.kind) {
+                continue;
+            }
+            let (x, y) = map.cell(east_north(home, (a.lat, a.lon)));
+            let text = format!("△{}", a.ident);
+            let w = text.chars().count();
+            if map.inside(x, y) && taken.free(x, y, w) {
+                put(buf, inner, x as u16, y as u16, &text, grid);
+                taken.take(x, y, w);
+                airports = true;
+            }
+        }
         label(&mut taken, buf, cx - 1, inner.y as i32, "N", quiet);
         let mut r = step;
         while r <= map.range_km {
@@ -232,10 +274,33 @@ impl Panel for AdsbMapPanel {
             text = format!("{off_map} beyond the edge · {text}");
         }
         put(buf, inner, inner.x, foot, &fit(&text, inner.width), quiet);
-        if chosen_has_course(&planes, chosen.as_deref(), home) && inner.height > 6 {
-            let t = format!("⠒ ahead, {FORECAST}");
-            put(buf, inner, inner.x, foot - 1, &fit(&t, inner.width), quiet);
+        if inner.height > 6 {
+            let ahead = chosen_has_course(&planes, chosen.as_deref(), home);
+            if ahead {
+                let t = format!("⠒ ahead, {FORECAST}");
+                put(buf, inner, inner.x, foot - 1, &fit(&t, inner.width), quiet);
+            }
+            // Where the airports are from, wherever one is named.
+            if airports {
+                let t = "△ OurAirports";
+                let x = inner.right().saturating_sub(t.chars().count() as u16);
+                let clear = !ahead
+                    || x > inner.x + 2 + format!("⠒ ahead, {FORECAST}").chars().count() as u16;
+                if clear {
+                    put(buf, inner, x, foot - 1, t, grid);
+                }
+            }
         }
+    }
+}
+
+/// The cells the map is drawn in: the foot keeps its rows, so a mark is
+/// never under the legend.
+fn field(inner: Rect) -> Rect {
+    let foot_rows = if inner.height > 6 { 2 } else { 1 };
+    Rect {
+        height: inner.height.saturating_sub(foot_rows),
+        ..inner
     }
 }
 
@@ -418,6 +483,40 @@ mod tests {
 
     fn draw(m: &crate::state::SdrMetrics, w: u16, h: u16) -> Vec<String> {
         crate::ui::fixture::draw(AdsbMapPanel, w, h, m)
+    }
+
+    /// A click on a mark picks its aircraft, and the chosen one is the one
+    /// every panel shows, whatever the size: the card names it.
+    #[test]
+    fn a_click_on_the_map_picks_and_every_panel_follows() {
+        let _clock = sample::at_noon();
+        let mut m = sample::busy();
+        let inner = Rect::new(1, 1, 51, 15);
+        let (address, at) = {
+            let view = crate::ui::View::of(&m);
+            let planes = super::super::aircraft(&view).readings.aircraft;
+            let home = view.home.position().unwrap();
+            let map = Map::new(field(inner), f64::from(view.adsb.view.range_km));
+            let thy = planes.iter().find(|p| p.name() == "THY1MJ").unwrap();
+            let pos = thy.position.value().unwrap();
+            let (x, y) = map.cell(east_north(home, (pos.latitude_deg, pos.longitude_deg)));
+            let hit = AdsbMapPanel.hit(
+                inner,
+                crate::ui::panel::Bond::None,
+                x as u16,
+                y as u16,
+                &view,
+                false,
+            );
+            assert_eq!(hit, Some(crate::ui::panel::Target::Aircraft(thy.address())));
+            (thy.address(), (x, y))
+        };
+        assert!(at.0 > 0);
+        m.adsb.view.selected = Some(address);
+        for (w, h) in [(48, 17), (40, 12)] {
+            let card = crate::ui::fixture::draw(super::super::AdsbCardPanel, w, h, &m);
+            assert!(card[0].contains("THY1MJ"), "{w}x{h}: {}", card[0]);
+        }
     }
 
     /// Rings two or more inside the edge, at a round step.

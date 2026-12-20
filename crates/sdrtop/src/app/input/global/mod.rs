@@ -43,6 +43,10 @@ pub(super) fn handle(key: KeyEvent, ctx: &mut InputCtx<'_>) -> KeyAction {
     if super::ft8::handle(key, ctx) {
         return KeyAction::Continue;
     }
+    // The ADS-B sky's, the same way.
+    if super::adsb::handle(key, ctx) {
+        return KeyAction::Continue;
+    }
     // The band watch's, the same way.
     if super::watch::handle(key, ctx) {
         return KeyAction::Continue;

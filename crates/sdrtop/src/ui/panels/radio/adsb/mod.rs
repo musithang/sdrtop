@@ -196,6 +196,32 @@ impl Taken {
     }
 }
 
+/// The aircraft a click at (`column`, `row`) lands on, from where each
+/// mark is drawn: on its mark or a cell or two off, or on the name that
+/// stands right of it; the nearest when two are near.
+pub(crate) fn picked(
+    column: u16,
+    row: u16,
+    marks: impl IntoIterator<Item = ((u16, u16), u32)>,
+) -> Option<u32> {
+    marks
+        .into_iter()
+        .filter_map(|((x, y), address)| {
+            let dx = i32::from(column) - i32::from(x);
+            let dy = (i32::from(row) - i32::from(y)).abs();
+            let cost = match dy {
+                // On the name: nearer than any mark but its own, so a mark
+                // a cell off still wins.
+                0 if (2..=10).contains(&dx) => 2 + dx / 8,
+                0 | 1 => dx.abs() + 2 * dy,
+                _ => return None,
+            };
+            (cost <= 3).then_some((cost, address))
+        })
+        .min_by_key(|&(cost, _)| cost)
+        .map(|(_, address)| address)
+}
+
 /// Lines in the middle of `area`, one under another.
 pub(crate) fn centred(buf: &mut Buffer, area: Rect, lines: &[&str], style: Style) {
     let top = area.y + area.height.saturating_sub(lines.len() as u16) / 2;
@@ -222,6 +248,19 @@ pub(crate) fn clock() -> Clock {
         };
     }
     Clock::now()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_click_goes_to_the_nearest_mark_or_the_name_beside_it() {
+        let marks = [((10, 5), 1), ((14, 5), 2), ((10, 9), 3)];
+        assert_eq!(super::picked(10, 5, marks), Some(1));
+        assert_eq!(super::picked(13, 5, marks), Some(2));
+        assert_eq!(super::picked(19, 9, marks), Some(3), "its name");
+        assert_eq!(super::picked(10, 7, marks), None, "between rows");
+        assert_eq!(super::picked(40, 5, marks), None);
+    }
 }
 
 #[cfg(test)]

@@ -28,6 +28,7 @@ mod ft8;
 mod global;
 mod ham;
 pub(crate) use ham::ham_tuning;
+mod adsb;
 mod listen;
 mod menu;
 mod net;
@@ -168,6 +169,13 @@ pub fn handle_mouse(
     }
     if right {
         return false;
+    }
+    if adsb::on_adsb(state) {
+        match (hit, wheel) {
+            (Some((_, Target::Aircraft(address))), None) => adsb::choose(state, address),
+            _ => return false,
+        }
+        return true;
     }
     if shortwave::on_shortwave(state) {
         match (hit, wheel) {
@@ -505,7 +513,10 @@ mod mouse_tests {
             layout.set_preset(&name);
             assert_eq!(
                 layout.wants_mouse(),
-                name == "command_rail" || name == "listen" || name.starts_with("listen_"),
+                name == "command_rail"
+                    || name == "listen"
+                    || name.starts_with("listen_")
+                    || name == "radio_adsb",
                 "{name}"
             );
         }
