@@ -270,7 +270,7 @@ pub fn readiness(r: Readiness) -> (&'static str, Option<String>) {
         Readiness::UnsupportedRate { rate_hz } => (
             "unsupported_rate",
             Some(format!(
-                "{:.3} MS/s is not a rate this receiver is qualified at: 2.5 or 10 MS/s",
+                "running at {:.3} MS/s: the ADS-B receiver keeps up live only at 2.5 MS/s",
                 rate_hz / 1e6
             )),
         ),

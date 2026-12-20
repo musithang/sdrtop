@@ -7,17 +7,20 @@
 //! no radio.
 //!
 //! **It decodes only what it can stand behind.** A frame is read only at
-//! 1090 MHz exactly and at a sample rate the receiver was qualified at
-//! ([`PROFILES_HZ`]); anything else is said ([`Readiness`]) and nothing is
+//! 1090 MHz exactly and at the one rate the receiver keeps up with live
+//! ([`RATE_HZ`]); anything else is said ([`Readiness`]) and nothing is
 //! decoded, rather than a receiver tuned beside the channel being shown as an
-//! empty sky.
+//! empty sky. The receiver also reads 10 MS/s offline, at about three times
+//! the time the samples took: live, it would see a third of them.
 //!
-//! **Nothing is carried across a break.** A block that does not continue the
-//! last (a refused block, a driver's drop, a new stream) or that came at
-//! another tuning ends the receive epoch: the receiver finishes what it held,
-//! its frames are published in the epoch they belong to, and a new epoch
-//! begins, so no CPR half is ever paired with one from the other side of a
-//! hole (`state::adsb`).
+//! **A hole in the samples is not a hole in the clock.** A block the feed
+//! refused, or one the driver says it dropped, still advances the stream's
+//! pair count (`RxContext::stream_pairs`), so the block after it is placed
+//! exactly: the receiver finishes the segment before the hole and shares no
+//! sample across it, and the CPR halves on either side are still paired by
+//! their true times. Only a new stream (the count starts again), a retune or
+//! a new rate ends the receive epoch, and with it every waiting half
+//! (`state::adsb`).
 //!
 //! **Time is the samples'.** A frame's place in its epoch is its first IQ
 //! pair over the rate, not the moment the worker got round to it.
@@ -39,8 +42,9 @@ use crate::state::SdrMetrics;
 /// The channel: 1090 MHz, received at the radio's centre.
 pub const CENTRE_HZ: u64 = 1_090_000_000;
 
-/// The sample rates the receiver is qualified at: the Airspy R2's two.
-pub const PROFILES_HZ: [f64; 2] = [2_500_000.0, 10_000_000.0];
+/// The rate the receiver is run at live: the Airspy R2's lower one, at which
+/// it spends well under a core.
+pub const RATE_HZ: f64 = 2_500_000.0;
 
 /// How much one block moves the load reading, as the pager's.
 const LOAD_ALPHA: f64 = 0.05;
@@ -52,24 +56,20 @@ const EXPIRE_EVERY: Duration = Duration::from_secs(1);
 pub fn readiness(centre_hz: u64, rate_hz: f64) -> Readiness {
     if centre_hz != CENTRE_HZ {
         Readiness::WrongCentre { centre_hz }
-    } else if !PROFILES_HZ.contains(&rate_hz) {
+    } else if (rate_hz - RATE_HZ).abs() >= 0.5 {
         Readiness::UnsupportedRate { rate_hz }
     } else {
         Readiness::Listening
     }
 }
 
-/// The rate the ADS-B screen sets: the first qualified rate the radio
-/// gives exactly, 2.5 MS/s where it can, so the receiver spends a quarter
-/// of what 10 MS/s would cost.
-pub fn rate_for(caps: &DeviceCapabilities) -> Option<f64> {
-    PROFILES_HZ.into_iter().find(|&r| {
-        if caps.sample_rates.is_empty() {
-            (caps.sample_rate_min_hz..=caps.sample_rate_max_hz).contains(&r)
-        } else {
-            caps.sample_rates.iter().any(|&o| (o - r).abs() < 0.5)
-        }
-    })
+/// Whether the radio gives [`RATE_HZ`] exactly.
+pub fn offers_rate(caps: &DeviceCapabilities) -> bool {
+    if caps.sample_rates.is_empty() {
+        (caps.sample_rate_min_hz..=caps.sample_rate_max_hz).contains(&RATE_HZ)
+    } else {
+        caps.sample_rates.iter().any(|&o| (o - RATE_HZ).abs() < 0.5)
+    }
 }
 
 /// Whether this radio can run the ADS-B screen, and if not, the one sentence
@@ -84,9 +84,9 @@ pub fn verdict(caps: &DeviceCapabilities) -> Result<(), String> {
             caps.bands_text()
         ));
     }
-    if rate_for(caps).is_none() {
+    if !offers_rate(caps) {
         return Err(format!(
-            "this radio runs at {:.3} to {:.3} MS/s, and the ADS-B receiver is qualified at 2.5 or 10 MS/s",
+            "this radio runs at {:.3} to {:.3} MS/s, and the ADS-B receiver runs at 2.5 MS/s",
             caps.sample_rate_min_hz / 1e6,
             caps.sample_rate_max_hz / 1e6
         ));
@@ -182,15 +182,18 @@ impl Session {
 
         crate::signal::demod::decode(&b.bytes, self.geometry, usize::MAX, &mut self.iq);
         let pairs = self.iq.len() as u64;
-        let continuous = self.next_pair == Some(b.first_pair);
+        // The count starting again is a new stream; a count ahead of the
+        // last block's end is a hole the receiver closes itself.
+        let restarted = self.next_pair.is_some_and(|next| b.first_pair < next);
         self.next_pair = Some(b.first_pair + pairs);
         let tuning = (b.centre_hz, b.rate_hz);
         let retuned = self.tuning.is_some_and(|t| t != tuning);
         self.tuning = Some(tuning);
         let ready = readiness(b.centre_hz, b.rate_hz);
 
-        // A break, a retune or a tuning that cannot be read ends the epoch.
-        let mut ended = if !continuous || retuned || ready != Readiness::Listening {
+        // A new stream, a retune or a tuning that cannot be read ends the
+        // epoch.
+        let mut ended = if restarted || retuned || ready != Readiness::Listening {
             self.close()
         } else {
             None
@@ -380,11 +383,12 @@ mod tests {
         m
     }
 
-    /// From the radio's 16-bit bytes in blocks that split the bursts, at
-    /// both qualified rates: the aircraft named and placed, every frame once.
+    /// From the radio's 16-bit bytes in blocks that split the bursts: the
+    /// aircraft named and placed, every frame once.
     #[test]
     fn frames_split_across_blocks_become_one_placed_aircraft() {
-        for rate in PROFILES_HZ {
+        {
+            let rate = RATE_HZ;
             let iq = air(&[IDENTIFICATION, POSITION_ODD, POSITION_EVEN], rate, 400.0);
             let m = run(blocks(&iq, 777, CENTRE_HZ, rate));
             assert_eq!(m.adsb.readiness, Readiness::Listening);
@@ -401,30 +405,53 @@ mod tests {
         }
     }
 
-    /// A block lost between the two halves starts a new epoch: no position
-    /// is made across the hole, and the gap is counted.
+    /// A block the feed could not take between the two halves is a hole
+    /// in the samples, not in the clock: the gap is counted, the epoch
+    /// holds, and the halves are paired.
     #[test]
-    fn a_lost_block_between_the_halves_places_nothing() {
-        let rate = PROFILES_HZ[0];
-        let iq = air(&[POSITION_ODD, POSITION_EVEN], rate, 400.0);
-        // One burst a block, 400 µs each; the second block arrives after
-        // a lost one.
-        let mut bs = blocks(&iq, 1000, CENTRE_HZ, rate);
+    fn a_skipped_block_between_the_halves_still_places_the_aircraft() {
+        let iq = air(&[POSITION_ODD, POSITION_EVEN], RATE_HZ, 400.0);
+        let mut bs = blocks(&iq, 1000, CENTRE_HZ, RATE_HZ);
         assert_eq!(bs.len(), 2);
         bs[1].seq += 1;
         bs[1].first_pair += 1000;
         let m = run(bs);
         assert_eq!(m.adsb.feed.gaps, 1);
-        assert!(m.adsb.epoch >= 1);
-        let t = &m.adsb.tracks[&0x40_62_1D];
-        assert!(t.position.is_none());
+        // One epoch ended: the one the run's end closed.
+        assert_eq!(m.adsb.epoch, 1);
+        assert!(m.adsb.tracks[&0x40_62_1D].position.is_some());
+    }
+
+    /// A stream started again counts from zero: a new epoch, and no
+    /// position made from halves on either side of the pause.
+    #[test]
+    fn a_new_stream_between_the_halves_places_nothing() {
+        let iq = air(&[POSITION_ODD, POSITION_EVEN], RATE_HZ, 400.0);
+        let mut bs = blocks(&iq, 1000, CENTRE_HZ, RATE_HZ);
+        bs[1].first_pair = 0;
+        let m = run(bs);
+        // The restart's, then the run's end.
+        assert_eq!(m.adsb.epoch, 2);
+        assert!(m.adsb.tracks[&0x40_62_1D].position.is_none());
+    }
+
+    /// Retuned away and back between the halves: a new epoch too.
+    #[test]
+    fn a_retune_between_the_halves_places_nothing() {
+        let iq = air(&[POSITION_ODD, POSITION_ODD, POSITION_EVEN], RATE_HZ, 400.0);
+        let mut bs = blocks(&iq, 1000, CENTRE_HZ, RATE_HZ);
+        bs[1].centre_hz = CENTRE_HZ + 1_000_000;
+        let m = run(bs);
+        // The retune's, then the run's end.
+        assert_eq!(m.adsb.epoch, 2);
+        assert!(m.adsb.tracks[&0x40_62_1D].position.is_none());
     }
 
     /// Tuned beside 1090 MHz, or at a rate not qualified, nothing is decoded
     /// and the reason is published.
     #[test]
     fn a_wrong_tuning_decodes_nothing_and_says_why() {
-        let rate = PROFILES_HZ[0];
+        let rate = RATE_HZ;
         let iq = air(&[IDENTIFICATION], rate, 400.0);
         let m = run(blocks(&iq, 4096, CENTRE_HZ + 25_000, rate));
         assert_eq!(
@@ -435,26 +462,26 @@ mod tests {
         );
         assert_eq!(m.adsb.received, 0);
 
-        let m = run(blocks(&iq, 4096, CENTRE_HZ, 2_400_000.0));
+        let m = run(blocks(&iq, 4096, CENTRE_HZ, 10_000_000.0));
         assert_eq!(
             m.adsb.readiness,
             Readiness::UnsupportedRate {
-                rate_hz: 2_400_000.0
+                rate_hz: 10_000_000.0
             }
         );
         assert_eq!(m.adsb.received, 0);
     }
 
-    /// The R2 runs the screen at 2.5 MS/s; a HackRF at 2.5 too, from its
-    /// continuous range; an HF+ never reaches 1090 MHz, and a tinySA's
+    /// The R2 runs the screen at 2.5 MS/s, from its list; a HackRF too,
+    /// from its continuous range; an HF+ never reaches 1090 MHz, and a tinySA's
     /// traces are no IQ. Each refusal says which.
     #[test]
     fn a_radio_is_admitted_by_its_reach_its_samples_and_its_rates() {
         let r2 = crate::hardware::native::airspy::caps();
         assert_eq!(verdict(&r2), Ok(()));
-        assert_eq!(rate_for(&r2), Some(2_500_000.0));
+        assert!(offers_rate(&r2));
         let hackrf = crate::hardware::native::hackrf::caps();
-        assert_eq!(rate_for(&hackrf), Some(2_500_000.0));
+        assert!(offers_rate(&hackrf));
 
         let hf = crate::hardware::native::airspyhf::observer_caps();
         assert!(verdict(&hf).unwrap_err().contains("1090 MHz"));
@@ -469,15 +496,18 @@ mod tests {
             sample_rates: vec![3_000_000.0, 6_000_000.0],
             ..r2
         };
-        assert_eq!(rate_for(&slow), None);
-        assert!(verdict(&slow).unwrap_err().contains("2.5 or 10 MS/s"));
+        assert!(!offers_rate(&slow));
+        assert!(verdict(&slow).unwrap_err().contains("2.5 MS/s"));
     }
 
-    /// The tuning check itself.
+    /// The tuning check itself: 10 MS/s is read offline, not live.
     #[test]
-    fn only_1090_mhz_at_a_qualified_rate_is_listened_to() {
-        assert_eq!(readiness(CENTRE_HZ, 10_000_000.0), Readiness::Listening);
+    fn only_1090_mhz_at_2_5_ms_is_listened_to() {
         assert_eq!(readiness(CENTRE_HZ, 2_500_000.0), Readiness::Listening);
+        assert!(matches!(
+            readiness(CENTRE_HZ, 10_000_000.0),
+            Readiness::UnsupportedRate { .. }
+        ));
         assert!(matches!(
             readiness(1_089_999_999, 2_500_000.0),
             Readiness::WrongCentre { .. }

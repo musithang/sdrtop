@@ -561,7 +561,7 @@ fn radio_table() -> Vec<Node> {
             Radio,
             vec![group(Radio, crate::signal::adsb::SECTION)
                 .hint("1090 MHz")
-                .about("ADS-B, what airliners broadcast twice a second: who they are, where, how high and how fast. Read by sdrtop's own receiver, at 2.5 or 10 MS/s.")],
+                .about("ADS-B, what airliners broadcast twice a second: who they are, where, how high and how fast. Read by sdrtop's own receiver, at 2.5 MS/s.")],
         )
         .hint("ADS-B · 1090 MHz")
         .about("The aircraft overhead, drawn where to look for them from your station, and when each comes closest."),

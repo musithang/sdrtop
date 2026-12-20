@@ -590,21 +590,19 @@ impl App {
         self.note(line);
     }
 
-    /// Tune for ADS-B: 1090 MHz, at a rate its receiver is qualified at,
-    /// 2.5 MS/s unless the radio already runs at one. Each answer is in the
-    /// log; a refusal leaves the screen to say why it is not listening.
+    /// Tune for ADS-B: 1090 MHz at 2.5 MS/s, the rate its receiver keeps up
+    /// with live. Each answer is in the log; a refusal leaves the screen to
+    /// say why it is not listening.
     fn open_adsb(&self, m: &crate::state::SdrMetrics) {
         use crate::engine::command::{Command, Reply};
-        use crate::signal::adsb::worker::{rate_for, CENTRE_HZ, PROFILES_HZ};
+        use crate::signal::adsb::worker::{offers_rate, CENTRE_HZ, RATE_HZ};
         let Some(core) = self.core.as_ref() else {
             return;
         };
         let mut commands = Vec::new();
         let rate = m.radio.config_sample_rate;
-        if !PROFILES_HZ.iter().any(|&r| (r - rate).abs() < 0.5) {
-            if let Some(hz) = rate_for(&m.caps) {
-                commands.push(Command::SampleRate { hz });
-            }
+        if (rate - RATE_HZ).abs() >= 0.5 && offers_rate(&m.caps) {
+            commands.push(Command::SampleRate { hz: RATE_HZ });
         }
         if m.radio.frequency != CENTRE_HZ {
             commands.push(Command::Tune { hz: CENTRE_HZ });
