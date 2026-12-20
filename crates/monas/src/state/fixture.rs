@@ -129,6 +129,7 @@ impl SdrMetrics {
             demod: DemodState::default(),
             net: crate::state::NetState::default(),
             pager: crate::state::PagerState::default(),
+            adsb: crate::state::AdsbState::default(),
             doppler: crate::state::DopplerState::default(),
             floor: crate::state::FloorState::default(),
             listen: crate::state::ListenState::default(),

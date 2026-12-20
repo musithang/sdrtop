@@ -29,6 +29,7 @@ authors = ["MusiThang <viktor.laszlo92@protonmail.com>"]
 # misses one.
 [workspace.dependencies]
 monas = { path = "crates/monas", version = "=0.8.4" }
+monas-adsb = { path = "crates/monas-adsb", version = "=0.8.4" }
 monas-bt = { path = "crates/monas-bt", version = "=0.8.4" }
 monas-demod = { path = "crates/monas-demod", version = "=0.8.4" }
 monas-dsp = { path = "crates/monas-dsp", version = "=0.8.4" }

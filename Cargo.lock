@@ -1199,6 +1199,7 @@ dependencies = [
  "crossbeam-channel",
  "libc",
  "libloading",
+ "monas-adsb",
  "monas-ble",
  "monas-bt",
  "monas-demod",
