@@ -15,6 +15,8 @@
 pub mod card;
 pub mod map;
 pub mod passes;
+#[cfg(test)]
+pub(crate) mod sample;
 pub mod sky;
 
 pub use card::AdsbCardPanel;
@@ -22,7 +24,7 @@ pub use map::AdsbMapPanel;
 pub use passes::AdsbPassesPanel;
 pub use sky::AdsbSkyPanel;
 
-use ratatui::{layout::Rect, style::Style, text::Span, widgets::Paragraph, Frame};
+use ratatui::{buffer::Buffer, layout::Rect, style::Style, text::Span, widgets::Paragraph, Frame};
 
 use crate::engine::view::adsb::{Adsb, Aircraft, Plane};
 use crate::engine::view::{Clock, Group};
@@ -37,15 +39,106 @@ pub(crate) fn aircraft(state: &crate::ui::View<'_>) -> Group<Aircraft> {
     crate::engine::view::adsb::aircraft(state, clock())
 }
 
-/// The aircraft chosen, while it is still heard: the choice by address, so
-/// it survives the list's reordering.
+/// The aircraft the screen is about: the one chosen while it is still
+/// heard, else the first in the screen's order, the next to come closest.
+/// The choice is by address, so it survives the list's reordering.
+pub(crate) fn chosen<'a>(state: &crate::ui::View<'_>, planes: &'a [Plane]) -> Option<&'a Plane> {
+    let at = state.adsb.view.selected;
+    at.and_then(|at| planes.iter().find(|p| p.address() == at))
+        .or_else(|| planes.first())
+}
+
+/// [`chosen`], from the engine's readings.
 pub(crate) fn selected(state: &crate::ui::View<'_>) -> Option<Plane> {
-    let at = state.adsb.view.selected?;
-    aircraft(state)
-        .readings
-        .aircraft
-        .into_iter()
-        .find(|p| p.address() == at)
+    let planes = aircraft(state).readings.aircraft;
+    chosen(state, &planes).cloned()
+}
+
+/// How high on the SKY's scale, 0 at the horizon to 1 straight up: the
+/// elevation squeezed toward the zenith, `(el / 90) ^ 0.45`, so the low sky,
+/// where nearly every aircraft is, has most of the rows. Below the horizon
+/// is the horizon. The PASSES bars are on the same scale.
+pub(crate) fn lift(elevation_deg: f64) -> f64 {
+    (elevation_deg.clamp(0.0, 90.0) / 90.0).powf(0.45)
+}
+
+/// A distance as the screen writes it: tenths of a kilometre near, whole
+/// kilometres from twenty.
+pub(crate) fn km(distance_km: f64) -> String {
+    if distance_km < 20.0 {
+        format!("{distance_km:.1} km")
+    } else {
+        format!("{distance_km:.0} km")
+    }
+}
+
+/// Write `text` at (`x`, `y`), clipped to `area`.
+pub(crate) fn put(buf: &mut Buffer, area: Rect, x: u16, y: u16, text: &str, style: Style) {
+    if y < area.top() || y >= area.bottom() {
+        return;
+    }
+    for (x, ch) in (x..).zip(text.chars()) {
+        if x >= area.left() && x < area.right() {
+            buf[(x, y)].set_char(ch).set_style(style);
+        }
+    }
+}
+
+/// The cells already written, so a label never lands on another.
+pub(crate) struct Taken {
+    area: Rect,
+    cells: Vec<bool>,
+}
+
+impl Taken {
+    pub(crate) fn new(area: Rect) -> Self {
+        Self {
+            area,
+            cells: vec![false; usize::from(area.width) * usize::from(area.height)],
+        }
+    }
+
+    fn index(&self, x: u16, y: u16) -> Option<usize> {
+        let inside = x >= self.area.left()
+            && x < self.area.right()
+            && y >= self.area.top()
+            && y < self.area.bottom();
+        inside.then(|| {
+            usize::from(y - self.area.y) * usize::from(self.area.width)
+                + usize::from(x - self.area.x)
+        })
+    }
+
+    /// Whether `width` cells from (`x`, `y`) are inside and free.
+    pub(crate) fn free(&self, x: i32, y: i32, width: usize) -> bool {
+        if x < 0 || y < 0 {
+            return false;
+        }
+        (0..width).all(|i| {
+            self.index(x as u16 + i as u16, y as u16)
+                .is_some_and(|at| !self.cells[at])
+        })
+    }
+
+    pub(crate) fn take(&mut self, x: i32, y: i32, width: usize) {
+        for i in 0..width as i32 {
+            if x + i >= 0 && y >= 0 {
+                if let Some(at) = self.index((x + i) as u16, y as u16) {
+                    self.cells[at] = true;
+                }
+            }
+        }
+    }
+}
+
+/// Lines in the middle of `area`, one under another.
+pub(crate) fn centred(buf: &mut Buffer, area: Rect, lines: &[&str], style: Style) {
+    let top = area.y + area.height.saturating_sub(lines.len() as u16) / 2;
+    for (i, line) in lines.iter().enumerate() {
+        let w = line.chars().count() as u16;
+        let x = area.x + area.width.saturating_sub(w) / 2;
+        put(buf, area, x, top + i as u16, line, style);
+    }
 }
 
 /// The engine's receiver summary, as of [`clock`].

@@ -1862,10 +1862,12 @@ mod tests {
         let Ok(path) = std::env::var("ADSB_HTML") else {
             return;
         };
-        let mut m = crate::state::SdrMetrics::fixture();
-        m.radio.hw_streaming = true;
-        m.adsb.readiness = crate::state::adsb::Readiness::Listening;
-        render_html("radio_adsb", m, &path);
+        let _clock = crate::ui::panels::radio::adsb::sample::at_noon();
+        render_html(
+            "radio_adsb",
+            crate::ui::panels::radio::adsb::sample::busy(),
+            &path,
+        );
     }
 
     /// The shortwave screen the same way, on the B26 schedule at 19:10 UTC

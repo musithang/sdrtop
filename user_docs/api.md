@@ -1796,6 +1796,7 @@ A resolved position behind the aircraft.
 | `age_s` | number |  |
 | `latitude_deg` | number |  |
 | `longitude_deg` | number |  |
+| `feet` | integer or null | The height the aircraft had last said when this position was resolved, or null before it had said one. |
 
 ### Level
 

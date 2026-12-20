@@ -147,7 +147,7 @@ pub struct Track {
     /// Meaningful while `position` is none or dated.
     pub unresolved: NoPosition,
     /// Positions resolved, oldest first, at most [`PATH_MAX`].
-    pub path: VecDeque<Heard<(f64, f64)>>,
+    pub path: VecDeque<Heard<Place>>,
     /// Each frame's preamble contrast, oldest first, at most [`LEVELS_MAX`].
     pub levels: VecDeque<Heard<f32>>,
 }
@@ -182,6 +182,16 @@ impl Track {
         };
         feet(&self.baro).or_else(|| feet(&self.gnss))
     }
+}
+
+/// A resolved position, with the height the aircraft had last said when it
+/// was resolved: a tail drawn in the sky needs each point's own height, not
+/// today's carried back.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Place {
+    pub latitude_deg: f64,
+    pub longitude_deg: f64,
+    pub feet: Option<i32>,
 }
 
 /// One frame as it was received.
@@ -363,7 +373,11 @@ impl AdsbState {
                                     },
                                 );
                                 track.path.push_back(Heard {
-                                    value: place,
+                                    value: Place {
+                                        latitude_deg: fix.latitude_deg,
+                                        longitude_deg: fix.longitude_deg,
+                                        feet: track.height_ft(),
+                                    },
                                     stamp,
                                 });
                                 while track.path.len() > PATH_MAX {
@@ -509,6 +523,7 @@ mod tests {
                 assert!((fix.value.longitude_deg - 3.9193725586).abs() < 1e-6);
             }
             assert_eq!(t.path.len(), 1);
+            assert_eq!(t.path[0].value.feet, Some(38_000));
         }
     }
 

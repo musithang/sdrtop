@@ -173,6 +173,9 @@ pub struct PathPoint {
     pub age_s: f64,
     pub latitude_deg: f64,
     pub longitude_deg: f64,
+    /// The height the aircraft had last said when this position was
+    /// resolved, or null before it had said one.
+    pub feet: Option<i32>,
 }
 
 /// How clearly one frame stood out.
@@ -493,8 +496,9 @@ fn plane(t: &Track, home: Option<(f64, f64)>, clock: Clock) -> Plane {
             .iter()
             .map(|h| PathPoint {
                 age_s: age(h, clock),
-                latitude_deg: h.value.0,
-                longitude_deg: h.value.1,
+                latitude_deg: h.value.latitude_deg,
+                longitude_deg: h.value.longitude_deg,
+                feet: h.value.feet,
             })
             .collect(),
         levels: t
