@@ -75,9 +75,10 @@ impl Panel for AdsbPassesPanel {
         let quiet = Style::default().fg(theme.label);
         let planes = super::aircraft(state).readings.aircraft;
         if planes.is_empty() {
-            let why =
-                super::not_listening(state).unwrap_or_else(|| "No aircraft heard yet.".to_string());
-            centred(buf, inner, &[&why], quiet);
+            match super::not_listening(state) {
+                Some(why) => centred(buf, inner, &[&why], quiet),
+                None => quiet_account(buf, inner, state, theme),
+            }
             return;
         }
         if inner.height < 3 || inner.width < NAME_W + WHEN_W + 20 {
@@ -197,6 +198,72 @@ impl Panel for AdsbPassesPanel {
             x += text.chars().count() as u16;
         }
     }
+}
+
+/// While nothing is heard: what came in and what the receiver made of it,
+/// so an empty list can be told from a receiver that is not running. It
+/// cannot be told from a deaf aerial, and says so.
+fn quiet_account(buf: &mut Buffer, inner: Rect, state: &crate::ui::View<'_>, theme: &crate::Theme) {
+    let quiet = Style::default().fg(theme.label);
+    let value = Style::default().fg(theme.value);
+    let r = super::receiver(state).readings;
+    let f = r.funnel;
+    let candidates =
+        f.accepted + f.crc_rejected + f.unsupported_format + f.incomplete + f.ambiguous;
+    let load = r.feed.load.map_or(String::new(), |l| {
+        format!(", the receiver at {:.0} % of real time", l * 100.0)
+    });
+    let mut lines: Vec<(&str, String)> = vec![("blocks in", format!("{}{load}", r.feed.blocks_in))];
+    if r.feed.gaps > 0 || r.feed.refused_session > 0 {
+        lines.push((
+            "lost",
+            format!(
+                "{} gaps, {} blocks refused",
+                r.feed.gaps, r.feed.refused_session
+            ),
+        ));
+    }
+    lines.push(("preambles", candidates.to_string()));
+    lines.push((
+        "  of them",
+        format!(
+            "{} failed the checksum, {} another format, {} cut off, {} ambiguous",
+            f.crc_rejected, f.unsupported_format, f.incomplete, f.ambiguous
+        ),
+    ));
+    lines.push(("checksum", format!("{} passed", f.accepted)));
+    let top = inner.y + inner.height.saturating_sub(lines.len() as u16 + 4) / 2;
+    let x = inner.x + 2;
+    put(
+        buf,
+        inner,
+        x,
+        top,
+        "Listening at 1090 MHz. No aircraft heard yet.",
+        value,
+    );
+    for (i, (label, text)) in lines.iter().enumerate() {
+        let y = top + 2 + i as u16;
+        put(buf, inner, x, y, label, quiet);
+        put(
+            buf,
+            inner,
+            x + 12,
+            y,
+            &fit(text, inner.width.saturating_sub(15)),
+            value,
+        );
+    }
+    let y = top + 3 + lines.len() as u16;
+    let note = "An empty sky and a deaf aerial look the same from here.";
+    put(
+        buf,
+        inner,
+        x,
+        y,
+        &fit(note, inner.width.saturating_sub(3)),
+        quiet,
+    );
 }
 
 struct Styles {
@@ -495,6 +562,20 @@ mod tests {
         let _clock = sample::at_noon();
         let lines = draw(&sample::busy(), 92, 8);
         assert!(lines.join("\n").contains("more, further down the order"));
+    }
+
+    /// Nothing heard: the account of what came in, and what it cannot tell.
+    #[test]
+    fn nothing_heard_gives_the_quiet_account() {
+        let mut m = sample::busy();
+        m.adsb.tracks.clear();
+        m.adsb.stats.crc_rejected = 41;
+        m.adsb.feed.blocks_in = 1200;
+        let all = draw(&m, 92, 12).join("\n");
+        assert!(all.contains("No aircraft heard yet."), "{all}");
+        assert!(all.contains("41 failed the checksum"), "{all}");
+        assert!(all.contains("0 passed"), "{all}");
+        assert!(all.contains("a deaf aerial look the same"), "{all}");
     }
 
     /// No station: no lanes and no forecast, and the reason.

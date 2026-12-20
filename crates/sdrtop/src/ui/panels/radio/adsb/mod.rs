@@ -100,6 +100,18 @@ impl Course {
         })
     }
 
+    /// Where it will be `in_s` seconds from now, km east and north of the
+    /// station, if it holds its course.
+    pub(crate) fn ahead_km(&self, in_s: f64) -> (f64, f64) {
+        crate::geo::sky::ahead(
+            self.east_km,
+            self.north_km,
+            self.track_deg,
+            self.knots,
+            self.age_s + in_s,
+        )
+    }
+
     /// Where to look `in_s` seconds from now, if it holds its course.
     pub(crate) fn at(&self, in_s: f64) -> crate::geo::sky::Look {
         let since = self.age_s + in_s;
