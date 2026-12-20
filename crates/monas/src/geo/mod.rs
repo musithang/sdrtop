@@ -14,6 +14,8 @@
 //!   bearing and a distance reach.
 //! - [`projection`]: azimuthal equidistant about the listener, with a
 //!   logarithmic or a linear distance scale.
+//! - [`sky`]: where a thing in the air is seen from the ground, and when a
+//!   straight course brings it closest.
 //! - [`sun`]: the subsolar point for a moment, and the sun's altitude
 //!   anywhere, so the map can show day, twilight and night.
 //! - [`land`]: Natural Earth's land at 1:110m, embedded, and whether a point
@@ -33,5 +35,6 @@ pub mod itu;
 pub mod land;
 pub mod maidenhead;
 pub mod projection;
+pub mod sky;
 pub mod sphere;
 pub mod sun;
