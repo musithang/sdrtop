@@ -57,6 +57,7 @@ dB here, a header that could not be read.
 | `GET /v1/provenance` | Where the measurements come from: the same fields an export's header carries, by the same names. | an object: `monas` (the version) and each header field by name, as text |
 | `GET /v1/spectrum` | The latest spectrum frame with its testimony, or why there is none. Its own route, so a client that wants the figures is not sent thousands of bins with every snapshot. | group of [`spectrum::Frame`](#spectrumframe) or absent |
 | `GET /v1/pager` | The pages the pager shows, as it shows them: masked, only the kind and length; answering one address, only that address's. | group of [`Pages`](#pages) |
+| `GET /v1/adsb` | The aircraft heard, each field with the age of the frame that said it, where to look for each from the station, and when a straight course brings each closest, labelled as the forecast it is. | group of [`Aircraft`](#aircraft) |
 | `GET /v1/ft8` | The FT8 decodes held, each with what it measured beside what it said: the CSV export's account, as JSON. | group of [`Decodes`](#decodes) |
 | `GET /v1/doppler` | The doppler lab's rows newer than `since`, each carrier's and the differential's, with what every frequency is relative to. | group of [`Doppler`](#doppler) |
 | `GET /v1/floor` | The floor lab's exposure: its depth, the band in cells, the lines chance does not explain and the grids they fall on, relative to a floor it names. | group of [`Floor`](#floor) |
@@ -194,6 +195,7 @@ Everything the engine reads, at one moment.
 | `vitals` | group of [`Vitals`](#vitals) |  |
 | `record` | group of [`Recording`](#recording) or absent |  |
 | `pager` | group of [`Pager`](#pager) |  |
+| `adsb` | group of [`Adsb`](#adsb) |  |
 | `ft8` | group of [`Ft8`](#ft8) |  |
 | `demod` | group of [`Demod`](#demod) |  |
 | `net` | group of [`Net`](#net) |  |
@@ -221,6 +223,14 @@ The pages, for their own route.
 | `masked` | boolean |  |
 | `mine` | integer or null |  |
 | `pages` | list of [`PageView`](#pageview) | Oldest first, each with its number; `since` leaves out the ones numbered up to it. |
+
+### Aircraft
+
+The aircraft, for their own route and for the screen.
+
+| Field | Type | |
+|---|---|---|
+| `aircraft` | list of [`Plane`](#plane) |  |
 
 ### Decodes
 
@@ -628,6 +638,20 @@ The pager's summary, for the snapshot.
 | `mine` | integer or null | The address the pager answers to; none for every address. |
 | `feed` | [`pager::Feed`](#pagerfeed) |  |
 
+### Adsb
+
+The receiver's summary, for the snapshot.
+
+| Field | Type | |
+|---|---|---|
+| `readiness` | string | `waiting`, `listening`, `wrong_centre` or `unsupported_rate`. |
+| `readiness_detail` | string or null | What to do about it, in words, when it is not listening. |
+| `received_session` | integer | Frames accepted this session, including any let go. |
+| `tracked` | integer | Aircraft heard within the time they are kept. |
+| `placed` | integer | Aircraft with a fresh position. |
+| `funnel` | [`Funnel`](#funnel) |  |
+| `feed` | [`pager::Feed`](#pagerfeed) |  |
+
 ### Ft8
 
 The decoder's summary, for the snapshot.
@@ -691,6 +715,27 @@ One page and the transmission it came in.
 | `bits_repaired` | integer |  |
 | `codewords_refused` | integer |  |
 | `link` | [`Link`](#link) |  |
+
+### Plane
+
+One aircraft.
+
+| Field | Type | |
+|---|---|---|
+| `icao` | string | The 24-bit ICAO address, six hex digits. |
+| `frames` | integer | Accepted frames from it while it has been tracked. |
+| `heard_s` | number | Since the newest frame of any kind. |
+| `callsign` | [`Callsign`](#callsign) or absent |  |
+| `height` | [`Height`](#height) or absent |  |
+| `climb` | [`Climb`](#climb) or absent |  |
+| `ground_speed` | [`GroundSpeed`](#groundspeed) or absent |  |
+| `course` | [`Course`](#course) or absent |  |
+| `airspeed` | [`Airspeed`](#airspeed) or absent |  |
+| `position` | [`Position`](#position) or absent |  |
+| `look` | [`Look`](#look) or absent |  |
+| `closest` | [`Pass`](#pass) or absent |  |
+| `path` | list of [`PathPoint`](#pathpoint) | Oldest first. |
+| `levels` | list of [`Level`](#level) | Each frame's preamble contrast, oldest first. |
 
 ### Decode
 
@@ -1548,6 +1593,18 @@ A count lately and over the session.
 | `recent` | integer |  |
 | `session` | integer |  |
 
+### Funnel
+
+What the receiver made of every preamble it found, over the session.
+
+| Field | Type | |
+|---|---|---|
+| `accepted` | integer | Passed the CRC; no bit is ever repaired. |
+| `crc_rejected` | integer | Candidates that looked like DF17 and failed the CRC. |
+| `unsupported_format` | integer | Candidates whose header was another downlink format. |
+| `incomplete` | integer | Too short to read: cut off by the end of a receive epoch. |
+| `ambiguous` | integer | Candidates close together that read as different valid frames: neither is believed. |
+
 ### ClockVerdict
 
 The clock as heard: the median of the decodes' DT, their spread, and how many it rests on.
@@ -1651,6 +1708,103 @@ The transmission's physics.
 | `preamble_bits` | integer |  |
 | `sync_errors` | integer |  |
 | `batches` | integer |  |
+
+### Callsign
+
+The flight's callsign, as its identification frame spelled it.
+
+| Field | Type | |
+|---|---|---|
+| `text` | string |  |
+| `age_s` | number | Since the frame that said it, as every `age_s` here. |
+
+### Height
+
+| Field | Type | |
+|---|---|---|
+| `feet` | integer | Above the standard pressure level for `barometric`, above the ellipsoid for `geometric`. |
+| `source` | string | `barometric` (pressure altitude, uncorrected) or `geometric` (GNSS). |
+| `age_s` | number |  |
+
+### Climb
+
+| Field | Type | |
+|---|---|---|
+| `feet_per_minute` | integer | Below zero descending. |
+| `source` | string | `barometric` or `geometric`. |
+| `age_s` | number |  |
+
+### GroundSpeed
+
+| Field | Type | |
+|---|---|---|
+| `knots` | number | Over the ground, from the aircraft's own velocity frame. |
+| `age_s` | number |  |
+
+### Course
+
+| Field | Type | |
+|---|---|---|
+| `degrees` | number | Degrees clockwise from true north, over the ground. |
+| `age_s` | number |  |
+
+### Airspeed
+
+| Field | Type | |
+|---|---|---|
+| `kind` | string | `indicated` or `true`. |
+| `knots` | integer | Through the air: never a ground speed. |
+| `age_s` | number |  |
+
+### Position
+
+| Field | Type | |
+|---|---|---|
+| `latitude_deg` | number |  |
+| `longitude_deg` | number |  |
+| `fresh` | boolean | Younger than the freshness limit: where it is, rather than where it was. |
+| `age_s` | number |  |
+
+### Look
+
+Where to look, from the station, on the sphere.
+
+| Field | Type | |
+|---|---|---|
+| `bearing_deg` | number | Degrees clockwise from true north. |
+| `elevation_deg` | number | Degrees above the geometric horizon, refraction aside. |
+| `distance_km` | number | Along the ground. |
+
+### Pass
+
+The closest point of the course, as forecast.
+
+| Field | Type | |
+|---|---|---|
+| `in_s` | number | Seconds from now; below zero when it has passed. |
+| `distance_km` | number | From the station, along the ground. |
+| `bearing_deg` | number | Where to look then. |
+| `elevation_deg` | number |  |
+| `basis` | string | `FORECAST`. |
+
+### PathPoint
+
+A resolved position behind the aircraft.
+
+| Field | Type | |
+|---|---|---|
+| `age_s` | number |  |
+| `latitude_deg` | number |  |
+| `longitude_deg` | number |  |
+
+### Level
+
+How clearly one frame stood out.
+
+| Field | Type | |
+|---|---|---|
+| `age_s` | number |  |
+| `contrast` | number | The preamble's pulses over its gaps, 0 to 1: a relative level, not a power. |
 
 ### RowView
 

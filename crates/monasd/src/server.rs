@@ -129,6 +129,7 @@ pub fn router(access: Access) -> Router {
         .route("/v1/provenance", get(provenance))
         .route("/v1/spectrum", get(spectrum))
         .route("/v1/pager", get(pager))
+        .route("/v1/adsb", get(adsb))
         .route("/v1/ft8", get(ft8))
         .route("/v1/doppler", get(doppler))
         .route("/v1/floor", get(floor))
@@ -451,6 +452,19 @@ async fn floor(
 ) -> Json<crate::engine::view::Group<crate::engine::view::floor::Floor>> {
     let state = access.engine.snapshot();
     Json(crate::engine::view::floor::floor(
+        &state,
+        crate::engine::view::Clock::now(),
+    ))
+}
+
+/// The aircraft heard, each field with the age of the frame that said it,
+/// where to look for each from the station, and when a straight course
+/// brings each closest, labelled as the forecast it is.
+async fn adsb(
+    State(access): State<Access>,
+) -> Json<crate::engine::view::Group<crate::engine::view::adsb::Aircraft>> {
+    let state = access.engine.snapshot();
+    Json(crate::engine::view::adsb::aircraft(
         &state,
         crate::engine::view::Clock::now(),
     ))
@@ -908,7 +922,7 @@ mod tests {
         assert!(json["radio"]["frequency_hz"].is_u64(), "{json}");
         assert!(json["at_unix_ms"].as_u64().unwrap() > 1_700_000_000_000);
         for group in [
-            "radio", "signal", "iq", "vitals", "record", "pager", "ft8", "demod",
+            "radio", "signal", "iq", "vitals", "record", "pager", "adsb", "ft8", "demod",
         ] {
             assert!(json[group]["testimony"].is_object(), "no {group}: {json}");
         }
@@ -935,6 +949,12 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert!(
             json["pages"].as_array().is_some_and(Vec::is_empty),
+            "{json}"
+        );
+        let (status, json) = ask(app.clone(), get("/v1/adsb")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            json["aircraft"].as_array().is_some_and(Vec::is_empty),
             "{json}"
         );
         let (status, json) = ask(app, get("/v1/ft8")).await;

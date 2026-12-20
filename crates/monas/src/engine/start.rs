@@ -151,6 +151,7 @@ pub struct Feeds {
     demod_rx: crossbeam_channel::Receiver<hardware::StreamBlock>,
     net_rx: crossbeam_channel::Receiver<hardware::StreamBlock>,
     pager_rx: crossbeam_channel::Receiver<hardware::StreamBlock>,
+    adsb_rx: crossbeam_channel::Receiver<hardware::StreamBlock>,
     ft8_rx: crossbeam_channel::Receiver<hardware::TimedBlock>,
     doppler_rx: crossbeam_channel::Receiver<hardware::StreamBlock>,
     floor_rx: crossbeam_channel::Receiver<hardware::StreamBlock>,
@@ -184,6 +185,10 @@ pub fn feeds(
     // The pager queue is the NET queue's depth for the NET queue's
     // reason: every block is wanted, and a deeper queue would hide losses.
     let (pager_tx, pager_rx) = crossbeam_channel::bounded::<crate::hardware::StreamBlock>(4);
+    // The ADS-B queue is the doppler's depth: every block is wanted, and at
+    // 10 MS/s a block is under two milliseconds, so eight hold a hiccup of
+    // the machine without hiding a loss.
+    let (adsb_tx, adsb_rx) = crossbeam_channel::bounded::<crate::hardware::StreamBlock>(8);
     // The FT8 queue is deep, for its own reason: nothing there needs a
     // block soon, and a stall of the machine must not cost a cycle.
     let (ft8_tx, ft8_rx) = crossbeam_channel::bounded::<crate::hardware::TimedBlock>(
@@ -216,6 +221,8 @@ pub fn feeds(
         net_feed: hardware::FeedHealth::default(),
         pager_tx,
         pager_feed: hardware::FeedHealth::default(),
+        adsb_tx,
+        adsb_feed: hardware::FeedHealth::default(),
         ft8_tx,
         ft8_feed: hardware::FeedHealth::default(),
         doppler_tx,
@@ -240,6 +247,7 @@ pub fn feeds(
             demod_rx,
             net_rx,
             pager_rx,
+            adsb_rx,
             ft8_rx,
             doppler_rx,
             floor_rx,
@@ -356,6 +364,14 @@ pub fn run(
                     geometry,
                 )
                 .run()
+            }));
+
+            // Spawned always, as the pager's: off its view nothing is
+            // forwarded, and the thread waits on `recv`.
+            let adsb_state = Arc::clone(state);
+            threads.push(spawn_worker("adsb-worker", move || {
+                crate::signal::adsb::worker::AdsbWorker::new(feeds.adsb_rx, adsb_state, geometry)
+                    .run()
             }));
 
             // Spawned always, as the pager's: while the mode asks for no FT8

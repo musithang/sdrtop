@@ -17,6 +17,7 @@
 //! scalar would be inventing it. What each reading carries alone is whether
 //! it is there, and if not, why.
 
+pub mod adsb;
 pub mod airband;
 pub mod ble;
 pub mod bt;
@@ -131,6 +132,7 @@ pub struct Snapshot {
     pub vitals: Group<vitals::Vitals>,
     pub record: Group<Reading<record::Recording>>,
     pub pager: Group<pager::Pager>,
+    pub adsb: Group<adsb::Adsb>,
     pub ft8: Group<ft8::Ft8>,
     pub demod: Group<demod::Demod>,
     pub net: Group<net::Net>,
@@ -148,6 +150,7 @@ pub fn snapshot(m: &SdrMetrics, clock: Clock) -> Snapshot {
         vitals: vitals::vitals(m, clock),
         record: record::record(m),
         pager: pager::pager(m, clock),
+        adsb: adsb::adsb(m, clock),
         ft8: ft8::ft8(m),
         demod: demod::demod(m, clock),
         net: net::net(m, clock),

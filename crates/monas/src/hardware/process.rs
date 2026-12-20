@@ -217,6 +217,7 @@ pub struct Arrival {
     demod_enabled: bool,
     net_enabled: bool,
     pager_enabled: bool,
+    adsb_enabled: bool,
     ft8_enabled: bool,
     doppler_enabled: bool,
     floor_enabled: bool,
@@ -276,6 +277,7 @@ pub fn arrive(
         demod_enabled,
         net_enabled,
         pager_enabled,
+        adsb_enabled,
         ft8_enabled,
         doppler_enabled,
         floor_enabled,
@@ -295,6 +297,7 @@ pub fn arrive(
             m.demod.enabled,
             m.mode.feeds.net,
             m.mode.feeds.pager,
+            m.mode.feeds.adsb,
             m.mode.feeds.ft8,
             m.mode.feeds.doppler,
             m.mode.feeds.floor,
@@ -347,6 +350,7 @@ pub fn arrive(
         demod_enabled,
         net_enabled,
         pager_enabled,
+        adsb_enabled,
         ft8_enabled,
         doppler_enabled,
         floor_enabled,
@@ -434,6 +438,7 @@ pub fn digest(
         demod_enabled,
         net_enabled,
         pager_enabled,
+        adsb_enabled,
         ft8_enabled,
         doppler_enabled,
         floor_enabled,
@@ -599,6 +604,22 @@ pub fn digest(
             })
             .is_ok();
         ctx.pager_feed.record(ctx.pager_tx.len(), taken);
+    }
+    // Beside it, for the pager's reason: a frame lost in a lost block is
+    // an aircraft not heard, and the count says so.
+    if adsb_enabled {
+        let taken = ctx
+            .adsb_tx
+            .try_send(super::StreamBlock {
+                seq: block_seq,
+                gap_before: dropped_pairs > 0,
+                bytes: forward.clone(),
+                first_pair,
+                centre_hz,
+                rate_hz,
+            })
+            .is_ok();
+        ctx.adsb_feed.record(ctx.adsb_tx.len(), taken);
     }
     // The fifth, for the pager's reason, with the arrival time FT8's cycles
     // are cut by.
@@ -987,6 +1008,8 @@ pub(crate) mod tests {
             net_feed: crate::hardware::FeedHealth::default(),
             pager_tx,
             pager_feed: crate::hardware::FeedHealth::default(),
+            adsb_tx: crossbeam_channel::bounded(1).0,
+            adsb_feed: crate::hardware::FeedHealth::default(),
             ft8_tx: crossbeam_channel::bounded(1).0,
             ft8_feed: crate::hardware::FeedHealth::default(),
             doppler_tx: crossbeam_channel::bounded(1).0,
@@ -1414,6 +1437,8 @@ pub(crate) mod tests {
             net_feed: crate::hardware::FeedHealth::default(),
             pager_tx,
             pager_feed: crate::hardware::FeedHealth::default(),
+            adsb_tx: crossbeam_channel::bounded(1).0,
+            adsb_feed: crate::hardware::FeedHealth::default(),
             ft8_tx: crossbeam_channel::bounded(1).0,
             ft8_feed: crate::hardware::FeedHealth::default(),
             doppler_tx: crossbeam_channel::bounded(1).0,
@@ -1455,6 +1480,64 @@ pub(crate) mod tests {
 
     /// The doppler feed runs only in its mode, and counts the block it could
     /// not take, as the pager's does.
+    /// The ADS-B feed runs only while an ADS-B view is on screen, and counts
+    /// the block it could not take, as the NET feed does.
+    #[test]
+    fn the_adsb_feed_runs_on_its_view_and_counts_what_it_refuses() {
+        let (ctx, _sample_rx, _demod_rx, _net_rx) = rx_ctx_holding(8, 1);
+        let (adsb_tx, adsb_rx) = crossbeam_channel::bounded(1);
+        let ctx = Arc::new(RxContext {
+            metrics: Arc::clone(&ctx.metrics),
+            sample_tx: ctx.sample_tx.clone(),
+            fft_feed: crate::hardware::FeedHealth::default(),
+            demod_tx: ctx.demod_tx.clone(),
+            net_tx: ctx.net_tx.clone(),
+            net_feed: crate::hardware::FeedHealth::default(),
+            pager_tx: crossbeam_channel::bounded(1).0,
+            pager_feed: crate::hardware::FeedHealth::default(),
+            adsb_tx,
+            adsb_feed: crate::hardware::FeedHealth::default(),
+            ft8_tx: crossbeam_channel::bounded(1).0,
+            ft8_feed: crate::hardware::FeedHealth::default(),
+            doppler_tx: crossbeam_channel::bounded(1).0,
+            doppler_feed: crate::hardware::FeedHealth::default(),
+            floor_tx: crossbeam_channel::bounded(1).0,
+            floor_feed: crate::hardware::FeedHealth::default(),
+            listen_tx: crossbeam_channel::bounded(1).0,
+            listen_feed: crate::hardware::FeedHealth::default(),
+            watch_tx: crossbeam_channel::bounded(1).0,
+            watch_feed: crate::hardware::FeedHealth::default(),
+            power_tx: ctx.power_tx.clone(),
+            geometry: ctx.geometry,
+            stream_pairs: std::sync::atomic::AtomicU64::new(0),
+            streams_begun: std::sync::atomic::AtomicU64::new(0),
+            record: Default::default(),
+            intake: Default::default(),
+        });
+        let block = vec![0x10u8; 64];
+
+        // On a NET view the ADS-B feed forwards nothing and counts nothing.
+        super::process_block(&block, eight_bit(), 0, &ctx, Instant::now());
+        assert_eq!(ctx.adsb_feed.take(), (0, 0));
+        assert!(adsb_rx.is_empty());
+
+        ctx.metrics
+            .lock()
+            .unwrap()
+            .show_section(crate::signal::adsb::SECTION);
+        super::process_block(&block, eight_bit(), 0, &ctx, Instant::now());
+        assert_eq!(ctx.adsb_feed.take(), (1, 0), "the queue took it");
+        super::process_block(&block, eight_bit(), 0, &ctx, Instant::now());
+        assert_eq!(
+            ctx.adsb_feed.take(),
+            (1, 1),
+            "a block no receiver will ever see"
+        );
+        assert_eq!(adsb_rx.len(), 1);
+    }
+
+    /// The doppler feed runs only in its mode, and counts the block it could
+    /// not take, as the pager's does.
     #[test]
     fn the_doppler_feed_runs_on_its_mode_and_counts_what_it_refuses() {
         let (ctx, _sample_rx, _demod_rx, _net_rx) = rx_ctx_holding(8, 1);
@@ -1468,6 +1551,8 @@ pub(crate) mod tests {
             net_feed: crate::hardware::FeedHealth::default(),
             pager_tx: crossbeam_channel::bounded(1).0,
             pager_feed: crate::hardware::FeedHealth::default(),
+            adsb_tx: crossbeam_channel::bounded(1).0,
+            adsb_feed: crate::hardware::FeedHealth::default(),
             ft8_tx: crossbeam_channel::bounded(1).0,
             ft8_feed: crate::hardware::FeedHealth::default(),
             doppler_tx,
@@ -1519,6 +1604,8 @@ pub(crate) mod tests {
             net_feed: crate::hardware::FeedHealth::default(),
             pager_tx: crossbeam_channel::bounded(1).0,
             pager_feed: crate::hardware::FeedHealth::default(),
+            adsb_tx: crossbeam_channel::bounded(1).0,
+            adsb_feed: crate::hardware::FeedHealth::default(),
             ft8_tx: crossbeam_channel::bounded(1).0,
             ft8_feed: crate::hardware::FeedHealth::default(),
             doppler_tx: crossbeam_channel::bounded(1).0,
@@ -1570,6 +1657,8 @@ pub(crate) mod tests {
             net_feed: crate::hardware::FeedHealth::default(),
             pager_tx: crossbeam_channel::bounded(1).0,
             pager_feed: crate::hardware::FeedHealth::default(),
+            adsb_tx: crossbeam_channel::bounded(1).0,
+            adsb_feed: crate::hardware::FeedHealth::default(),
             ft8_tx: crossbeam_channel::bounded(1).0,
             ft8_feed: crate::hardware::FeedHealth::default(),
             doppler_tx: crossbeam_channel::bounded(1).0,
@@ -1620,6 +1709,8 @@ pub(crate) mod tests {
             net_feed: crate::hardware::FeedHealth::default(),
             pager_tx: crossbeam_channel::bounded(1).0,
             pager_feed: crate::hardware::FeedHealth::default(),
+            adsb_tx: crossbeam_channel::bounded(1).0,
+            adsb_feed: crate::hardware::FeedHealth::default(),
             ft8_tx: crossbeam_channel::bounded(1).0,
             ft8_feed: crate::hardware::FeedHealth::default(),
             doppler_tx: crossbeam_channel::bounded(1).0,
@@ -1685,6 +1776,8 @@ pub(crate) mod tests {
             net_feed: crate::hardware::FeedHealth::default(),
             pager_tx: crossbeam_channel::bounded(1).0,
             pager_feed: crate::hardware::FeedHealth::default(),
+            adsb_tx: crossbeam_channel::bounded(1).0,
+            adsb_feed: crate::hardware::FeedHealth::default(),
             ft8_tx,
             ft8_feed: crate::hardware::FeedHealth::default(),
             doppler_tx: crossbeam_channel::bounded(1).0,

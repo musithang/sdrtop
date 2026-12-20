@@ -1612,6 +1612,12 @@ pub struct RxContext {
     pub pager_tx: crossbeam_channel::Sender<StreamBlock>,
     /// What the pager feed did with the blocks handed to it, for the poll task.
     pub pager_feed: FeedHealth,
+    /// Fifth of its kind, to the ADS-B worker, while an ADS-B view is on
+    /// screen. Counted as the pager's: every frame is a few blocks' worth of
+    /// samples at most, and a lost block is a frame that was never seen.
+    pub adsb_tx: crossbeam_channel::Sender<StreamBlock>,
+    /// What the ADS-B feed did with the blocks handed to it, for the poll task.
+    pub adsb_feed: FeedHealth,
     /// Fifth, independently lossy feed, to the FT8 worker, while the FT8
     /// view is on screen. Its blocks carry the wall clock at their arrival
     /// ([`TimedBlock`]); counted as the pager's, for the pager's reason.

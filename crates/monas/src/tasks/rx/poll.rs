@@ -201,6 +201,14 @@ pub(super) fn drain(
     if pager_drops > 0 {
         m.pager.feed.last_loss = Some(now);
     }
+    // The ADS-B feed's, the same way.
+    let (adsb_depth, adsb_drops) = rx_ctx.adsb_feed.take();
+    m.adsb.feed.peak_depth = adsb_depth;
+    m.adsb.feed.refused = adsb_drops;
+    m.adsb.feed.refused_session += adsb_drops;
+    if adsb_drops > 0 {
+        m.adsb.feed.last_loss = Some(now);
+    }
     // The FT8 feed's, the same way.
     let (ft8_depth, ft8_drops) = rx_ctx.ft8_feed.take();
     m.ft8.feed.peak_depth = ft8_depth;
@@ -281,6 +289,8 @@ mod tests {
             net_feed: FeedHealth::default(),
             pager_tx,
             pager_feed: FeedHealth::default(),
+            adsb_tx: crossbeam_channel::bounded(1).0,
+            adsb_feed: FeedHealth::default(),
             ft8_tx: crossbeam_channel::bounded(1).0,
             ft8_feed: FeedHealth::default(),
             doppler_tx: crossbeam_channel::bounded(1).0,
@@ -344,6 +354,24 @@ mod tests {
         drain(&state, &ctx, when, true);
         let m = state.lock().unwrap();
         assert_eq!((m.pager.feed.refused, m.pager.feed.refused_session), (0, 1));
+    }
+
+    /// A block the ADS-B feed refused is counted for the window and the
+    /// session, and dated.
+    #[test]
+    fn a_refused_adsb_block_is_counted_and_dated() {
+        let (state, ctx, _fft_rx, _demod_rx, _net_rx) = ctx_and_state();
+        ctx.adsb_feed.record(4, false);
+        let when = Instant::now();
+        drain(&state, &ctx, when, true);
+        {
+            let m = state.lock().unwrap();
+            assert_eq!((m.adsb.feed.refused, m.adsb.feed.refused_session), (1, 1));
+            assert_eq!(m.adsb.feed.last_loss, Some(when));
+        }
+        drain(&state, &ctx, when, true);
+        let m = state.lock().unwrap();
+        assert_eq!((m.adsb.feed.refused, m.adsb.feed.refused_session), (0, 1));
     }
 
     /// A block the NET feed refused is a loss, and the loss is dated at the

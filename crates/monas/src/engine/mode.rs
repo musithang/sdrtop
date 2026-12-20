@@ -13,8 +13,8 @@
 //!
 //! **One rule, two readers.** [`Mode::for_view`] answers with the same
 //! primitives the screen uses to describe itself (`signal::net::is_net`,
-//! `is_wifi`, the view lists in `signal::net::lock`, the pager and FT8
-//! section names), and a test holds it to the screen's own answers on every
+//! `is_wifi`, the view lists in `signal::net::lock`, the pager, ADS-B and
+//! FT8 section names), and a test holds it to the screen's own answers on every
 //! built-in layout.
 
 use serde::Serialize;
@@ -31,6 +31,8 @@ pub struct Feeds {
     pub net: bool,
     /// The pager decoder.
     pub pager: bool,
+    /// The ADS-B decoder.
+    pub adsb: bool,
     /// The FT8 decoder.
     pub ft8: bool,
     /// The demodulator: FM and AM, the pilot, CTCSS and RDS. The terminal
@@ -95,6 +97,7 @@ impl Mode {
             feeds: Feeds {
                 net,
                 pager: section == crate::signal::pocsag::SECTION,
+                adsb: section == crate::signal::adsb::SECTION,
                 ft8: crate::signal::ft8::SECTIONS.contains(&section),
                 demod: DEMOD_VIEWS.contains(&view),
                 doppler: view == DOPPLER_VIEW,
@@ -148,6 +151,7 @@ pub const MODES: &[(&str, &str)] = &[
     ("wifi_frames", "wifi_channel"),
     ("wifi_airtime", "wifi_channel"),
     ("radio_pocsag", crate::signal::pocsag::SECTION),
+    ("radio_adsb", crate::signal::adsb::SECTION),
     ("radio_ft8", crate::signal::ft8::SECTION),
     ("lab_ft8_signal", crate::signal::ft8::LAB_SECTION),
     ("lab_ft8_band", crate::signal::ft8::LAB_SECTION),
@@ -203,6 +207,15 @@ mod tests {
                 mode.feeds == Feeds::default() && mode.net == NetView::default() && !mode.ft8_lab;
             assert_eq!(idle, *name == "spectrum", "{name}");
         }
+    }
+
+    /// The ADS-B view asks for its own feed and nothing else's.
+    #[test]
+    fn radio_adsb_feeds_the_adsb_worker_and_nothing_else() {
+        let m = Mode::named("radio_adsb").unwrap();
+        assert!(m.feeds.adsb);
+        assert!(!m.feeds.net && !m.feeds.pager && !m.feeds.ft8 && !m.feeds.demod);
+        assert!(!Mode::named("radio_pocsag").unwrap().feeds.adsb);
     }
 
     /// Nothing asked for, nothing fed.
