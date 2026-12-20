@@ -12,6 +12,14 @@ authors.workspace = true
 description = "The Monas 1090 MHz ADS-B decoder. Internal with no stability promise."
 readme = "README.md"
 
+[features]
+# The clean bursts and published frames other crates' tests are fed with.
+# Switched on only from `[dev-dependencies]`, so no release build carries them.
+testing = ["dep:num-complex"]
+
+[dependencies]
+num-complex = { workspace = true, optional = true }
+
 [dev-dependencies]
 monas-dsp = { workspace = true, features = ["testing"] }
 num-complex.workspace = true

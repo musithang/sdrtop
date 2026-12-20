@@ -243,21 +243,7 @@ pub(crate) mod tests {
             .collect()
     }
 
-    pub(crate) fn pulse_at(bytes: &[u8; 14], time_us: f64) -> bool {
-        if time_us < 8.0 {
-            return [0.0, 1.0, 3.5, 4.5]
-                .iter()
-                .any(|&start| (start..start + 0.5).contains(&time_us));
-        }
-        let data_us = time_us - 8.0;
-        let bit = data_us.floor() as usize;
-        if let Some(byte) = bytes.get(bit / 8) {
-            let one = byte & (0x80 >> (bit % 8)) != 0;
-            (data_us.fract() < 0.5) == one
-        } else {
-            false
-        }
-    }
+    pub(crate) use crate::testing::pulse_at;
 
     pub(crate) fn delayed_pulse_fixture() -> Vec<f32> {
         let ideal = sampled_power(&ARCHIVED_FRAME, 2_000_000.0, 0.0, 1);

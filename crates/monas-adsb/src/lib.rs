@@ -10,6 +10,8 @@ mod preamble;
 #[cfg(test)]
 mod rf_tests;
 mod stream;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 pub use cpr::{resolve_airborne_cpr, AirborneFix, CprObservation, CprPairError, CprTimestamp};
 pub use message::{
     AirbornePosition, AirborneVelocity, AirspeedKind, Altitude, AltitudeSource, CallsignError,
