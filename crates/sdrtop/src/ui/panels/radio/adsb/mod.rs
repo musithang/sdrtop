@@ -62,6 +62,59 @@ pub(crate) fn lift(elevation_deg: f64) -> f64 {
     (elevation_deg.clamp(0.0, 90.0) / 90.0).powf(0.45)
 }
 
+/// The straight course the forecast is made from: a fresh position, its
+/// ground track and speed, its height and climb. Only where the engine
+/// gave a closest point, so the SKY's dotted path and the PASSES lanes are
+/// drawn from exactly the cases the forecast is.
+pub(crate) struct Course {
+    east_km: f64,
+    north_km: f64,
+    track_deg: f64,
+    knots: f64,
+    feet: f64,
+    climb_fpm: f64,
+    /// How old the position is, seconds: the course runs from there.
+    age_s: f64,
+}
+
+impl Course {
+    pub(crate) fn of(home: (f64, f64), p: &Plane) -> Option<Self> {
+        p.closest.value()?;
+        let pos = p.position.value()?;
+        let course = p.course.value()?;
+        let speed = p.ground_speed.value()?;
+        let height = p.height.value()?;
+        let (east_km, north_km) =
+            crate::geo::sky::east_north(home, (pos.latitude_deg, pos.longitude_deg));
+        Some(Self {
+            east_km,
+            north_km,
+            track_deg: course.degrees,
+            knots: speed.knots,
+            feet: f64::from(height.feet),
+            climb_fpm: p
+                .climb
+                .value()
+                .map_or(0.0, |c| f64::from(c.feet_per_minute)),
+            age_s: pos.age_s,
+        })
+    }
+
+    /// Where to look `in_s` seconds from now, if it holds its course.
+    pub(crate) fn at(&self, in_s: f64) -> crate::geo::sky::Look {
+        let since = self.age_s + in_s;
+        let (e, n) = crate::geo::sky::ahead(
+            self.east_km,
+            self.north_km,
+            self.track_deg,
+            self.knots,
+            since,
+        );
+        let feet = (self.feet + self.climb_fpm * since / 60.0).max(0.0);
+        crate::geo::sky::look_at(e, n, feet * 0.3048)
+    }
+}
+
 /// A distance as the screen writes it: tenths of a kilometre near, whole
 /// kilometres from twenty.
 pub(crate) fn km(distance_km: f64) -> String {

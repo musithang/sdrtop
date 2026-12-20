@@ -85,9 +85,10 @@ fn track(f: &Flight, now: Instant) -> Track {
         f.at.map(|(bearing, km, _)| sphere::destination(HOME, bearing, km));
     let mut path = VecDeque::new();
     if let (Some((lat, lon)), Some((course, kt)), Some((_, _, feet))) = (place, f.course, f.at) {
-        // A minute behind it, a point a second, each at the height it had.
+        // Five minutes behind it, a point a second, each at the height it
+        // had.
         let (e, n) = sky::east_north(HOME, (lat, lon));
-        for back in (1..=60).rev() {
+        for back in (1..=300).rev() {
             let s = f64::from(back);
             let (pe, pn) = sky::ahead(e, n, course, kt, -s);
             let km = pe.hypot(pn);
@@ -212,7 +213,7 @@ pub(crate) fn busy() -> SdrMetrics {
             Some("RYR8KX"),
             Some((75.0, 44.0, 8_000)),
             Some((250.0, 280.0)),
-            -1_500,
+            -500,
         ),
         flight(
             0x4B_A9_D1,
@@ -239,14 +240,14 @@ pub(crate) fn busy() -> SdrMetrics {
             0x3C_65_89,
             Some("DLH5EP"),
             Some((320.0, 76.0, 35_000)),
-            Some((140.0, 440.0)),
+            Some((131.0, 440.0)),
             0,
         ),
         flight(
             0x4B_18_13,
             Some("SWR3LC"),
             Some((340.0, 112.0, 36_000)),
-            Some((160.0, 455.0)),
+            Some((152.0, 455.0)),
             0,
         ),
         flight(

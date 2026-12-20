@@ -422,34 +422,17 @@ impl Sky {
         }
     }
 
-    /// The chosen aircraft's course ahead, dotted, if it holds it: from a
-    /// fresh position along its ground track at its ground speed, climbing
-    /// as it said, until it sinks below the horizon. Whether it was drawn.
+    /// The chosen aircraft's course ahead, dotted, if it holds it, until
+    /// it sinks below the horizon. Whether it was drawn.
     fn ahead(&self, dots: &mut Dots, home: (f64, f64), p: &Plane, c: Color) -> bool {
-        if p.closest.value().is_none() {
-            return false;
-        }
-        let (Some(pos), Some(course), Some(speed), Some(height)) = (
-            p.position.value(),
-            p.course.value(),
-            p.ground_speed.value(),
-            p.height.value(),
-        ) else {
+        let Some(course) = super::Course::of(home, p) else {
             return false;
         };
-        let climb = p
-            .climb
-            .value()
-            .map_or(0.0, |c| f64::from(c.feet_per_minute));
-        let (e, n) = sky::east_north(home, (pos.latitude_deg, pos.longitude_deg));
         let mut last: Option<(i64, i64)> = None;
         let mut drawn = false;
         let mut t = AHEAD_STEP_S;
         while t <= AHEAD_S {
-            let since = pos.age_s + t;
-            let (ae, an) = sky::ahead(e, n, course.degrees, speed.knots, since);
-            let feet = f64::from(height.feet) + climb * since / 60.0;
-            let l = sky::look_at(ae, an, feet.max(0.0) * 0.3048);
+            let l = course.at(t);
             if l.elevation_deg < 0.0 {
                 break;
             }

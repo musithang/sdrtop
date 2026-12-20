@@ -54,8 +54,14 @@ pub const TRACK_TTL: Duration = Duration::from_secs(60);
 /// aircraft is. Provisional.
 pub const POSITION_FRESH: Duration = Duration::from_secs(15);
 
-/// Resolved positions kept per aircraft, for its track behind it.
-pub const PATH_MAX: usize = 120;
+/// Resolved positions kept per aircraft, for its track behind it: five
+/// minutes at [`PATH_EVERY`], the PASSES lanes' reach back.
+pub const PATH_MAX: usize = 300;
+
+/// At most one position a second is kept in the track behind an aircraft:
+/// it says a position about twice a second, and a tail drawn from every one
+/// would hold half the minutes in the same memory.
+pub const PATH_EVERY: Duration = Duration::from_secs(1);
 
 /// Frame levels kept per aircraft, for its signal strip.
 pub const LEVELS_MAX: usize = 64;
@@ -372,14 +378,19 @@ impl AdsbState {
                                         odd: fix.odd,
                                     },
                                 );
-                                track.path.push_back(Heard {
-                                    value: Place {
-                                        latitude_deg: fix.latitude_deg,
-                                        longitude_deg: fix.longitude_deg,
-                                        feet: track.height_ft(),
-                                    },
-                                    stamp,
+                                let due = track.path.back().is_none_or(|last| {
+                                    stamp.at.saturating_duration_since(last.stamp.at) >= PATH_EVERY
                                 });
+                                if due {
+                                    track.path.push_back(Heard {
+                                        value: Place {
+                                            latitude_deg: fix.latitude_deg,
+                                            longitude_deg: fix.longitude_deg,
+                                            feet: track.height_ft(),
+                                        },
+                                        stamp,
+                                    });
+                                }
                                 while track.path.len() > PATH_MAX {
                                     track.path.pop_front();
                                 }
@@ -525,6 +536,28 @@ mod tests {
             assert_eq!(t.path.len(), 1);
             assert_eq!(t.path[0].value.feet, Some(38_000));
         }
+    }
+
+    /// Positions half a second apart keep one point in the track; a second
+    /// on, the next.
+    #[test]
+    fn the_track_behind_keeps_a_point_a_second() {
+        let base = Instant::now();
+        let mut s = AdsbState::default();
+        let at = |seconds: f64| Stamp {
+            epoch: 0,
+            pair: (seconds * 2.5e6) as u64,
+            elapsed: Duration::from_secs_f64(seconds),
+            at: base + Duration::from_secs_f64(seconds),
+            unix_s: 0.0,
+        };
+        let odd = frame(POSITION_ODD);
+        let even = frame(POSITION_EVEN);
+        s.heard(&odd, 0.5, at(0.0), None);
+        s.heard(&even, 0.5, at(0.5), None);
+        s.heard(&odd, 0.5, at(1.0), None);
+        s.heard(&even, 0.5, at(1.6), None);
+        assert_eq!(s.tracks[&POS_40621D].path.len(), 2);
     }
 
     /// Halves from either side of a break are never paired.
