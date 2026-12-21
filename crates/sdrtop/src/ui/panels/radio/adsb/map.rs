@@ -10,7 +10,7 @@
 //! rule 2): one without a resolved position is in PASSES, not here. Its
 //! mark points along its course, one of eight; `◆` when it has not said
 //! one, hollow `◇` when the position is dated. The chosen one is lit, its
-//! track behind it drawn, its course ahead dotted and its name always on;
+//! track behind it drawn, its course ahead dashed and its name always on;
 //! off the map it is marked at the edge, toward where it is.
 
 use ratatui::{
@@ -132,7 +132,7 @@ impl Panel for AdsbMapPanel {
         let map = Map::new(field, f64::from(state.adsb.view.range_km.max(1)));
 
         // Dots first: rings, tails, the course ahead.
-        let mut dots = Dots::new(usize::from(field.width), usize::from(field.height));
+        let mut dots = Dots::parted(usize::from(field.width), usize::from(field.height));
         let step = ring_step(map.range_km);
         let mut r = step;
         while r <= map.range_km * 1.42 {
@@ -147,9 +147,11 @@ impl Panel for AdsbMapPanel {
                 theme.map_land
             };
             let prio = if is_chosen { P_CHOSEN } else { P_TAIL };
-            for pt in &p.path {
-                let (x, y) = map.dot(east_north(home, (pt.latitude_deg, pt.longitude_deg)));
-                dots.set(x.round() as i64, y.round() as i64, prio, c);
+            for run in super::runs(&p.path) {
+                let track = run
+                    .iter()
+                    .map(|pt| map.dot(east_north(home, (pt.latitude_deg, pt.longitude_deg))));
+                dots.curve(track, None, prio, c);
             }
             if is_chosen {
                 if let Some(course) = Course::of(home, p) {
@@ -411,31 +413,20 @@ impl Map {
             && y < self.area.bottom() as i32
     }
 
-    /// A ring of ground distance, dotted.
+    /// A ring of ground distance.
     fn ring(&self, dots: &mut Dots, km: f64, c: Color) {
         let r = km * self.scale;
-        let n = ((r * std::f64::consts::TAU) / 3.0).max(12.0) as usize;
-        for i in 0..n {
-            let a = i as f64 / n as f64 * std::f64::consts::TAU;
-            let x = self.cx + r * a.sin();
-            let y = self.cy - r * a.cos();
-            dots.set(x.round() as i64, y.round() as i64, P_RING, c);
-        }
+        let around = (0..=360).map(|deg| {
+            let a = f64::from(deg).to_radians();
+            (self.cx + r * a.sin(), self.cy - r * a.cos())
+        });
+        dots.curve(around, None, P_RING, c);
     }
 
-    /// The chosen aircraft's course ahead, dotted.
+    /// The chosen aircraft's course ahead, dashed.
     fn ahead(&self, dots: &mut Dots, course: &Course, c: Color) {
-        let mut last: Option<(i64, i64)> = None;
-        let mut t = 2.0;
-        while t <= AHEAD_S {
-            let (x, y) = self.dot(course.ahead_km(t));
-            let at = (x.round() as i64, y.round() as i64);
-            if last.is_none_or(|(lx, ly)| (at.0 - lx).abs().max((at.1 - ly).abs()) >= 2) {
-                dots.set(at.0, at.1, P_AHEAD, c);
-                last = Some(at);
-            }
-            t += 2.0;
-        }
+        let ahead = [0.0, AHEAD_S].map(|t| self.dot(course.ahead_km(t)));
+        dots.curve(ahead, Some(super::DASH), P_AHEAD, c);
     }
 
     /// The chosen aircraft beyond the edge: an arrow on the frame toward

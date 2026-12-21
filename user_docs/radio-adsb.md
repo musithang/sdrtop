@@ -59,16 +59,17 @@ an airliner at cruise 250 km away is under 2° up. On a wide terminal the panel 
 
 - **Each aircraft** is a mark pointing the way it flies across your sky,
   its callsign (or its address, until a name is heard) beside it, and
-  under that how high to look and how far it is. Behind it, a short tail of
-  where it was.
-- **The chosen aircraft** is drawn in the accent colour, with a dotted line
-  ahead of it: where it will be **if it holds its course**, which the
-  legend says, because it is a forecast and not something heard.
+  under that how high to look and how far it is.
+- **The chosen aircraft** is drawn in the accent colour, with a solid line
+  behind it, where it was, and a dashed one ahead: where it will be **if it
+  holds its course**, which the legend says, because it is a forecast and
+  not something heard. The line behind is broken where the aircraft went
+  unheard for more than 20 seconds. I was not there either.
 - **A position that has gone stale** (no new one for 15 seconds) is drawn
   as a hollow mark and dated: `25 s ago`.
 - **The sun**, so you know which part of the sky you will be squinting
   into.
-- **The shaded floor** is your aerial's horizon, as this session measured
+- **The skyline** along the bottom is your aerial's horizon, as this session measured
   it: in each direction, the lowest an aircraft has been placed at. Under
   the shade, nothing has been heard yet. A direction nobody has flown
   through is marked `unknown`, not drawn as a wall.
@@ -97,7 +98,7 @@ same from the outside, and this is how you tell them apart.
 North up, you at the cross, rings 50 km apart. The rings are ground
 distance, not how far your aerial reaches. `z` steps the range: 25, 50,
 100, 150, 250 and 400 km to the edge. The chosen aircraft has its course
-ahead dotted, as on the sky. The large and medium airports nearby are drawn
+ahead dashed, as on the sky, and every aircraft a line behind it. The large and medium airports nearby are drawn
 as `△` from [OurAirports](../CREDITS.md#data), and always give way to an
 aircraft wanting the same spot. An aircraft beyond the edge sits on the rim,
 in the direction it is.
@@ -151,8 +152,10 @@ My Airspy R2 with an indoor whip has not decoded an aircraft yet. The
 aircraft, I am told, are still up there. So the receiver was checked against
 a public recording: `modes1.bin` from [antirez's
 dump1090](https://github.com/antirez/dump1090/tree/efe64db3c6ba1520291331628a33c1e208e851a6/testfiles),
-0.18 seconds of one aircraft at 2 MS/s from an RTL-SDR, with dump1090's own
-decode of it as the reference.
+0.18 seconds of samples of one aircraft at 2 MS/s from an RTL-SDR, with
+dump1090's own decode of it as the reference. They are cuttings and not one
+stretch: the aircraft comes down 4250 ft in them, which at the rate it
+gives takes about two and a half minutes.
 
 Moved onto the receiver's 2.5 MS/s grid and fed through the same worker a
 radio feeds, it gives 184 frames with a good checksum. 156 of the 157
@@ -164,7 +167,8 @@ not yet confirmed by a second decoder.
 
 *The recording on the screen. The station is set to Valletta for the
 picture, which is my choice and not part of the recording; the aircraft,
-AMC421, is what it said.*
+AMC421, is what it said. The lone dot in the south is a position paired
+across two of the cuttings, which nothing in the samples gives away.*
 
 ## What it does not do
 

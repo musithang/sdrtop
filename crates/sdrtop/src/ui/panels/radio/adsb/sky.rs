@@ -10,13 +10,13 @@
 //!
 //! **The aerial's horizon is measured, not drawn from a map.** Below the
 //! lowest elevation a position was ever resolved from, bearing by bearing,
-//! the sky is shaded: nothing has been heard from that low there, this
+//! the sky is filled in like the skyline it is: nothing has been heard from that low there, this
 //! session. A bearing nothing flew through says `unknown`; it is no claim of
 //! an obstruction either way.
 //!
 //! **The chosen aircraft** carries its tail (each point at the height it
 //! had then), a hairline down to its bearing, and, while its position is
-//! fresh and it has said its ground vector, the dotted path ahead, labelled
+//! fresh and it has said its ground vector, the dashed path ahead, labelled
 //! as the forecast it is. A position past its freshness is drawn hollow and
 //! quiet: where it was, not where it is.
 //!
@@ -54,12 +54,14 @@ const AHEAD_S: f64 = 600.0;
 /// One point of the course ahead every this many seconds.
 const AHEAD_STEP_S: f64 = 2.0;
 
+/// A cell filled from the bottom, by eighths.
+const EIGHTHS: [char; 8] = [' ', '▁', '▂', '▃', '▄', '▅', '▆', '▇'];
+
 // Layer priorities: what matters wins a braille cell.
 const P_GRID: u8 = 1;
-const P_SHADE: u8 = 2;
-const P_AHEAD: u8 = 3;
-const P_HAIR: u8 = 4;
-const P_TAIL: u8 = 5;
+const P_AHEAD: u8 = 2;
+const P_HAIR: u8 = 3;
+const P_TAIL: u8 = 4;
 
 impl Panel for AdsbSkyPanel {
     fn name(&self) -> &'static str {
@@ -147,9 +149,11 @@ impl Panel for AdsbSkyPanel {
         }
         let sky = Sky::of(inner, state);
         let mut taken = Taken::new(inner);
-        let mut dots = Dots::new(usize::from(sky.plot.width), usize::from(sky.plot.height));
-        sky.grid(&mut dots, theme.map_grid);
-        let shaded = sky.horizon(&mut dots, &state.adsb.horizon, theme.map_land);
+        let mut dots = Dots::parted(usize::from(sky.plot.width), usize::from(sky.plot.height));
+        let ground = sky.ground(&state.adsb.horizon);
+        let shaded = ground.iter().any(|&g| g > 0);
+        sky.grid(&mut dots, &ground, theme.map_grid);
+        sky.skyline(buf, &ground, theme.map_grid);
 
         let chosen = super::chosen(state, &planes).filter(|p| p.look.value().is_some());
         let mut ahead = false;
@@ -233,6 +237,7 @@ impl Panel for AdsbSkyPanel {
         }
 
         sky.legend(buf, &mut taken, shaded, ahead, quiet);
+        sky.mend(buf, &ground, theme.map_grid);
         if let Some(why) = super::not_listening(state) {
             put(buf, inner, sky.plot.x + 1, sky.plot.y, &why, quiet);
         } else if planes.iter().all(|p| p.look.value().is_none()) {
@@ -405,84 +410,140 @@ impl Sky {
         (self.plot.x + col, self.plot.y + row)
     }
 
-    fn dot(&self, dots: &mut Dots, bearing: f64, elevation: f64, p: u8, c: Color) {
-        dots.set(
-            self.x(bearing) as i64,
-            self.y(elevation).round() as i64,
-            p,
-            c,
-        );
+    /// A line through directions, broken where it runs off one side of the
+    /// sky and comes back on the other. Whether any of it was drawn.
+    fn trace(
+        &self,
+        dots: &mut Dots,
+        looks: &[(f64, f64)],
+        dash: Option<(usize, usize)>,
+        p: u8,
+        c: Color,
+    ) -> bool {
+        let at: Vec<(f64, f64)> = looks
+            .iter()
+            .map(|&(bearing, elevation)| (self.x(bearing), self.y(elevation)))
+            .collect();
+        for run in at.chunk_by(|a, b| (a.0 - b.0).abs() < self.w() / 2.0) {
+            dots.curve(run.iter().copied(), dash, p, c);
+        }
+        !at.is_empty()
     }
 
-    /// The ruled elevations, a dot every four columns.
-    fn grid(&self, dots: &mut Dots, c: Color) {
+    /// The ruled elevations, a dot every four columns, above the skyline.
+    fn grid(&self, dots: &mut Dots, ground: &[u16], c: Color) {
         for el in GRID_DEG {
             let y = self.y(el).round() as i64;
             for x in (0..self.w() as i64).step_by(8) {
-                dots.set(x, y, P_GRID, c);
-            }
-        }
-    }
-
-    /// Shade under the lowest elevation heard at each bearing; whether any
-    /// was.
-    fn horizon(&self, dots: &mut Dots, horizon: &[Option<f32>], c: Color) -> bool {
-        let mut any = false;
-        for x in 0..self.w() as i64 {
-            let bin = self.bearing_at(x as f64) as usize % horizon.len();
-            let Some(low) = horizon[bin] else { continue };
-            let from = self.y(f64::from(low)).round() as i64 + 1;
-            for y in from..self.h() as i64 {
-                if (x + y) % 2 == 0 {
-                    dots.set(x, y, P_SHADE, c);
-                    any = true;
+                let top = self.h() as i64 - i64::from(ground[x as usize / 2].div_ceil(8)) * 4;
+                if y < top {
+                    dots.set(x, y, P_GRID, c);
                 }
             }
         }
-        any
     }
 
-    /// The chosen aircraft's tail: each resolved position at the height it
-    /// had then; a point with none is left out rather than drawn at today's.
-    fn tail(&self, dots: &mut Dots, home: (f64, f64), p: &Plane, c: Color) {
-        for point in &p.path {
-            let Some(feet) = point.feet else { continue };
-            let l = sky::look(
-                home,
-                (point.latitude_deg, point.longitude_deg),
-                f64::from(feet) * 0.3048,
-            );
-            self.dot(dots, l.bearing_deg, l.elevation_deg, P_TAIL, c);
+    /// How high the never-heard sky stands in each column, in eighths of a
+    /// row: up to the lowest elevation heard from any bearing in it, 0 where
+    /// nothing has been heard at all.
+    fn ground(&self, horizon: &[Option<f32>]) -> Vec<u16> {
+        (0..self.plot.width)
+            .map(|col| {
+                let low = [0.0, 1.0]
+                    .into_iter()
+                    .filter_map(|half| {
+                        let bearing = self.bearing_at(f64::from(col) * 2.0 + half);
+                        horizon[bearing as usize % horizon.len()]
+                    })
+                    .reduce(f32::min);
+                low.map_or(0, |low| {
+                    (lift(f64::from(low)) * f64::from(self.plot.height) * 8.0) as u16
+                })
+            })
+            .collect()
+    }
+
+    /// The skyline, solid: whole cells as background, so a name standing on
+    /// it stays on it, and the top of each column to an eighth of a row.
+    fn skyline(&self, buf: &mut Buffer, ground: &[u16], c: Color) {
+        for (x, &eighths) in (self.plot.x..).zip(ground) {
+            let full = eighths / 8;
+            for row in 0..full {
+                buf[(x, self.plot.bottom() - 1 - row)].set_bg(c);
+            }
+            if let Some(top) = self.top(eighths) {
+                buf[(x, top)]
+                    .set_char(EIGHTHS[usize::from(eighths % 8)])
+                    .set_fg(c);
+            }
         }
     }
 
-    /// The chosen aircraft's course ahead, dotted, if it holds it, until
+    /// The row of a column's part-filled cell, where it has one.
+    fn top(&self, eighths: u16) -> Option<u16> {
+        let up = eighths / 8;
+        (!eighths.is_multiple_of(8) && up < self.plot.height).then(|| self.plot.bottom() - 1 - up)
+    }
+
+    /// Where a line or a name was written over the skyline's top, it stands
+    /// on ground if those cells were mostly ground: decided for the whole
+    /// name at once, so its background is never patched.
+    fn mend(&self, buf: &mut Buffer, ground: &[u16], c: Color) {
+        let over: Vec<(u16, Option<u16>, u16)> = (self.plot.x..)
+            .zip(ground)
+            .map(|(x, &eighths)| {
+                let part = eighths % 8;
+                let top = self.top(eighths).filter(|&row| {
+                    buf[(x, row)].symbol() != EIGHTHS[usize::from(part)].to_string()
+                });
+                (x, top, part)
+            })
+            .collect();
+        for run in over.chunk_by(|a, b| a.1 == b.1) {
+            let Some(row) = run[0].1 else { continue };
+            let filled: usize = run.iter().map(|r| usize::from(r.2)).sum();
+            if filled >= run.len() * 4 {
+                for &(x, ..) in run {
+                    buf[(x, row)].set_bg(c);
+                }
+            }
+        }
+    }
+
+    /// The chosen aircraft's tail: each resolved position at the height it
+    /// had then, joined; a point with no height is left out rather than
+    /// drawn at today's, and a silence is left open rather than drawn
+    /// across.
+    fn tail(&self, dots: &mut Dots, home: (f64, f64), p: &Plane, c: Color) {
+        for run in super::runs(&p.path) {
+            let looks: Vec<(f64, f64)> = run
+                .iter()
+                .filter_map(|point| {
+                    let l = sky::look(
+                        home,
+                        (point.latitude_deg, point.longitude_deg),
+                        f64::from(point.feet?) * 0.3048,
+                    );
+                    Some((l.bearing_deg, l.elevation_deg))
+                })
+                .collect();
+            self.trace(dots, &looks, None, P_TAIL, c);
+        }
+    }
+
+    /// The chosen aircraft's course ahead, dashed, if it holds it, until
     /// it sinks below the horizon. Whether it was drawn.
     fn ahead(&self, dots: &mut Dots, home: (f64, f64), p: &Plane, c: Color) -> bool {
         let Some(course) = super::Course::of(home, p) else {
             return false;
         };
-        let mut last: Option<(i64, i64)> = None;
-        let mut drawn = false;
-        let mut t = AHEAD_STEP_S;
-        while t <= AHEAD_S {
-            let l = course.at(t);
-            if l.elevation_deg < 0.0 {
-                break;
-            }
-            let at = (
-                self.x(l.bearing_deg) as i64,
-                self.y(l.elevation_deg).round() as i64,
-            );
-            // Dotted: a dot only two dots on from the last.
-            if last.is_none_or(|(x, y)| (at.0 - x).abs().max((at.1 - y).abs()) >= 2) {
-                dots.set(at.0, at.1, P_AHEAD, c);
-                last = Some(at);
-                drawn = true;
-            }
-            t += AHEAD_STEP_S;
-        }
-        drawn
+        let steps = (AHEAD_S / AHEAD_STEP_S) as u32;
+        let looks: Vec<(f64, f64)> = (1..=steps)
+            .map(|i| course.at(f64::from(i) * AHEAD_STEP_S))
+            .take_while(|l| l.elevation_deg >= 0.0)
+            .map(|l| (l.bearing_deg, l.elevation_deg))
+            .collect();
+        self.trace(dots, &looks, Some(super::DASH), P_AHEAD, c)
     }
 
     /// A dotted line from the chosen aircraft down to its bearing.
@@ -700,6 +761,20 @@ mod tests {
         let all = text(&draw(&sample::busy(), 191, 17));
         assert!(all.contains("unknown"), "{all}");
         assert!(all.contains("shaded: never heard from that low"), "{all}");
+    }
+
+    /// The skyline stands only where something has been heard: the east,
+    /// never heard through, has none.
+    #[test]
+    fn the_skyline_stands_only_where_something_was_heard() {
+        let m = sample::busy();
+        let view = crate::ui::View::of(&m);
+        let sky = Sky::of(Rect::new(1, 1, 189, 15), &view);
+        let ground = sky.ground(&m.adsb.horizon);
+        let at = |bearing: f64| ground[(sky.x(bearing) / 2.0) as usize];
+        assert_eq!(at(115.0), 0);
+        assert!(at(180.0) > 0);
+        assert!(at(30.0) > at(150.0), "the buildings to the north");
     }
 
     /// Turned to face north, the north is in the middle and the title says

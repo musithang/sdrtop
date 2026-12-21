@@ -8,7 +8,9 @@
 //! foreground, so when a coastline dot and a grid dot share a cell, the cell
 //! is drawn in the colour of whichever was set with the higher priority, and
 //! every dot of the cell is lit. The map sets land low, lines above it,
-//! stations on top, so what matters wins the cell.
+//! stations on top, so what matters wins the cell. On a canvas made with
+//! [`Dots::parted`] the lesser dots are not lit there at all, so a line
+//! crossing another keeps its own shape.
 
 use ratatui::{buffer::Buffer, layout::Rect, style::Color};
 
@@ -26,6 +28,7 @@ pub struct Dots {
     cols: usize,
     rows: usize,
     cells: Vec<Cell>,
+    parted: bool,
 }
 
 impl Dots {
@@ -36,6 +39,15 @@ impl Dots {
             cols,
             rows,
             cells: vec![Cell::default(); cols * rows],
+            parted: false,
+        }
+    }
+
+    /// A canvas where a cell shows its most important layer alone.
+    pub fn parted(cols: usize, rows: usize) -> Self {
+        Self {
+            parted: true,
+            ..Self::new(cols, rows)
         }
     }
 
@@ -54,10 +66,60 @@ impl Dots {
         }
         let (x, y) = (x as usize, y as usize);
         let cell = &mut self.cells[(y / 4) * self.cols + x / 2];
+        if self.parted && cell.bits != 0 && priority != cell.priority {
+            if priority < cell.priority {
+                return;
+            }
+            cell.bits = 0;
+        }
         cell.bits |= BITS[y % 4][x % 2];
         if cell.color.is_none() || priority >= cell.priority {
             cell.priority = priority;
             cell.color = Some(color);
+        }
+    }
+
+    /// A line one dot wide through `points`, in dots: joined where they are
+    /// apart, and with no doubled corner where it steps, so a slope reads as
+    /// a stroke and not as a stair. `dash` is how many dots are lit and how
+    /// many skipped, counted along the line; `None` draws it whole.
+    pub fn curve(
+        &mut self,
+        points: impl IntoIterator<Item = (f64, f64)>,
+        dash: Option<(usize, usize)>,
+        priority: u8,
+        color: Color,
+    ) {
+        let mut line: Vec<(i64, i64)> = Vec::new();
+        let mut last: Option<(f64, f64)> = None;
+        for (x, y) in points {
+            let (fx, fy) = last.unwrap_or((x, y));
+            let steps = (x - fx).abs().max((y - fy).abs()).ceil().max(1.0) as usize;
+            for i in 1..=steps {
+                let t = i as f64 / steps as f64;
+                let at = (
+                    (fx + (x - fx) * t).round() as i64,
+                    (fy + (y - fy) * t).round() as i64,
+                );
+                if line.last() == Some(&at) {
+                    continue;
+                }
+                // A corner between two dots that touch diagonally is dropped.
+                if let [.., a, b] = line[..] {
+                    let corner = (b.0 == a.0 || b.1 == a.1) && (b.0 == at.0 || b.1 == at.1);
+                    if corner && (at.0 - a.0).abs() == 1 && (at.1 - a.1).abs() == 1 {
+                        line.pop();
+                    }
+                }
+                line.push(at);
+            }
+            last = Some((x, y));
+        }
+        let (on, off) = dash.unwrap_or((1, 0));
+        for (i, (x, y)) in line.into_iter().enumerate() {
+            if i % (on + off) < on {
+                self.set(x, y, priority, color);
+            }
         }
     }
 
@@ -111,6 +173,40 @@ mod tests {
         d.render(&mut buf, Rect::new(0, 0, 1, 1));
         assert_eq!(buf[(0, 0)].fg, Color::Yellow);
         assert_eq!(buf[(0, 0)].symbol(), "\u{2811}");
+    }
+
+    #[test]
+    fn a_parted_cell_shows_its_top_layer_alone() {
+        let mut d = Dots::parted(1, 1);
+        d.set(0, 0, 1, Color::Gray);
+        d.set(1, 1, 5, Color::Yellow);
+        d.set(0, 3, 1, Color::Gray);
+        let mut buf = Buffer::empty(Rect::new(0, 0, 1, 1));
+        d.render(&mut buf, Rect::new(0, 0, 1, 1));
+        assert_eq!(buf[(0, 0)].symbol(), "\u{2810}");
+    }
+
+    /// A shallow slope given as far-apart points: one dot in every column,
+    /// none missing and none doubled.
+    #[test]
+    fn a_curve_is_whole_and_one_dot_wide() {
+        let mut d = Dots::new(10, 3);
+        d.curve([(0.0, 0.0), (9.0, 4.0), (19.0, 11.0)], None, 1, Color::Red);
+        let lit: u32 = d.cells.iter().map(|c| c.bits.count_ones()).sum();
+        assert_eq!(lit, 20);
+    }
+
+    #[test]
+    fn a_dashed_curve_keeps_its_rhythm() {
+        let mut d = Dots::new(5, 1);
+        d.curve(
+            [(0.0, 0.0), (1.0, 0.0), (9.0, 0.0)],
+            Some((2, 3)),
+            1,
+            Color::Red,
+        );
+        let lit: Vec<usize> = (0..5).filter(|&c| d.lit(c, 0)).collect();
+        assert_eq!(lit, [0, 2, 3]);
     }
 
     #[test]

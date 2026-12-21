@@ -26,7 +26,7 @@ pub use sky::AdsbSkyPanel;
 
 use ratatui::{buffer::Buffer, layout::Rect, style::Style, text::Span, widgets::Paragraph, Frame};
 
-use crate::engine::view::adsb::{Adsb, Aircraft, Plane};
+use crate::engine::view::adsb::{Adsb, Aircraft, PathPoint, Plane};
 use crate::engine::view::{Clock, Group};
 
 /// The body width from which the card stands beside the passes.
@@ -64,7 +64,7 @@ pub(crate) fn lift(elevation_deg: f64) -> f64 {
 
 /// The straight course the forecast is made from: a fresh position, its
 /// ground track and speed, its height and climb. Only where the engine
-/// gave a closest point, so the SKY's dotted path and the PASSES lanes are
+/// gave a closest point, so the SKY's dashed path and the PASSES lanes are
 /// drawn from exactly the cases the forecast is.
 pub(crate) struct Course {
     east_km: f64,
@@ -125,6 +125,30 @@ impl Course {
         let feet = (self.feet + self.climb_fpm * since / 60.0).max(0.0);
         crate::geo::sky::look_at(e, n, feet * 0.3048)
     }
+}
+
+/// The dashes of a course ahead, dots lit and skipped, on the SKY and the
+/// MAP alike.
+pub(crate) const DASH: (usize, usize) = (2, 3);
+
+/// A silence longer than this breaks an aircraft's track, seconds: where it
+/// flew meanwhile was not heard, so no line is drawn there.
+const SILENCE_S: f64 = 20.0;
+
+/// Faster than any airliner by three, km a second: two positions further
+/// apart than this allows were not flown between, one of them is wrong.
+const TOO_FAST_KM_S: f64 = 1.0;
+
+/// The track in the runs it was heard in and could have been flown in.
+pub(crate) fn runs(path: &[PathPoint]) -> impl Iterator<Item = &[PathPoint]> {
+    path.chunk_by(|a, b| {
+        let apart_s = (a.age_s - b.age_s).abs();
+        let km = crate::geo::sphere::distance_km(
+            (a.latitude_deg, a.longitude_deg),
+            (b.latitude_deg, b.longitude_deg),
+        );
+        apart_s <= SILENCE_S && km <= 1.0 + apart_s * TOO_FAST_KM_S
+    })
 }
 
 /// A distance as the screen writes it: tenths of a kilometre near, whole
@@ -252,6 +276,34 @@ pub(crate) fn clock() -> Clock {
 
 #[cfg(test)]
 mod tests {
+    /// A track is broken where the aircraft was not heard for a while.
+    #[test]
+    fn a_silence_breaks_the_track() {
+        let point = |age_s| super::PathPoint {
+            age_s,
+            latitude_deg: 47.0,
+            longitude_deg: 19.0,
+            feet: None,
+        };
+        let path = [90.0, 89.0, 40.0, 39.0, 38.0].map(point);
+        let runs: Vec<usize> = super::runs(&path).map(<[_]>::len).collect();
+        assert_eq!(runs, [2, 3]);
+    }
+
+    /// Positions no aircraft flies between in the time are not joined.
+    #[test]
+    fn a_jump_breaks_the_track() {
+        let point = |age_s, latitude_deg| super::PathPoint {
+            age_s,
+            latitude_deg,
+            longitude_deg: 14.0,
+            feet: None,
+        };
+        let path = [point(3.0, 31.1), point(2.0, 36.956), point(1.0, 36.954)];
+        let runs: Vec<usize> = super::runs(&path).map(<[_]>::len).collect();
+        assert_eq!(runs, [1, 2]);
+    }
+
     #[test]
     fn a_click_goes_to_the_nearest_mark_or_the_name_beside_it() {
         let marks = [((10, 5), 1), ((14, 5), 2), ((10, 9), 3)];
