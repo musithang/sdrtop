@@ -13,17 +13,17 @@ use crate::signal::listen::bands::Band;
 use crate::signal::listen::settings::Demodulation;
 use crate::signal::listen::ListenMode;
 
-use crate::ui::panels::radio::shortwave::WIDTHS_HZ;
+use crate::ui::panels::radio::shortwave::{clock, WIDTHS_HZ};
 
 /// Whether the shortwave screen is the one on show.
 pub(super) fn on_shortwave(state: &crate::ui::Screen) -> bool {
     metrics(state).ui.shortwave_band.is_some()
 }
 
-/// The screen's readings as its panels have them.
+/// The screen's readings as its panels have them, by the clock they read.
 fn readings(state: &crate::ui::Screen) -> Shortwave {
     let m = metrics(state);
-    crate::engine::view::shortwave::shortwave(&m, crate::engine::view::Clock::now()).readings
+    crate::engine::view::shortwave::shortwave(&m, clock()).readings
 }
 
 /// Listen on `khz`, keeping the mode and the width.
