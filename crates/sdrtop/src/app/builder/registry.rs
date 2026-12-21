@@ -1870,6 +1870,56 @@ mod tests {
         );
     }
 
+    /// The ADS-B screen on the air: the unsigned 8-bit 2 MS/s capture at
+    /// the path in `ADSB_REPLAY` moved onto the receiver's 2.5 MS/s grid and
+    /// run through the worker the radio feeds, rendered to `ADSB_HTML`. The
+    /// station is at `ADSB_HOME` (`lat,lon`), or nowhere, and the sky says so.
+    #[test]
+    #[ignore]
+    fn render_the_adsb_replay() {
+        use crate::signal::adsb::worker::{testing::replay_cu8, CENTRE_HZ, RATE_HZ};
+        use std::sync::{Arc, Mutex};
+        let (Ok(capture), Ok(path)) = (std::env::var("ADSB_REPLAY"), std::env::var("ADSB_HTML"))
+        else {
+            return;
+        };
+        let mut m = crate::state::SdrMetrics::fixture().streaming();
+        m.radio.frequency = CENTRE_HZ;
+        m.radio.config_sample_rate = RATE_HZ;
+        if let Ok(home) = std::env::var("ADSB_HOME") {
+            let (lat, lon) = home.split_once(',').expect("ADSB_HOME is lat,lon");
+            m.home
+                .set(crate::state::StationField::Latitude, lat.trim())
+                .unwrap();
+            m.home
+                .set(crate::state::StationField::Longitude, lon.trim())
+                .unwrap();
+        }
+        let state = Arc::new(Mutex::new(m));
+        let raw = std::fs::read(&capture).unwrap();
+        let pairs = replay_cu8(&raw, 2_000_000.0, &state);
+        let m = state.lock().unwrap().clone();
+        eprintln!(
+            "{pairs} pairs at 2.5 MS/s: {:?}, {} frames",
+            m.adsb.stats, m.adsb.received
+        );
+        // Every frame with its pair at 2.5 MS/s, to set beside another
+        // decoder's.
+        for f in &m.adsb.frames {
+            let hex: String = f.bytes.iter().map(|b| format!("{b:02X}")).collect();
+            eprintln!("frame\t{}\t{hex}", f.stamp.pair);
+        }
+        for (icao, t) in &m.adsb.tracks {
+            eprintln!(
+                "{icao:06X} {:?} {:?} {:?}",
+                t.callsign.as_ref().map(|c| &c.value),
+                t.position.as_ref().map(|p| &p.value),
+                t.unresolved
+            );
+        }
+        render_html("radio_adsb", m, &path);
+    }
+
     /// The shortwave screen the same way, on the B26 schedule at 19:10 UTC
     /// on 9 December 2026 from Vienna, to the path in `SHORTWAVE_HTML`.
     #[test]

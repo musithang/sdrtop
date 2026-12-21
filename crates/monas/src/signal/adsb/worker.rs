@@ -320,6 +320,72 @@ fn sum(a: ReceiverStats, b: ReceiverStats) -> ReceiverStats {
     }
 }
 
+/// Replays a recording through the worker the radio feeds, for renders and
+/// checks on the air rather than on made-up traffic.
+#[cfg(any(test, feature = "testing"))]
+pub mod testing {
+    use super::*;
+    use crate::hardware::SampleFormat;
+    use crate::signal::dsp::resample::Resampler;
+
+    /// How many pairs one replayed block carries.
+    const BLOCK_PAIRS: usize = 65_536;
+
+    /// Unsigned 8-bit IQ recorded at 1090 MHz and `rate_hz` (a whole number
+    /// of kHz), moved onto [`RATE_HZ`] and run through [`AdsbWorker`] into
+    /// `state` as one unbroken stream. Returns the pairs the worker was given.
+    pub fn replay_cu8(raw: &[u8], rate_hz: f64, state: &Arc<Mutex<SdrMetrics>>) -> usize {
+        let iq: Vec<Complex<f32>> = raw
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&[i, q]| Complex::new(i as f32 - 127.5, q as f32 - 127.5) / 127.5)
+            .collect();
+        let (up, down) = ((RATE_HZ / 1e3) as usize, (rate_hz / 1e3).round() as usize);
+        let moved = if up == down {
+            iq
+        } else {
+            let mut resampler = Resampler::new(up, down, 0.1, 70.0);
+            // Silence after the end, so the filter gives back the recording's
+            // last pairs too.
+            let tail = 2 * resampler.delay_input_samples().ceil() as usize + 1;
+            let mut iq = iq;
+            iq.resize(iq.len() + tail, Complex::new(0.0, 0.0));
+            let mut out = Vec::with_capacity(iq.len() * up / down + 1);
+            resampler.process(&iq, &mut out);
+            out
+        };
+        let (tx, rx) = crossbeam_channel::unbounded();
+        for (n, c) in moved.chunks(BLOCK_PAIRS).enumerate() {
+            let bytes = c
+                .iter()
+                .flat_map(|z| {
+                    let i = ((z.re * 16384.0).round() as i16).to_le_bytes();
+                    let q = ((z.im * 16384.0).round() as i16).to_le_bytes();
+                    [i[0], i[1], q[0], q[1]]
+                })
+                .collect();
+            let block = StreamBlock {
+                seq: n as u64,
+                gap_before: false,
+                bytes,
+                first_pair: (n * BLOCK_PAIRS) as u64,
+                centre_hz: CENTRE_HZ,
+                rate_hz: RATE_HZ,
+            };
+            tx.send(block).expect("the receiving end is held below");
+        }
+        drop(tx);
+        let geometry = SampleGeometry {
+            format: SampleFormat::Int16,
+            full_scale: 16384.0,
+            converter_bits: Some(8),
+        };
+        AdsbWorker::new(rx, Arc::clone(state), geometry).run();
+        moved.len()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -516,5 +582,34 @@ mod tests {
             readiness(CENTRE_HZ, 6_000_000.0),
             Readiness::UnsupportedRate { .. }
         ));
+    }
+
+    /// An RTL-style recording at 2 MS/s, unsigned 8-bit, replayed through
+    /// the worker on its own grid to the recording's last pair. A clean
+    /// pulse squared off at 2 MS/s is not band-limited, so the resampler's
+    /// filter rings on its edges and a frame may be lost here that a real
+    /// recording keeps; the halves are still paired across it.
+    #[test]
+    fn a_2_ms_recording_replays_through_the_worker() {
+        let iq = air(
+            &[IDENTIFICATION, POSITION_ODD, POSITION_EVEN],
+            2_000_000.0,
+            400.0,
+        );
+        let raw: Vec<u8> = iq
+            .iter()
+            .flat_map(|z| {
+                let q = |v: f32| (v * 127.5 + 127.5).round().clamp(0.0, 255.0) as u8;
+                [q(z.re), q(z.im)]
+            })
+            .collect();
+        let state = Arc::new(Mutex::new(SdrMetrics::fixture()));
+        let pairs = testing::replay_cu8(&raw, 2_000_000.0, &state);
+        assert!(pairs >= iq.len() * 5 / 4, "{pairs}");
+        let m = state.lock().unwrap().clone();
+        assert_eq!(m.adsb.readiness, Readiness::Listening);
+        assert_eq!(m.adsb.feed.gaps, 0);
+        let placed = &m.adsb.tracks[&0x40_62_1D];
+        assert!(placed.position.is_some(), "{:?}", placed.unresolved);
     }
 }

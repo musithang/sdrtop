@@ -14,6 +14,14 @@ This project was developed with humans and AI working together.
   numeric entry that both the spectrum analyzer and tinySA controls now share.
   Verified on a tinySA Ultra ZS405. Thank you for the care put into structuring
   it this way.
+- **[@kajoty](https://github.com/kajoty)**: the SoapyRemote fixes (a remote
+  host asked directly, the AMP as a switch, the whole-chain gain fallback) and
+  `soapy_probe`, and the first ADS-B receiver for sdrtop (#22), for RTL-SDR
+  and HackRF. The receiver that shipped was written again from the standards,
+  but it starts where that one did: its reference frame
+  `8D4BB463003D10000000001B5BEC`, its idea of testing the slicer on a known
+  frame modulated in software, and its DC-leakage case, offset and block
+  size, are all in the new receiver's tests.
 
 Found a bug, tested a clone nobody else owns, or sent a patch? Open an issue or
 a pull request and your name belongs here too.

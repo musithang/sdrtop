@@ -151,6 +151,19 @@ doing what they do there:
 | `m` | Focus the map: what it draws, [below](#ft8-map-focus-mode) |
 | `o` | Write every decode the view still holds (the newest 500) to `ft8-YYYYMMDD-HHMMSS.csv`, beside the NET exports: what each said and what it measured, its place and distance where the sender said where it is, and the clock verdict its cycle was read with. Anything not heard is left blank |
 
+**On [the ADS-B sky](radio-adsb.md)** (Radio › Aircraft › ADS-B) its keys work
+the moment the view is on screen, no focus needed. As on FT8, `↑` `↓` choose
+an aircraft rather than step the gain; pick a gain stage with `,` `.` and
+they move that stage again until you let it go. On every other view these
+keys go on doing what they do there:
+
+| Key | On the ADS-B sky |
+|-----|--------|
+| `↑` `↓` | Choose an aircraft, down the passes' order: the sky and the map light it, the card shows it. The choice stays on the aircraft when the order changes |
+| `←` `→` | Turn the sky 45° west or east; the panel's title says which way its middle faces |
+| `z` | The map's range: 25, 50, 100, 150, 250 and 400 km to the edge, and round again. The footer shows the one in use |
+
+
 `p` stays inside the group. It used to walk every preset in the app in
 alphabetical order, which meant leaving the benches for a compact view halfway
 through and no way to predict what came next. Cycling through the Receiver
@@ -175,9 +188,12 @@ the step, so you land on 145.500 MHz and not on 145.49731. The wheel over
 either one steps the tuning, exactly as `←` and `→` do in their focus modes.
 Everything else on that screen ignores the mouse for now.
 
-Every other screen leaves the mouse to your terminal, so selecting text works
-the way it always did. On the Tuning desk `Ctrl+O` lets it go for the same
-reason, and `Ctrl+O` again takes it back. Most terminals also let you select
+The [ADS-B sky](radio-adsb.md) takes it too: click an aircraft on the sky
+or the map, or its lane under the sky, and it is the chosen one.
+
+A screen with nothing to click leaves the mouse to your terminal, so selecting
+text works the way it always did. On a screen that takes it, `Ctrl+O` lets it
+go for the same reason, and `Ctrl+O` again takes it back. Most terminals also let you select
 with `Shift` held down while an app has the mouse, if you'd rather not let go
 at all.
 

@@ -1,0 +1,175 @@
+# The sky · Radio › Aircraft › ADS-B
+
+← [User guide](README.md)
+
+Every airliner above you says, twice a second and to anyone listening, who
+it is, where it is, how high and how fast. That is **ADS-B**, at 1090 MHz.
+Most programs that read it draw a map, as if you were the air traffic
+controller. I am not, and neither, I suspect, are you. So this screen draws
+the sky the way you see it from the garden: the horizon unrolled across the
+top, every aircraft where to look for it, and the one question a map never
+answers at a glance: when will it be closest to me?
+
+The receiver is sdrtop's own, written from the published standards: no
+dump1090 underneath, no library. What it cannot read, it says it cannot
+read.
+
+![The Sky screen on made-up traffic over Budapest](pics/adsb/sky.png)
+
+*The screen at 191 by 41, on made-up traffic over Budapest: the panels'
+test sample. None of it was received. What a real recording gives is
+[further down](#how-it-was-checked).*
+
+## Before you listen
+
+ADS-B is sent in the clear for anyone to receive, and in most places
+receiving it is fine. Check your own country's rules if you mean to publish
+what you hear. None of it is for navigating anything: a position on this
+screen is what an aircraft said, read by a hobby receiver.
+
+**Set your position first:** Options, Station. Without it there is no sky
+to draw: the aircraft are still decoded and their card still fills, but
+where to look and when each comes closest need a place to look from, and
+the screen says so instead of guessing one.
+
+## Getting there
+
+Open the menu, choose the **Radio** tile, and go in: **Aircraft › ADS-B ·
+1090 MHz**. Arriving tunes the radio to 1090 MHz and sets 2.5 MS/s; start RX
+with `Space`.
+
+**The radio has to give IQ samples, reach 1090 MHz and offer 2.5 MS/s
+exactly**, the one rate the receiver is qualified to keep up with live.
+A radio that cannot is refused on the menu, with the one reason that
+applies. The receiver also reads 10 MS/s, but at about three times the time
+the samples took on my laptop, so live it would hear a third of the sky.
+That waits until it is faster.
+
+If you tune away while the screen is up, or change the rate, nothing is
+decoded and the sky says why, rather than looking empty.
+
+## The sky
+
+The top panel is the horizon as you would turn on the spot: north at the
+left edge, south in the middle (the title says which way the middle
+faces; `←` `→` turn it 45° at a time). Up is elevation, on a scale that
+gives the low sky the room, because that is where nearly everything is:
+an airliner at cruise 250 km away is under 2° up. On a wide terminal the panel is
+17 rows tall, 13 under 150 columns.
+
+- **Each aircraft** is a mark pointing the way it flies across your sky,
+  its callsign (or its address, until a name is heard) beside it, and
+  under that how high to look and how far it is. Behind it, a short tail of
+  where it was.
+- **The chosen aircraft** is drawn in the accent colour, with a dotted line
+  ahead of it: where it will be **if it holds its course**, which the
+  legend says, because it is a forecast and not something heard.
+- **A position that has gone stale** (no new one for 15 seconds) is drawn
+  as a hollow mark and dated: `25 s ago`.
+- **The sun**, so you know which part of the sky you will be squinting
+  into.
+- **The shaded floor** is your aerial's horizon, as this session measured
+  it: in each direction, the lowest an aircraft has been placed at. Under
+  the shade, nothing has been heard yet. A direction nobody has flown
+  through is marked `unknown`, not drawn as a wall.
+
+## Passes
+
+Under the sky, one lane per aircraft, ordered by **who comes closest to
+you, and when**. Each lane runs from five minutes ago to ten minutes ahead.
+Left of `now` is what was heard, bright; right of it is the forecast, dim,
+on the same elevation scale as the sky, so a bar is how high it is in your
+sky at that minute. Then the closest point: how long until it, how far, and
+where to look then.
+
+A pass already behind you says `passed 2:34 ago`. An aircraft that has not
+said its speed over the ground gets no forecast, and the lane says that
+instead. More aircraft than rows: the last line says how many are further
+down the order.
+
+**While nothing has passed the checksum**, this panel is the quiet
+account instead: blocks in, what was lost on the way, how many preambles
+were seen and what became of them. An empty sky and a deaf aerial look the
+same from the outside, and this is how you tell them apart.
+
+## The map
+
+North up, you at the cross, rings 50 km apart. The rings are ground
+distance, not how far your aerial reaches. `z` steps the range: 25, 50,
+100, 150, 250 and 400 km to the edge. The chosen aircraft has its course
+ahead dotted, as on the sky. The large and medium airports nearby are drawn
+as `△` from [OurAirports](../CREDITS.md#data), and always give way to an
+aircraft wanting the same spot. An aircraft beyond the edge sits on the rim,
+in the direction it is.
+
+## The aircraft card
+
+The chosen aircraft: its address, how many frames were heard from it and
+how long since the last. Then **LOOK** and **UP** in big digits, the bearing
+and the elevation, for when you are standing outside with the laptop.
+
+Every row beside a value says how old it is. A row nothing has been heard
+for says that, in words: `no airspeed heard`, `one CPR half heard, the
+other not yet`. **CLOSEST** is the forecast again, with *if it holds its
+course* on its own line under it, so it cannot be mistaken for a
+measurement. **LEVEL** is the frame's preamble contrast, which is how
+clearly the pulses stood out, not a power in dBm.
+
+An aircraft heard from nothing for 60 seconds is let go.
+
+## Keys and the mouse
+
+`↑` `↓` choose an aircraft down the passes' order, `←` `→` turn the sky, `z`
+the map's range. A click on an aircraft, on the sky, on the map or on its
+lane, chooses it. The choice follows the aircraft, not the row, so it stays
+on the same aircraft when the order changes or the window is resized. The
+whole list is in [the keyboard guide](keys.md#general).
+
+## How a frame is read
+
+A Mode S frame is 120 µs of on-off pulses. The receiver looks for the four
+pulses of its preamble on the power of the samples, fits where they start
+to an eighth of a sample, and reads the 112 bits by the energy in each
+half of each bit. A frame is kept only when its 24-bit checksum is exactly
+right: no repaired bits, because a repaired frame from a busy sky is as
+likely to be a different aircraft as the right one.
+
+From a kept frame: the callsign, the altitude (pressure or GNSS, and the
+card says which), the speed over the ground and the course, the airspeed
+when that is what was sent, and the climb. **The position** comes in two
+halves, even and odd, and only the two together say where: they are
+paired when both come from the same aircraft within 10 seconds, timed by
+the samples and not by when the computer got round to them. A block of
+samples lost on the way does not part them, because the lost samples are
+still counted. A retune or a new stream does, and a half from before it
+waits for a partner that will not come rather than being paired across
+it.
+
+## How it was checked
+
+My Airspy R2 with an indoor whip has not decoded an aircraft yet. The
+aircraft, I am told, are still up there. So the receiver was checked against
+a public recording: `modes1.bin` from [antirez's
+dump1090](https://github.com/antirez/dump1090/tree/efe64db3c6ba1520291331628a33c1e208e851a6/testfiles),
+0.18 seconds of one aircraft at 2 MS/s from an RTL-SDR, with dump1090's own
+decode of it as the reference.
+
+Moved onto the receiver's 2.5 MS/s grid and fed through the same worker a
+radio feeds, it gives 184 frames with a good checksum. 156 of the 157
+frames dump1090 reports in the file are among them, each within one sample
+of where dump1090 put it. The other 28 are frames only this receiver kept,
+not yet confirmed by a second decoder.
+
+![The Sky screen on a public recording](pics/adsb/replay.png)
+
+*The recording on the screen. The station is set to Valletta for the
+picture, which is my choice and not part of the recording; the aircraft,
+AMC421, is what it said.*
+
+## What it does not do
+
+Only ADS-B's own frames (DF17) are read: no Mode A or C, no TIS-B or other
+DF18 frames, no surface positions, no position from a single half. Nothing
+is sent anywhere: no feeding of the aircraft-tracking networks, and no
+transmitting, ever. monasd serves the same aircraft at `GET /v1/adsb`
+([the API](api.md)).

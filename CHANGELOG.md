@@ -12,6 +12,13 @@ field falls back to a default rather than refusing to start.
 
 ## [Unreleased]
 
+### Added
+
+- Radio › Aircraft › ADS-B: the aircraft overhead from sdrtop's own 1090 MHz receiver, drawn on the sky where to look for them from your station, with the sun, the aerial's horizon as heard, a north-up map with the nearby airports, each aircraft's pass ordered by when it comes closest, and the chosen aircraft's card. Runs at 2.5 MS/s on a radio that offers it.
+- The ADS-B screen's keys: `↑` `↓` choose an aircraft, `←` `→` turn the sky 45°, `z` steps the map's range from 25 to 400 km; a click on an aircraft chooses it.
+- monasd: `GET /v1/adsb` and `--mode radio_adsb`.
+- The ADS-B work started from @kajoty's 1090 MHz receiver (#22); its reference frame, its modulated test frame and its DC-leakage case carry on in the new receiver's tests.
+
 ## [0.8.4] - 2026-12-15
 
 The airband and the ham bands get a screen of their own, with what was said kept to play again, and every mode of the receiver sounds cleaner: less hiss, no bursts over full scale, weak stations easier to follow. Config files carry over unchanged; two optional blocks are added, `[airband]` and `[ham]`.
