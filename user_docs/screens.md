@@ -42,7 +42,7 @@ whole path is on screen. The line above the columns says the path in words.
 
 | Tile | Under it |
 |------|----------|
-| **Radio** | Listening to the air. **Pagers › POCSAG** is [the pager](radio-pocsag.md), **Digital modes › FT8** is [FT8](radio-ft8.md), **Aircraft › ADS-B** is [the sky](radio-adsb.md); the rest (FM broadcast, aviation, marine, the ham bands, walkie-talkies) are listed as *later*, to say what the tile will hold |
+| **Radio** | Listening to the air. **Pagers › POCSAG** is [the pager](radio-pocsag.md), **Digital modes › FT8** is [FT8](radio-ft8.md), **Aircraft › ADS-B** is [the sky](radio-adsb.md). To listen with your ears: **Any frequency › Listen** is [the kitchen radio](keys.md#listen), and **FM broadcast**, **Aviation**, **Marine**, **Shortwave**, **Ham bands** and **Walkie-talkies** each open on their own band |
 | **Lab** | Measuring and decoding. **Spectrum** (the general views), **Sweep**, **Receiver** (the four benches), **Bluetooth › 2.4 GHz** (Overview, Low Energy, Classic, Long range), **Wi-Fi › 2.4 GHz** (Channel; Room, Network and Transmitter later, and 5 GHz), **FT8** under *Measure a mode* ([the FT8 Lab](radio-ft8.md#the-ft8-lab)) and **Compact** (large type, for a small window) |
 | **Options** | The radio's own settings, where it has any: a tinySA's, the Airspy R2's bias tee and packing, the HF+ Discovery's Library DSP |
 | **Keys** | Every key, the group you are in first: each panel's focus letter and what it adds, then the general keys |
@@ -337,7 +337,7 @@ plus one measurement panel that has no home preset of its own.
 
 ## Layouts
 
-The twenty-eight built-in layouts, by group. The key is the number to press while
+The forty-two built-in layouts, by group. The key is the number to press while
 you are in that group, which is what the menu shows beside each name.
 
 The menu calls each by its title rather than its preset name, so `command_rail`
@@ -404,7 +404,7 @@ screen. No two views share a title, and none is called what its group is.
 
 | Key | Title | Preset | What's in it |
 |-----|-------|--------|--------------|
-| `1` | Channel survey | `wifi_survey` | Thirteen columns, thirteen columns, each channel's busy share beside its frames' airtime by format · least busy, or why none can be named yet |
+| `1` | Channel survey | `wifi_survey` | Thirteen columns, each channel's busy share beside its frames' airtime by format · least busy, or why none can be named yet |
 | `2` | Frames | `wifi_frames` | A capture at a time: the river of its air · its frames in time order, with their format, signalling, gap, airtime, offset and SNR · frames a second by format, and the selected frame field by field |
 | `3` | Airtime | `wifi_airtime` | A column a second, the busy share beside the frames' airtime by format · the ledger, a row a format and rate · the share of the time with its 1 sigma, and the rhythm of the gaps between frames |
 
@@ -443,8 +443,52 @@ screen. No two views share a title, and none is called what its group is.
 |-----|-------|--------|--------------|
 | `1` | Sky | `radio_adsb` | The horizon unrolled, every aircraft where to look for it, the sun among them and the aerial's horizon as heard · north-up map with the airports · each aircraft's pass, heard and ahead, ordered by when it comes closest · the chosen aircraft's card |
 
+**Radio › Any frequency › Listen** ([the keys](keys.md#listen))
+
+| Key | Title | Preset | What's in it |
+|-----|-------|--------|--------------|
+| `1` | Kitchen radio | `listen` | The frequency in big digits, the mode and the station as its RDS names it · the dial over the spectrum and the waterfall · what you hear, drawn |
+
+**Radio › FM broadcast**
+
+| Key | Title | Preset | What's in it |
+|-----|-------|--------|--------------|
+| `1` | The FM dial | `listen_fm` | The kitchen radio on 87.5 to 108 MHz: the arrows go station by station, and the dial names the ones RDS named |
+
+**Radio › Aviation** ([the keys](keys.md#airband-the-tower-and-its-neighbours))
+
+| Key | Title | Preset | What's in it |
+|-----|-------|--------|--------------|
+| `1` | Airband | `listen_air` | An airport's frequencies watched at once: the one you hear · the desk of all of them · who talks, over by over · the session's overs, to play again · the band |
+
+**Radio › Marine**
+
+| Key | Title | Preset | What's in it |
+|-----|-------|--------|--------------|
+| `1` | VHF channels | `listen_marine` | The kitchen radio on the maritime channels, opening on 16 |
+
+**Radio › Shortwave** ([the keys](keys.md#shortwave-the-broadcasters))
+
+| Key | Title | Preset | What's in it |
+|-----|-------|--------|--------------|
+| `1` | Broadcasters | `listen_sw` | The broadcasting bands of your region · the station you hear · the clock · the band · the stations the EiBi schedule names, kept apart from what was heard |
+
+**Radio › Ham bands** ([the keys](keys.md#ham-bands-the-voices-on-sideband))
+
+| Key | Title | Preset | What's in it |
+|-----|-------|--------|--------------|
+| `1` | Ham voice | `listen_ham` | The SSB phone segments, 160 m to 70 cm · the frequency you hear · the waterfall · the voices found on the band · the beacons that say which way it is open |
+
+**Radio › Walkie-talkies** ([PMR446's keys](keys.md#pmr446-all-sixteen-channels-at-once))
+
+| Key | Title | Preset | What's in it |
+|-----|-------|--------|--------------|
+| `1` | PMR446 | `listen_pmr446` | All sixteen channels watched at once: the one you hear · each channel's activity · the band · the calls |
+| `2` | LPD433 | `listen_lpd433` | The kitchen radio on 69 channels at 433 MHz |
+| `3` | CB 27 MHz | `listen_cb` | The kitchen radio on the forty CEPT channels |
+
 `p` steps to the next layout in whichever group you are in, and wraps at the
-end. A thirty-third preset, `observer`, is marked hidden, so it has no group and no
+end. A forty-third preset, `observer`, is marked hidden, so it has no group and no
 key: sdrtop loads it by itself when [another app owns the
 radio](#observer-mode).
 
