@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 MusiThang <viktor.laszlo92@protonmail.com>
 
+use crate::ppm::RunningSum;
 use crate::{Df17Error, Df17Frame, PpmError, PpmSlicer, PreambleDetector, PreambleMatch};
 
 const COPY_CHUNK: usize = 4096;
@@ -61,7 +62,8 @@ pub struct Receiver {
     slicer: PpmSlicer,
     group_cells: u64,
     power: Vec<f32>,
-    preamble_prefix: Vec<f64>,
+    /// The running sum of `power`, one entry longer.
+    sums: Vec<f64>,
     buffer_first: u64,
     next_pair: Option<u64>,
     cursor: usize,
@@ -78,7 +80,7 @@ impl Receiver {
             // of candidate cells must not hold an event indefinitely.
             group_cells: ((sample_rate_hz / 1_000_000.0).ceil() as u64).saturating_add(2),
             power: Vec::new(),
-            preamble_prefix: Vec::new(),
+            sums: vec![0.0],
             buffer_first: 0,
             next_pair: None,
             cursor: 0,
@@ -126,15 +128,28 @@ impl Receiver {
         self.next_pair = Some(next_pair);
         for block in power.chunks(COPY_CHUNK) {
             self.power.extend_from_slice(block);
+            self.sum_from(self.sums.len() - 1);
             self.scan(false, &mut emit);
             if self.cursor >= COPY_CHUNK {
                 self.power.copy_within(self.cursor.., 0);
                 self.power.truncate(self.power.len() - self.cursor);
                 self.buffer_first += self.cursor as u64;
                 self.cursor = 0;
+                // From zero again, so the sum never grows past a buffer.
+                self.sum_from(0);
             }
         }
         Ok(())
+    }
+
+    /// Bring the running sum up to date from sample `first` on.
+    fn sum_from(&mut self, first: usize) {
+        self.sums.truncate(first + 1);
+        let mut sum = if first == 0 { 0.0 } else { self.sums[first] };
+        self.sums.extend(self.power[first..].iter().map(|&p| {
+            sum += f64::from(p);
+            sum
+        }));
     }
 
     /// Finish the segment, including frames that end exactly at EOF.
@@ -143,6 +158,7 @@ impl Receiver {
         self.scan(true, &mut emit);
         self.publish_group(&mut emit);
         self.power.clear();
+        self.sums.truncate(1);
         self.cursor = 0;
         self.next_pair = None;
     }
@@ -162,17 +178,18 @@ impl Receiver {
                 self.publish_group(emit);
             }
             let power = &self.power[self.cursor..];
-            let matches = self
-                .detector
-                .candidates_at_start(power, &mut self.preamble_prefix)
-                .expect("scan lookahead and input power were checked");
+            let sums = RunningSum {
+                power,
+                sums: &self.sums[self.cursor..],
+            };
+            let matches = self.detector.candidates_at_start(sums);
             self.cursor += 1;
             let Some(matches) = matches else {
                 continue;
             };
             let mut crc_rejected = None;
             for &preamble in matches.as_slice() {
-                let outcome = decode(&self.slicer, power, preamble.start_sample);
+                let outcome = decode(&self.slicer, sums, preamble.start_sample);
                 if matches!(outcome, FrameOutcome::CrcRejected { .. }) && crc_rejected.is_none() {
                     crc_rejected = Some(preamble);
                 }
@@ -225,13 +242,13 @@ impl Receiver {
     }
 }
 
-fn decode(slicer: &PpmSlicer, power: &[f32], start: f64) -> FrameOutcome {
-    match slicer.downlink_format(power, start) {
-        Ok(17) => {}
-        Ok(format) => return FrameOutcome::UnsupportedFormat { format },
-        Err(_) => return FrameOutcome::Incomplete,
+fn decode(slicer: &PpmSlicer, sums: RunningSum<'_>, start: f64) -> FrameOutcome {
+    match slicer.downlink_format(sums, start) {
+        Some(17) => {}
+        Some(format) => return FrameOutcome::UnsupportedFormat { format },
+        None => return FrameOutcome::Incomplete,
     }
-    let Ok(bytes) = slicer.slice_frame(power, start, None) else {
+    let Some(bytes) = slicer.frame_bytes(sums, start) else {
         return FrameOutcome::Incomplete;
     };
     match Df17Frame::try_from(bytes.as_slice()) {

@@ -41,8 +41,8 @@ with `Space`.
 **The radio has to give IQ samples, reach 1090 MHz and offer 2.5 MS/s
 exactly**, the one rate the receiver is qualified to keep up with live.
 A radio that cannot is refused on the menu, with the one reason that
-applies. The receiver also reads 10 MS/s, but at about three times the time
-the samples took on my laptop, so live it would hear a third of the sky.
+applies. The receiver also reads 10 MS/s, but at one and a half times the time
+the samples took on my laptop, so live it would miss a third of the sky.
 That waits until it is faster.
 
 If you tune away while the screen is up, or change the rate, nothing is
@@ -163,6 +163,30 @@ frames dump1090 reports in the file are among them, each within one sample
 of where dump1090 put it. The other 28 are frames only this receiver kept,
 not yet confirmed by a second decoder.
 
+One strong aircraft says little about the weak ones, so I also made 1500
+frames of my own per level, buried them in noise, and gave both programs the
+same air: dump1090 at the 2 MS/s it runs at, with its one-bit repair on,
+and this receiver at its own 2.5 MS/s. The level is the pulse over the
+noise in 2 MHz.
+
+| Pulse over noise | dump1090 | sdrtop |
+|---|---|---|
+| 10 dB | 29 | 160 |
+| 12 dB | 312 | 1029 |
+| 14 dB | 733 | 1439 |
+| 18 dB | 1077 | 1500 |
+| 24 dB | 1228 | 1500 |
+
+Neither made a frame up. Much of the difference is the faster sampling: at
+2 MS/s this receiver loses to dump1090 until about 24 dB, which is why it
+does not run there. It is a simulation, with clean pulses and no other
+traffic on top of them, and dump1090 here is antirez's original, not its
+younger relatives. What the frames say was checked too: about twenty
+thousand made-up callsigns, altitudes, velocities and positions, every one
+read back right.
+
+What dump1090 hears and this does not is in the next section.
+
 ![The Sky screen on a public recording](pics/adsb/replay.png)
 
 *The recording on the screen. The station is set to Valletta for the
@@ -172,8 +196,10 @@ across two of the cuttings, which nothing in the samples gives away.*
 
 ## What it does not do
 
-Only ADS-B's own frames (DF17) are read: no Mode A or C, no TIS-B or other
-DF18 frames, no surface positions, no position from a single half. Nothing
-is sent anywhere: no feeding of the aircraft-tracking networks, and no
-transmitting, ever. monasd serves the same aircraft at `GET /v1/adsb`
+Only ADS-B's own frames (DF17) are read: no replies to a radar (the Mode S
+short and Comm-B frames, with the squawk), so an aircraft that sends no
+ADS-B is not listed. No Mode A or C, no TIS-B or other DF18 frames, no
+surface positions, no position from a single half. Nothing is sent anywhere:
+no feeding of the aircraft-tracking networks, and no transmitting, ever.
+monasd serves the same aircraft at `GET /v1/adsb`
 ([the API](api.md)).

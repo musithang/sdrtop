@@ -118,16 +118,34 @@ impl PpmSlicer {
         ))
     }
 
-    pub(crate) fn downlink_format(&self, power: &[f32], start: f64) -> Result<u8, PpmError> {
-        if self.boundary(start, PREAMBLE_HALF_CELLS + 10) > power.len() as f64 {
-            return Err(PpmError::IncompleteFrame);
+    /// The five header bits of a candidate, or `None` where the samples end
+    /// before them.
+    pub(crate) fn downlink_format(&self, sums: RunningSum<'_>, start: f64) -> Option<u8> {
+        if self.boundary(start, PREAMBLE_HALF_CELLS + 10) > sums.power.len() as f64 {
+            return None;
         }
-        let mut format = 0;
-        for bit in 0..5 {
-            let measured = self.bit(power, start, bit)?;
-            format = (format << 1) | u8::from(measured.early_energy > measured.late_energy);
+        Some((0..5).fold(0, |format, bit| {
+            (format << 1) | u8::from(self.one(sums, start, bit))
+        }))
+    }
+
+    /// [`Self::slice_frame`]'s decisions, from the running sum.
+    pub(crate) fn frame_bytes(&self, sums: RunningSum<'_>, start: f64) -> Option<[u8; 14]> {
+        let end = self.boundary(start, PREAMBLE_HALF_CELLS + 2 * FRAME_BITS);
+        if end > sums.power.len() as f64 {
+            return None;
         }
-        Ok(format)
+        let mut bytes = [0; 14];
+        for bit in 0..FRAME_BITS {
+            bytes[bit / 8] |= u8::from(self.one(sums, start, bit)) << (7 - bit % 8);
+        }
+        Some(bytes)
+    }
+
+    fn one(&self, sums: RunningSum<'_>, start: f64, bit: usize) -> bool {
+        let first_half = PREAMBLE_HALF_CELLS + 2 * bit;
+        let edges = [0, 1, 2].map(|half| Edge::new(self.boundary(start, first_half + half)));
+        sums.energy(edges[0], edges[1]) > sums.energy(edges[1], edges[2])
     }
 
     fn boundary(&self, start: f64, half_cell: usize) -> f64 {
@@ -174,6 +192,54 @@ fn decode_delayed_pairs(power: &[f32], main: f64, tail: f64) -> [u8; 14] {
         selected = previous[selected];
     }
     bytes
+}
+
+/// A place between samples: the cell it falls in and how far into it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Edge {
+    cell: usize,
+    fraction: f64,
+}
+
+impl Edge {
+    pub(crate) fn new(sample: f64) -> Self {
+        let cell = sample as usize;
+        Self {
+            cell,
+            fraction: sample - cell as f64,
+        }
+    }
+
+    pub(crate) fn sample(self) -> f64 {
+        self.cell as f64 + self.fraction
+    }
+}
+
+/// Checked power samples with their running sum, one entry longer, so the
+/// energy between any two edges is a subtraction.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RunningSum<'a> {
+    pub power: &'a [f32],
+    pub sums: &'a [f64],
+}
+
+impl RunningSum<'_> {
+    pub(crate) fn energy(self, start: Edge, end: Edge) -> f64 {
+        let before = self.until(start);
+        let after = self.until(end);
+        let energy = after - before;
+        // Preserve weak windows just after a much stronger sample.
+        if before > 0.0 && energy <= after * (8.0 * f64::EPSILON) {
+            integrate(self.power, start.sample(), end.sample()).unwrap_or(energy)
+        } else {
+            energy
+        }
+    }
+
+    fn until(self, edge: Edge) -> f64 {
+        let partial = self.power.get(edge.cell).copied().unwrap_or(0.0);
+        self.sums[edge.cell] + f64::from(partial) * edge.fraction
+    }
 }
 
 pub(crate) fn half_cell_samples(rate_hz: f64) -> Result<f64, PpmError> {

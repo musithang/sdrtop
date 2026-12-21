@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 MusiThang <viktor.laszlo92@protonmail.com>
 
-use crate::ppm::{half_cell_samples, integrate, sample_power, PpmError, PREAMBLE_HALF_CELLS};
+use crate::ppm::{
+    half_cell_samples, sample_power, Edge, PpmError, RunningSum, PREAMBLE_HALF_CELLS,
+};
 
 // ICAO Annex 10 Volume IV §3.1.2.2.5.1.1. Each half-cell is 0.5 µs.
 const PULSE_CELLS: [usize; 4] = [0, 2, 7, 9];
@@ -62,44 +64,6 @@ struct Window {
     end: Edge,
 }
 
-#[derive(Clone, Copy, Debug)]
-struct Edge {
-    cell: usize,
-    fraction: f64,
-}
-
-impl Edge {
-    fn new(sample: f64) -> Self {
-        Self {
-            cell: sample as usize,
-            fraction: sample.fract(),
-        }
-    }
-
-    fn cumulative_power(self, power: &[f32], prefix: &[f64]) -> f64 {
-        let partial = power.get(self.cell).copied().unwrap_or(0.0);
-        prefix[self.cell] + f64::from(partial) * self.fraction
-    }
-
-    fn sample(self) -> f64 {
-        self.cell as f64 + self.fraction
-    }
-}
-
-impl Window {
-    fn energy(self, power: &[f32], prefix: &[f64]) -> Result<f64, PpmError> {
-        let start = self.start.cumulative_power(power, prefix);
-        let end = self.end.cumulative_power(power, prefix);
-        let energy = end - start;
-        // Preserve weak windows just after a much stronger sample.
-        if start > 0.0 && energy <= end * (8.0 * f64::EPSILON) {
-            integrate(power, self.start.sample(), self.end.sample())
-        } else {
-            Ok(energy)
-        }
-    }
-}
-
 impl PreambleDetector {
     /// Precompute the input-grid probes for the actual IQ pair rate.
     pub fn new(sample_rate_hz: f64) -> Result<Self, PpmError> {
@@ -156,14 +120,17 @@ impl PreambleDetector {
             .get(first_cell..)
             .and_then(|tail| tail.get(..self.lookahead))
             .ok_or(PpmError::IncompletePreamble)?;
+        let mut sums = vec![0.0];
+        let mut sum = 0.0;
+        for (index, &sample) in available.iter().enumerate() {
+            sum += sample_power(sample, first_cell + index)?;
+            sums.push(sum);
+        }
         let mut matches = self
-            .candidates_at_start(available, &mut Vec::new())
-            .map_err(|error| match error {
-                PpmError::InvalidPower { index } => PpmError::InvalidPower {
-                    index: first_cell + index,
-                },
-                other => other,
-            })?
+            .candidates_at_start(RunningSum {
+                power: available,
+                sums: &sums,
+            })
             .unwrap_or_default();
         for timing in &mut matches.timings[..matches.len] {
             timing.start_sample += first_cell as f64;
@@ -171,89 +138,64 @@ impl PreambleDetector {
         Ok(matches)
     }
 
-    /// Fit an already bounded stream window and reuse its prefix scratch.
-    pub(crate) fn candidates_at_start(
-        &self,
-        power: &[f32],
-        prefix: &mut Vec<f64>,
-    ) -> Result<Option<PreambleMatches>, PpmError> {
-        let power = power
-            .get(..self.lookahead)
-            .ok_or(PpmError::IncompletePreamble)?;
-        if !self.coarse_gate(power)? {
-            return Ok(None);
+    /// The timings at the start of checked samples that hold at least
+    /// [`Self::lookahead`] of them; `None` where there is no preamble.
+    pub(crate) fn candidates_at_start(&self, sums: RunningSum<'_>) -> Option<PreambleMatches> {
+        if !self.coarse_gate(sums.power) {
+            return None;
         }
-        prefix.clear();
-        prefix.push(0.0);
-        let mut sum = 0.0;
-        for (index, &sample) in power.iter().enumerate() {
-            sum += sample_power(sample, index)?;
-            prefix.push(sum);
-        }
-
         let mut matches = PreambleMatches::default();
         for windows in &self.phases {
-            if let Some(timing) = self.score(power, prefix, windows)? {
+            if let Some(timing) = self.score(sums, windows) {
                 matches.timings[matches.len] = timing;
                 matches.len += 1;
             }
         }
         if matches.len == 0 {
-            return Ok(None);
+            return None;
         }
         matches.timings[..matches.len].sort_unstable_by(|a, b| {
             b.contrast
                 .total_cmp(&a.contrast)
                 .then_with(|| a.start_sample.total_cmp(&b.start_sample))
         });
-        Ok(Some(matches))
+        Some(matches)
     }
 
-    fn coarse_gate(&self, power: &[f32]) -> Result<bool, PpmError> {
+    fn coarse_gate(&self, power: &[f32]) -> bool {
         let [first, second] = self.quiet_probes;
-        let quiet =
-            (sample_power(power[first], first)? + sample_power(power[second], second)?) * 0.5;
-        for (first, last) in self.pulse_probes {
-            let peak = sample_power(power[first], first)?.max(sample_power(power[last], last)?);
-            if peak <= quiet {
-                return Ok(false);
-            }
-        }
-        Ok(true)
+        let quiet = (f64::from(power[first]) + f64::from(power[second])) * 0.5;
+        self.pulse_probes
+            .iter()
+            .all(|&(first, last)| f64::from(power[first].max(power[last])) > quiet)
     }
 
-    fn score(
-        &self,
-        power: &[f32],
-        prefix: &[f64],
-        windows: &PhaseWindows,
-    ) -> Result<Option<PreambleMatch>, PpmError> {
-        let all_energy = windows.preamble.energy(power, prefix)?;
-        let mut pulse_energy = [0.0; PULSE_CELLS.len()];
-        for (energy, window) in pulse_energy.iter_mut().zip(windows.pulses) {
-            *energy = window.energy(power, prefix)?;
-        }
+    fn score(&self, sums: RunningSum<'_>, windows: &PhaseWindows) -> Option<PreambleMatch> {
+        let energy = |window: Window| sums.energy(window.start, window.end);
+        let all_energy = energy(windows.preamble);
+        let pulse_energy = windows.pulses.map(energy);
         let on_energy: f64 = pulse_energy.iter().sum();
         let quiet_power =
             (all_energy - on_energy).max(0.0) / (QUIET_CELLS as f64 * self.half_cell_samples);
         let pulse_power = pulse_energy.map(|energy| energy / self.half_cell_samples);
         if pulse_power.iter().any(|&pulse| pulse <= quiet_power) {
-            return Ok(None);
+            return None;
         }
         let mean_pulse = on_energy / (PULSE_CELLS.len() as f64 * self.half_cell_samples);
         let contrast = (mean_pulse - quiet_power) / (mean_pulse + quiet_power);
-        Ok((contrast >= MIN_CONTRAST).then_some(PreambleMatch {
+        (contrast >= MIN_CONTRAST).then_some(PreambleMatch {
             start_sample: windows.start,
             pulse_power,
             quiet_power,
             contrast,
-        }))
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ppm::integrate;
     use crate::ppm::tests::{sampled_power, ARCHIVED_FRAME, PUBLISHED_FRAME};
     use crate::{Df17Frame, PpmSlicer};
 
@@ -272,7 +214,11 @@ mod tests {
                 for window in std::iter::once(phase.preamble).chain(phase.pulses) {
                     let direct =
                         integrate(&power, window.start.sample(), window.end.sample()).unwrap();
-                    let cached = window.energy(&power, &prefix).unwrap();
+                    let sums = RunningSum {
+                        power: &power,
+                        sums: &prefix,
+                    };
+                    let cached = sums.energy(window.start, window.end);
                     assert!((direct - cached).abs() < 1e-12, "{rate} Hz, {window:?}");
                 }
             }
@@ -284,11 +230,11 @@ mod tests {
         let power = [f32::MAX, 1.0, 3.0];
         let strong = f64::from(power[0]);
         let prefix = [0.0, strong, strong, strong];
-        let window = Window {
-            start: Edge::new(1.2),
-            end: Edge::new(2.4),
+        let sums = RunningSum {
+            power: &power,
+            sums: &prefix,
         };
-        assert!((window.energy(&power, &prefix).unwrap() - 2.0).abs() < 1e-12);
+        assert!((sums.energy(Edge::new(1.2), Edge::new(2.4)) - 2.0).abs() < 1e-12);
     }
 
     #[test]

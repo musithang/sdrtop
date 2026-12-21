@@ -10,8 +10,8 @@
 //! 1090 MHz exactly and at the one rate the receiver keeps up with live
 //! ([`RATE_HZ`]); anything else is said ([`Readiness`]) and nothing is
 //! decoded, rather than a receiver tuned beside the channel being shown as an
-//! empty sky. The receiver also reads 10 MS/s offline, at about three times
-//! the time the samples took: live, it would see a third of them.
+//! empty sky. The receiver also reads 10 MS/s offline, at about one and a
+//! half times the time the samples took: live, it would lose a third of them.
 //!
 //! **A hole in the samples is not a hole in the clock.** A block the feed
 //! refused, or one the driver says it dropped, still advances the stream's
@@ -24,6 +24,11 @@
 //!
 //! **Time is the samples'.** A frame's place in its epoch is its first IQ
 //! pair over the rate, not the moment the worker got round to it.
+//!
+//! **The radio's own DC is taken out first.** A pulse is read by its power,
+//! and an offset under it is power that is always there: at a quarter of a
+//! weak pulse's amplitude it costs most of the frames. It is measured in each
+//! block from the quiet between the pulses ([`quiet_mean`]).
 //!
 //! One lock block a block, and every float outside it.
 
@@ -92,6 +97,42 @@ pub fn verdict(caps: &DeviceCapabilities) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+/// How many samples of a block the middle of the quiet is looked for in.
+const QUIET_PROBES: usize = 2048;
+
+/// The offset the samples stand on, from the quiet between the pulses: the
+/// mean of those near the median. A plain mean would be pulled toward every
+/// strong burst in the block, and a median alone would step by whole codes
+/// of an 8-bit radio.
+fn quiet_mean(iq: &[Complex<f32>]) -> Complex<f32> {
+    let axis = |of: fn(&Complex<f32>) -> f32| {
+        let stride = iq.len().div_ceil(QUIET_PROBES).max(1);
+        let mut probes: Vec<f32> = iq.iter().step_by(stride).map(of).collect();
+        probes.retain(|v| v.is_finite());
+        if probes.is_empty() {
+            return 0.0;
+        }
+        let mid = probes.len() / 2;
+        let centre = *probes.select_nth_unstable_by(mid, f32::total_cmp).1;
+        for v in &mut probes {
+            *v = (*v - centre).abs();
+        }
+        // Three sigma of the quiet, as its median deviation gives it.
+        let reach = 4.45 * *probes.select_nth_unstable_by(mid, f32::total_cmp).1;
+        let (sum, n) = iq
+            .iter()
+            .map(of)
+            .filter(|v| (v - centre).abs() <= reach)
+            .fold((0.0f64, 0u32), |(s, n), v| (s + f64::from(v), n + 1));
+        if n == 0 {
+            centre
+        } else {
+            (sum / f64::from(n)) as f32
+        }
+    };
+    Complex::new(axis(|z| z.re), axis(|z| z.im))
 }
 
 pub struct AdsbWorker {
@@ -212,7 +253,9 @@ impl Session {
         }
         if let Some((receiver, c)) = &mut self.receiver {
             self.power.clear();
-            self.power.extend(self.iq.iter().map(|z| z.norm_sqr()));
+            let dc = quiet_mean(&self.iq);
+            self.power
+                .extend(self.iq.iter().map(|z| (z - dc).norm_sqr()));
             match receiver.push_power(b.first_pair, &self.power, |e| events.push(e)) {
                 Ok(()) => clock = Some(*c),
                 Err(_) => events.clear(),
@@ -391,6 +434,7 @@ mod tests {
     use super::*;
     use crate::hardware::SampleFormat;
     use crate::signal::adsb::testing::{iq_burst, IDENTIFICATION, POSITION_EVEN, POSITION_ODD};
+    use monas_dsp::testkit::Rng;
 
     /// The Airspy R2's own bytes: 12-bit samples in signed 16-bit words.
     fn geometry() -> SampleGeometry {
@@ -469,6 +513,43 @@ mod tests {
             assert_eq!(m.adsb.feed.gaps, 0);
             assert!(m.adsb.feed.load.is_some());
         }
+    }
+
+    /// The offset is the quiet's: with a burst on the air a third of the time,
+    /// all at one phase, it moves by less than half the noise.
+    #[test]
+    fn the_quiet_mean_is_not_pulled_by_the_pulses() {
+        let dc = Complex::new(0.05, -0.02);
+        let mut iq = air(&[IDENTIFICATION; 40], RATE_HZ, 400.0);
+        let noise = Rng::new(7).noise(iq.len(), 2e-4);
+        for (z, n) in iq.iter_mut().zip(noise) {
+            *z += dc + n;
+        }
+        let mean = iq.iter().sum::<Complex<f32>>() / iq.len() as f32;
+        assert!((mean - dc).norm() > 0.05, "a plain mean is: {mean}");
+        let off = (quiet_mean(&iq) - dc).norm();
+        assert!(off < 4e-3, "{off}");
+        assert_eq!(quiet_mean(&[]), Complex::new(0.0, 0.0));
+    }
+
+    /// Weak bursts in noise on an offset as large as the noise: as many
+    /// frames as without it.
+    #[test]
+    fn a_dc_offset_costs_no_frames() {
+        let frames = [IDENTIFICATION; 60];
+        let heard = |dc: Complex<f32>| {
+            let mut iq = air(&frames, RATE_HZ, 400.0);
+            // 0.4 pulses, 16 dB over the noise.
+            let noise = Rng::new(3).noise(iq.len(), 0.16 / 40.0);
+            for (z, n) in iq.iter_mut().zip(noise) {
+                *z += dc + n;
+            }
+            run(blocks(&iq, 16_384, CENTRE_HZ, RATE_HZ)).adsb.received
+        };
+        let clean = heard(Complex::new(0.0, 0.0));
+        let offset = heard(Complex::new(0.1, 0.05));
+        assert!(clean >= 55, "{clean}");
+        assert!(offset + 1 >= clean, "{offset} of {clean}");
     }
 
     /// A block the feed could not take between the two halves is a hole
