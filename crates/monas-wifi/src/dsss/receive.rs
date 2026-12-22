@@ -394,7 +394,7 @@ fn shifts_fft() -> &'static std::sync::Arc<dyn rustfft::Fft<f64>> {
 /// The matched filter's output for the symbol whose window starts at `at`
 /// in `samples`, a frame `shift_mhz` whole megahertz from our centre, and
 /// its normalised power.
-fn despread(samples: &[Complex<f32>], at: usize, shift_mhz: i32) -> (Complex<f64>, f64) {
+pub(super) fn despread(samples: &[Complex<f32>], at: usize, shift_mhz: i32) -> (Complex<f64>, f64) {
     let t = template();
     let g = &turned()[(shift_mhz - *SHIFTS.start()) as usize];
     let w = &samples[at..at + SYMBOL];
@@ -413,6 +413,23 @@ fn despread(samples: &[Complex<f32>], at: usize, shift_mhz: i32) -> (Complex<f64
             0.0
         },
     )
+}
+
+/// The dibit `turn`, one symbol against the last, stands for, d0 first
+/// (Table 15-8): 00 no turn, 01 a quarter counterclockwise, 11 a half, 10 a
+/// quarter clockwise.
+pub(super) fn dibit(turn: Complex<f64>) -> (bool, bool) {
+    if turn.re.abs() >= turn.im.abs() {
+        if turn.re >= 0.0 {
+            (false, false)
+        } else {
+            (true, true)
+        }
+    } else if turn.im >= 0.0 {
+        (false, true)
+    } else {
+        (true, false)
+    }
 }
 
 /// Read the frame whose SYNC was `found`, from `samples` starting at
@@ -593,21 +610,8 @@ pub fn examine(samples: &[Complex<f32>], first_pair: u64, found: &Found) -> Opti
             }
         }
         Preamble::Short => {
-            // DQPSK dibits, d0 first (Table 15-8): 00 0, 01 a quarter turn
-            // counterclockwise, 11 a half, 10 a quarter clockwise.
             for p in &d[k + 1..k + 1 + 24] {
-                let z = p * turn;
-                let (d0, d1) = if z.re.abs() >= z.im.abs() {
-                    if z.re >= 0.0 {
-                        (false, false)
-                    } else {
-                        (true, true)
-                    }
-                } else if z.im >= 0.0 {
-                    (false, true)
-                } else {
-                    (true, false)
-                };
+                let (d0, d1) = dibit(p * turn);
                 bits.push(descrambler.bit(d0));
                 bits.push(descrambler.bit(d1));
             }

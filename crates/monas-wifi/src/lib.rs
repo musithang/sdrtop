@@ -20,7 +20,8 @@
 //!   its HT-SIG, HE-SIG-A or U-SIG says.
 //! - [`clock`]: the transmitter's symbol clock, from the pilots across its
 //!   DATA field, to hold against its carrier.
-//! - [`dsss`]: 802.11b, found by its Barker chips and read to its header.
+//! - [`dsss`]: 802.11b, found by its Barker chips, its header read, and at
+//!   1 and 2 Mb/s its DATA, as far as the network a beacon names.
 //!
 //! The stages a frame is built from are written stage by stage from the
 //! standard and held to its own worked example (IEEE 802.11-2024, Annex

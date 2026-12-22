@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 MusiThang <viktor.laszlo92@protonmail.com>
 
-//! CRC-24, the integrity check every Bluetooth Low Energy packet ends with.
+//! The CRCs whole frames end with: [`crc24`], Bluetooth Low Energy's, and
+//! [`crc32`], the 802.11 frame check sequence.
+//!
+//! # CRC-24
 //!
 //! Source: Bluetooth Core Specification, Vol 6, Part B, section 3.1.1 -
 //! polynomial `0x00065B`, reflected input and output, initial value
@@ -29,6 +32,13 @@
 //! standard technique for a reflected CRC (the same one that makes CRC-32's
 //! well-known `0xEDB88320` the bit-reversal of its own polynomial
 //! `0x04C11DB7`), not something specific to Bluetooth.
+//!
+//! # CRC-32
+//!
+//! Source: IEEE Std 802.11-2024, 9.2.4.9: that polynomial, the register
+//! preset to ones, the remainder complemented. Held to the RevEng
+//! catalogue's check value for `CRC-32/ISO-HDLC` (`0xCBF43926`), and to the
+//! remainder the standard says a receiver is left with.
 
 const POLY: u32 = 0x00065B;
 const INIT: u32 = 0x555555;
@@ -70,6 +80,28 @@ pub fn crc24(data: &[u8], init: u32) -> u32 {
     reg & MASK
 }
 
+/// 802.11's CRC-32 (IEEE Std 802.11-2024, 9.2.4.9): x32 + x26 + x23 + x22 +
+/// x16 + x12 + x11 + x10 + x8 + x7 + x5 + x4 + x2 + x + 1, reflected.
+///
+/// A CRC is sent from its highest term down, where every other field goes
+/// lowest bit first (9.2.2). Reflected, the highest term is bit 0, so the
+/// four octets on the air are this value's, the low one first.
+pub fn crc32(data: &[u8]) -> u32 {
+    let poly = 0x04C1_1DB7u32.reverse_bits();
+    let mut reg = u32::MAX;
+    for &byte in data {
+        reg ^= byte as u32;
+        for _ in 0..8 {
+            reg = if reg & 1 != 0 {
+                (reg >> 1) ^ poly
+            } else {
+                reg >> 1
+            };
+        }
+    }
+    !reg
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -80,6 +112,25 @@ mod tests {
     #[test]
     fn matches_the_reveng_check_value() {
         assert_eq!(crc24_ble(b"123456789"), 0xC2_5A56);
+    }
+
+    /// The RevEng catalogue's CRC-32/ISO-HDLC check value.
+    #[test]
+    fn crc32_matches_the_reveng_check_value() {
+        assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
+    }
+
+    /// 802.11's own receiver (9.2.4.9): run over the fields and their FCS,
+    /// the register ends on one value whatever the frame. The standard
+    /// prints it as x31 + x30 + x26 + x25 + x24 + x18 + x15 + x14 + x12 +
+    /// x11 + x10 + x8 + x6 + x5 + x4 + x3 + x + 1, 0xC704DD7B.
+    #[test]
+    fn a_frame_and_its_fcs_leave_the_standards_remainder() {
+        for data in [&b"beacon"[..], b"", b"another frame"] {
+            let mut whole = data.to_vec();
+            whole.extend(crc32(data).to_le_bytes());
+            assert_eq!(!crc32(&whole), 0xC704_DD7Bu32.reverse_bits());
+        }
     }
 
     /// The result never exceeds 24 bits, on an input long enough that a
