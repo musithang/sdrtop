@@ -23,14 +23,17 @@ use num_complex::Complex;
 use super::{Tuning, View};
 use crate::signal::dsp::uncertainty::Uncertain;
 use crate::signal::net::measure::Recent;
+use crate::signal::net::paths::PathTracker;
 use crate::signal::net::scan::Scan;
 use crate::signal::net::survey::{SETTLE, WIFI_DWELL};
 use crate::signal::wifi::channel::{estimate, Estimate, Floor};
 use crate::signal::wifi::clock::{measure, plan, Plan};
 use crate::signal::wifi::detect::{Detection, StfDetector};
 use crate::signal::wifi::dsss::receive::{
-    examine as dsss_examine, needs as dsss_needs, Found, SyncDetector, Verdict as DsssVerdict,
+    examine as dsss_examine, needs as dsss_needs, Found, Read as DsssRead, SyncDetector,
+    Verdict as DsssVerdict,
 };
+use crate::signal::wifi::dsss::{beacon, path, payload};
 use crate::signal::wifi::format::{read, Signalling};
 use crate::signal::wifi::sync::{examine, needs, Sync, Verdict};
 use crate::state::{Family, RowKind, SdrMetrics, Visit, WifiClock, WifiRow};
@@ -51,6 +54,11 @@ pub(super) struct Wifi {
     /// The stream pair the last 802.11b frame read ends at: a SYNC before
     /// it is that frame's chips found again.
     dsss_until: u64,
+    /// Whether this view follows a router's path; on it, the 802.11b frames
+    /// that wait for their DATA to be held, and what follows the path.
+    paths_here: bool,
+    payloads: Vec<DsssRead>,
+    paths: PathTracker,
     /// On the survey, the visit under way, and how long one lasts.
     visit: Option<Visiting>,
     rhythm: Rhythm,
@@ -101,6 +109,17 @@ impl Wifi {
         } else {
             (None, None)
         };
+        let paths_here = answer.0.is_some() && view.wifi_paths;
+        if paths_here != self.paths_here {
+            self.paths_here = paths_here;
+            self.forget_paths(state);
+        }
+        if let Some(bssid) = view.asked.network {
+            self.paths.choose(bssid);
+        }
+        if view.asked.picture {
+            self.paths.retake();
+        }
         // Another channel, or none: what the detector was in the middle of
         // belonged to the old one, and so did the visit.
         if answer.0 != self.published.0 {
@@ -133,6 +152,15 @@ impl Wifi {
                 self.heard_to = None;
             }
         }
+        // The path is still the path across a gap, and that there was one is
+        // kept with it; a new clock starts it anew.
+        match (gap_to, self.heard_to) {
+            (Some(to), Some(from)) if to > from => self.paths.gap(seconds(from), seconds(to)),
+            (Some(_), _) => {}
+            (None, _) => self.forget_paths(state),
+        }
+        let data_cut = self.payloads.len() as u64;
+        self.payloads.clear();
         // The visit goes on: a gap in the feed has not moved the radio,
         // and a visit counts what it heard. A retune, a new stream, another
         // channel or another view ends it (`end_visit`).
@@ -145,11 +173,24 @@ impl Wifi {
         let dsss_cut = self.dsss_waiting.len() as u64;
         self.dsss_waiting.clear();
         self.dsss = SyncDetector::new();
-        if cut > 0 || dsss_cut > 0 {
+        if cut > 0 || dsss_cut > 0 || data_cut > 0 {
             let mut m = state.lock().unwrap_or_else(|e| e.into_inner());
+            m.net.health.wifi.data_cut += data_cut;
             m.net.health.wifi.cut += cut;
             m.net.health.wifi.dsss_cut += dsss_cut;
         }
+    }
+
+    /// No path is followed from here: another channel, clock or view.
+    fn forget_paths(&mut self, state: &Arc<Mutex<SdrMetrics>>) {
+        self.paths.reset();
+        self.payloads.clear();
+        let mut m = state.lock().unwrap_or_else(|e| e.into_inner());
+        let asked = m.net.wifi.paths.asked;
+        m.net.wifi.paths = crate::state::paths::Paths {
+            asked,
+            ..Default::default()
+        };
     }
 
     /// The survey's visit under way ends here, kept if long enough; nothing
@@ -163,7 +204,10 @@ impl Wifi {
     /// Whether a repeat waits for samples still to come, so the feed holds
     /// a little more.
     pub(super) fn waiting(&self) -> bool {
-        !self.waiting.is_empty() || !self.clocks.is_empty() || !self.dsss_waiting.is_empty()
+        !self.waiting.is_empty()
+            || !self.clocks.is_empty()
+            || !self.dsss_waiting.is_empty()
+            || !self.payloads.is_empty()
     }
 
     /// Look through a block that starts at stream pair `first_pair`,
@@ -416,6 +460,9 @@ impl Wifi {
                     match r.header {
                         Ok(h) => {
                             counts.dsss_read += 1;
+                            if self.paths_here && payload::needs(&r).is_some() {
+                                self.payloads.push(r);
+                            }
                             *until = r.start + 20 * h.airtime_us(r.preamble) as u64;
                         }
                         Err(_) => counts.dsss_refused += 1,
@@ -444,6 +491,13 @@ impl Wifi {
             }
             false
         });
+        let shown = self.paths_here.then(|| {
+            self.follow(window, held_end, centre_hz, &mut counts);
+            self.paths.advance(seconds(held_end))
+        });
+        let shown = shown
+            .is_some_and(|changed| changed)
+            .then(|| self.paths.shown());
         let run = self.run;
         let before = self.heard_to.replace(held_end);
         let lost = std::mem::take(&mut self.lost);
@@ -473,6 +527,18 @@ impl Wifi {
             f.dsss_cut += counts.dsss_cut;
             f.dsss_inside += counts.dsss_inside;
             f.dsss_adjacent += counts.dsss_adjacent;
+            f.data_read += counts.data_read;
+            f.data_failed += counts.data_failed;
+            f.data_cut += counts.data_cut;
+            f.paths_worked += counts.paths_worked;
+            if let Some(shown) = shown {
+                // A masked address is its number, given as it is first heard.
+                for n in &shown.networks {
+                    m.net.address_book.number(n.bssid);
+                }
+                let asked = m.net.wifi.paths.asked;
+                m.net.wifi.paths = crate::state::paths::Paths { asked, ..shown };
+            }
             rows.sort_by_key(|r| r.start);
             for r in rows {
                 m.net.wifi.push_row(r);
@@ -485,6 +551,53 @@ impl Wifi {
             }
             m.net.wifi.tick_scope(self.epoch, held_end, now);
         }
+    }
+
+    /// Read every 802.11b frame whose DATA is held by now, tell the tracker
+    /// of the beacons among them, and work out the path of those it follows.
+    fn follow(
+        &mut self,
+        window: &Recent<'_>,
+        held_end: u64,
+        centre_hz: f64,
+        counts: &mut crate::state::WifiFunnel,
+    ) {
+        let paths = &mut self.paths;
+        self.payloads.retain(|r| {
+            let Some((from, len)) = payload::needs(r) else {
+                return false;
+            };
+            if from + len as u64 > held_end {
+                return true;
+            }
+            let Some(stretch) = window.slice(from, len) else {
+                // Held no longer: a hole the feed left.
+                counts.data_cut += 1;
+                return false;
+            };
+            let data = match payload::read(&stretch, from, r) {
+                Some(Ok(data)) => data,
+                Some(Err(_)) => {
+                    counts.data_failed += 1;
+                    return false;
+                }
+                None => {
+                    counts.data_cut += 1;
+                    return false;
+                }
+            };
+            counts.data_read += 1;
+            let Some(b) = beacon::parse(&data.octets) else {
+                return false;
+            };
+            if paths.hear(seconds(r.start), b, r.snr_db) {
+                if let Some(Ok(response)) = path::estimate(&stretch, from, r, &data, centre_hz) {
+                    counts.paths_worked += 1;
+                    paths.respond(seconds(r.start), response);
+                }
+            }
+            false
+        });
     }
 
     /// The section closed: nothing runs, and nothing is refused.
@@ -507,6 +620,12 @@ impl Wifi {
         drop(m);
         self.published = answer;
     }
+}
+
+/// A stream pair as seconds of the stream: the receiver runs at one rate
+/// only.
+fn seconds(pair: u64) -> f64 {
+    pair as f64 / 20e6
 }
 
 /// Whether there is a second core to run the 802.11b detector on.
@@ -707,6 +826,8 @@ mod tests {
             survey: false,
             coded: false,
             wifi_visits: true,
+            wifi_paths: false,
+            asked: Default::default(),
             wifi: true,
             phy: crate::signal::ble::Phy::default(),
             locked: false,

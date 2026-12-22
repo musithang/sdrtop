@@ -50,6 +50,10 @@ pub const SURVEY_VIEW: &str = "net_survey";
 /// nothing on screen.
 pub const WIFI_VISIT_VIEWS: &[&str] = &["wifi_survey", "wifi_airtime"];
 
+/// The Wi-Fi view that reads 802.11b's DATA for its beacons and works the
+/// path they came through out of them: work no other view has a use for.
+pub const WIFI_PATHS_VIEW: &str = "wifi_paths";
+
 /// The views the classic receiver runs for: the Classic, Piconet and Bench
 /// views read the same receiver, so they watch the same channels,
 /// step the radio by the same block, and say the same thing in the menu.

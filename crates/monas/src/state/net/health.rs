@@ -126,6 +126,14 @@ pub struct WifiFunnel {
     /// Frames whose centre sits whole megahertz from ours: another
     /// channel's, read at its own centre and not counted as this channel's.
     pub dsss_adjacent: u64,
+    /// 802.11b frames of this channel whose DATA was read and passed its
+    /// check sequence, on the view that reads it; those that failed it, and
+    /// those a break took first.
+    pub data_read: u64,
+    pub data_failed: u64,
+    pub data_cut: u64,
+    /// Beacons worked into the path they came through.
+    pub paths_worked: u64,
     /// Ones a break in the stream or a retune cut short, in their short
     /// field or before their long one and the SIGNAL symbol after it were
     /// heard; the survey's hops among them.

@@ -20,7 +20,7 @@
 use serde::Serialize;
 
 use crate::signal::net::lock::{
-    ADVERTISING_VIEWS, CLASSIC_VIEWS, CODED_VIEWS, SURVEY_VIEW, WIFI_VISIT_VIEWS,
+    ADVERTISING_VIEWS, CLASSIC_VIEWS, CODED_VIEWS, SURVEY_VIEW, WIFI_PATHS_VIEW, WIFI_VISIT_VIEWS,
 };
 
 /// Which sample feeds run besides the spectrum's, each a full copy of every
@@ -69,6 +69,8 @@ pub struct NetView {
     pub wifi: bool,
     /// Wi-Fi's channel visits, which need the band scan.
     pub wifi_visits: bool,
+    /// The path from a Wi-Fi router, read from its beacons.
+    pub wifi_paths: bool,
     /// The three LE advertising channels.
     pub advertising: bool,
 }
@@ -109,6 +111,7 @@ impl Mode {
                 coded: CODED_VIEWS.contains(&view),
                 wifi: crate::signal::net::is_wifi(section),
                 wifi_visits: WIFI_VISIT_VIEWS.contains(&view),
+                wifi_paths: view == WIFI_PATHS_VIEW,
                 advertising: ADVERTISING_VIEWS.contains(&view),
             },
             ft8_lab: section == crate::signal::ft8::LAB_SECTION,
@@ -150,6 +153,7 @@ pub const MODES: &[(&str, &str)] = &[
     ("wifi_survey", "wifi_channel"),
     ("wifi_frames", "wifi_channel"),
     ("wifi_airtime", "wifi_channel"),
+    (WIFI_PATHS_VIEW, "wifi_room"),
     ("radio_pocsag", crate::signal::pocsag::SECTION),
     ("radio_adsb", crate::signal::adsb::SECTION),
     ("radio_ft8", crate::signal::ft8::SECTION),
@@ -182,6 +186,17 @@ mod tests {
         assert!(!m.feeds.net && !m.feeds.pager && !m.feeds.ft8 && !m.feeds.demod);
         assert!(!m.feeds.doppler);
         assert!(!Mode::named("lab_doppler").unwrap().feeds.floor);
+    }
+
+    /// The path is worked out on its own view and on no other.
+    #[test]
+    fn the_paths_view_asks_for_wifis_data() {
+        for (name, _) in MODES {
+            let m = Mode::named(name).unwrap();
+            assert_eq!(m.net.wifi_paths, *name == "wifi_paths", "{name}");
+        }
+        let m = Mode::named("wifi_paths").unwrap();
+        assert!(m.feeds.net && m.net.wifi && !m.net.wifi_visits);
     }
 
     /// Every named mode is the mode its view asks for in its own section.

@@ -121,6 +121,11 @@ struct View {
     /// A Wi-Fi view that keeps the survey's visits
     /// (`lock::WIFI_VISIT_VIEWS`).
     wifi_visits: bool,
+    /// The Wi-Fi view that follows a router's path
+    /// (`lock::WIFI_PATHS_VIEW`), and what was asked of it since the last
+    /// block.
+    wifi_paths: bool,
+    asked: crate::state::paths::Asked,
     /// A Wi-Fi view: no Bluetooth receiver runs on it. Wi-Fi's and
     /// Bluetooth's receivers are two separate things, and a view runs the
     /// one its question needs.
@@ -154,6 +159,8 @@ impl View {
             coded: m.mode.net.coded,
             wifi: m.mode.net.wifi,
             wifi_visits: m.mode.net.wifi_visits,
+            wifi_paths: m.mode.net.wifi_paths,
+            asked: m.net.wifi.paths.asked,
             phy: m.net.ble_phy,
             locked: m.net.mode == crate::state::NetMode::Lock,
             following: m
@@ -256,7 +263,9 @@ impl NetWorker {
             let (view, span_hz) = {
                 let mut m = self.state.lock().unwrap_or_else(|e| e.into_inner());
                 arrival.count(&mut m.net.health, now);
-                View::read(&m, rate_hz)
+                let read = View::read(&m, rate_hz);
+                m.net.wifi.paths.asked = Default::default();
+                read
             };
             // The tuning and rate these samples were captured at, from the
             // block rather than the state: see `StreamBlock::centre_hz`.
@@ -399,6 +408,56 @@ impl NetWorker {
         // The feed is gone: the survey's visit under way is as long as it
         // will ever be, and is kept if it is long enough to be one.
         wifi.end_visit(&self.state);
+    }
+}
+
+#[cfg(any(test, feature = "testing"))]
+pub mod testing {
+    use super::*;
+    use crate::hardware::SampleFormat;
+    use std::io::Read;
+
+    /// Pairs in a block, as the HackRF's come.
+    const PAIRS: u64 = 131_072;
+
+    /// A ci8 recording through the worker, on the view, tuning and rate
+    /// `state` holds, `seconds` of it or all: the feed waits for the worker,
+    /// so nothing is lost to load. How many blocks went in.
+    pub fn replay_ci8(path: &str, seconds: Option<f64>, state: &Arc<Mutex<SdrMetrics>>) -> u64 {
+        let (centre_hz, rate_hz) = {
+            let m = state.lock().unwrap();
+            (m.radio.frequency, m.radio.config_sample_rate)
+        };
+        let geometry = SampleGeometry {
+            format: SampleFormat::Int8,
+            full_scale: 128.0,
+            converter_bits: None,
+        };
+        let (tx, rx) = crossbeam_channel::bounded(4);
+        let worker = NetWorker::new(rx, Arc::clone(state), geometry, SAFE_BT_CHANNELS);
+        let worker = std::thread::spawn(move || worker.run());
+        let mut f = std::fs::File::open(path).unwrap();
+        let most = seconds.map_or(u64::MAX, |s| (s * rate_hz) as u64 / PAIRS);
+        let mut sent = 0;
+        while sent < most {
+            let mut bytes = vec![0u8; PAIRS as usize * 2];
+            if f.read_exact(&mut bytes).is_err() {
+                break;
+            }
+            tx.send(StreamBlock {
+                seq: sent + 1,
+                gap_before: false,
+                first_pair: sent * PAIRS,
+                centre_hz,
+                rate_hz,
+                bytes,
+            })
+            .unwrap();
+            sent += 1;
+        }
+        drop(tx);
+        worker.join().unwrap();
+        sent
     }
 }
 
@@ -1057,7 +1116,6 @@ mod tests {
     /// waits for the worker, so nothing is lost to load. The state it left,
     /// and how many blocks went in.
     fn replay(path: &str, section: &str, preset: &str) -> (SdrMetrics, u64) {
-        use std::io::Read;
         let mut m = SdrMetrics::fixture().streaming();
         m.show_section(section);
         m.show_preset(preset);
@@ -1072,37 +1130,16 @@ mod tests {
         let rate = meta
             .as_ref()
             .and_then(|m| m["global"]["core:sample_rate"].as_f64());
-        m.radio.frequency = capture.unwrap_or(2_426_000_000);
+        let told = std::env::var("SDRTOP_REPLAY_HZ")
+            .ok()
+            .and_then(|hz| hz.parse().ok());
+        m.radio.frequency = capture.or(told).unwrap_or(2_426_000_000);
         m.radio.config_sample_rate = rate.unwrap_or(20e6);
         m.radio.bb_filter_hz = 0;
         let state = Arc::new(Mutex::new(m));
-        let (tx, rx) = crossbeam_channel::bounded(4);
-        let st = Arc::clone(&state);
-        let worker = std::thread::spawn(move || {
-            NetWorker::new(rx, st, eight_bit(), SAFE_BT_CHANNELS).run();
-        });
-        let mut f = std::fs::File::open(path).unwrap();
-        let mut seq = 1u64;
-        loop {
-            let mut buf = vec![0u8; 131_072 * 2];
-            let mut got = 0;
-            while got < buf.len() {
-                let n = f.read(&mut buf[got..]).unwrap();
-                if n == 0 {
-                    break;
-                }
-                got += n;
-            }
-            if got < buf.len() {
-                break;
-            }
-            tx.send(stamped(&state, seq, false, buf)).unwrap();
-            seq += 1;
-        }
-        drop(tx);
-        worker.join().unwrap();
+        let blocks = super::testing::replay_ci8(path, None, &state);
         let m = state.lock().unwrap().clone();
-        (m, seq - 1)
+        (m, blocks)
     }
 
     /// Counts the LE 1M `ADV_EXT_IND`s on channel 38 in a recording
@@ -1403,6 +1440,45 @@ mod tests {
                 k.symbols
             ))
         );
+    }
+
+    /// Replays a recording (`SDRTOP_REPLAY=path.sigmf-data`, ci8 at 20 Msps,
+    /// `SDRTOP_REPLAY_HZ` its centre where nothing beside it says) through
+    /// the worker on the Paths view, and prints each second of the path it
+    /// followed. By hand, in release. No name or address is printed.
+    #[test]
+    #[ignore]
+    fn replay_the_paths_view() {
+        let Ok(path) = std::env::var("SDRTOP_REPLAY") else {
+            return;
+        };
+        let start = std::time::Instant::now();
+        let (m, blocks) = replay(&path, "wifi_room", "wifi_paths");
+        let secs = blocks as f64 * 131_072.0 / 20e6;
+        let (f, p) = (m.net.health.wifi, &m.net.wifi.paths);
+        eprintln!(
+            "{secs:.1} s in {:.1} s · load {:?} · DATA read {}, failed {}, cut {} · worked {} · \
+             networks {:?} · {:?}",
+            start.elapsed().as_secs_f64(),
+            m.net.health.decode_load,
+            f.data_read,
+            f.data_failed,
+            f.data_cut,
+            f.paths_worked,
+            p.networks.iter().map(|n| n.beacons).collect::<Vec<_>>(),
+            p.picture,
+        );
+        for s in &p.seconds {
+            let since = s.since.as_ref().map(|s| (s.change_db, s.noise_db));
+            eprintln!(
+                "{:>3} s · {:>2} beacons{} · {:.3?} · {:.1?} dB · {since:.1?}",
+                s.at,
+                s.beacons,
+                if s.gap { " · gap" } else { "" },
+                s.over_noise,
+                s.tone_snr_db,
+            );
+        }
     }
 
     /// Replays a recording (`SDRTOP_REPLAY=path.sigmf-data`, ci8 at 20 Msps
@@ -2345,6 +2421,147 @@ mod tests {
         assert_eq!(header, Ok(h));
         let offset = last.offset_hz.expect("its offset");
         assert!(offset.value().abs() < 5_000.0, "{offset:?}");
+    }
+
+    const BLOCK_S: f64 = 4096.0 / 20e6;
+
+    /// A beacon of `bssid`'s at 1 Mb/s, long enough for its path to be
+    /// worked out, on blocks of its own and 20 dB over the noise.
+    fn beacon_blocks(bssid: u8, seed: u64) -> Vec<Vec<u8>> {
+        use crate::signal::wifi::dsss::{
+            header::{Preamble, Rate},
+            transmit::{frame_of, with_fcs},
+        };
+        let mut rng = crate::signal::dsp::testkit::Rng::new(seed);
+        let mut mpdu = vec![0x80, 0, 0, 0];
+        mpdu.extend([0xff; 6]);
+        mpdu.extend([2, 0, 0, 0, 0, bssid, 2, 0, 0, 0, 0, bssid, 0, 0]);
+        mpdu.extend((0..8).map(|_| rng.next_u64() as u8));
+        mpdu.extend([100, 0, 0x21, 0x04, 0, 9]);
+        mpdu.extend(b"Workbench");
+        mpdu.extend([221, 200]);
+        mpdu.extend((0..200).map(|_| rng.next_u64() as u8));
+        let f = frame_of(Preamble::Long, Rate::M1, &with_fcs(&mpdu), 2);
+        let blocks = f.len() / 4096 + 2;
+        let power = f.iter().map(|z| z.norm_sqr()).sum::<f64>() / f.len() as f64;
+        let scale = 0.2 / power.sqrt();
+        let noise = rng.noise(4096 * blocks, 0.0004);
+        let all: Vec<u8> = (0..4096 * blocks)
+            .flat_map(|n| {
+                let s = n.checked_sub(1_000).and_then(|i| f.get(i));
+                let s = s.map_or(num_complex::Complex::default(), |z| z * scale);
+                let q = |v: f32| (v * 128.0).clamp(-127.0, 127.0) as i8 as u8;
+                [q(s.re as f32 + noise[n].re), q(s.im as f32 + noise[n].im)]
+            })
+            .collect();
+        all.chunks(8192).map(|c| c.to_vec()).collect()
+    }
+
+    /// Beacons of each `(second, bssid)`, the stream between them lost.
+    fn beacons_at(at: &[(f64, u8)]) -> Vec<(u64, Vec<u8>)> {
+        let mut out: Vec<(u64, Vec<u8>)> = Vec::new();
+        for (i, &(s, bssid)) in at.iter().enumerate() {
+            let first = 1 + (s / BLOCK_S) as u64;
+            let seq = out.last().map_or(first, |l| first.max(l.0 + 1));
+            let these = beacon_blocks(bssid, 100 + i as u64);
+            out.extend((seq..).zip(these));
+        }
+        out
+    }
+
+    /// A router's beacons, read across blocks, become a network and, once it
+    /// is followed, a path.
+    #[test]
+    fn beacons_become_a_followed_path() {
+        let air = beacons_at(&[(0.0, 1), (0.1, 1), (0.2, 2), (2.1, 1), (2.2, 1), (3.3, 2)]);
+        let m = run_wifi("wifi_room", "wifi_paths", &air);
+        let (f, p) = (m.net.health.wifi, &m.net.wifi.paths);
+        assert_eq!((f.data_read, f.data_failed, f.data_cut), (6, 0, 0), "{f:?}");
+        assert_eq!(p.networks.len(), 2, "{p:?}");
+        assert_eq!(p.networks[0].ssid.as_deref(), Some(&b"Workbench"[..]));
+        assert_eq!(p.chosen, Some([2, 0, 0, 0, 0, 1]), "heard twice");
+        assert_eq!(f.paths_worked, 1, "the followed one's, once followed");
+        let second = p.seconds.front().expect("a second closed");
+        assert_eq!(second.beacons, 1, "{second:?}");
+        assert!(second.gap, "the stream was lost in it");
+        let snr = second.tone_snr_db.expect("its tones' SNR");
+        // 20 dB a sample, and what 20 000 of them over 42 tones add.
+        assert!((45.0..53.0).contains(&snr), "{snr}");
+        assert_eq!(m.net.address_book.get([2, 0, 0, 0, 0, 2]), Some(2));
+    }
+
+    #[test]
+    fn another_view_reads_no_data() {
+        let air = beacons_at(&[(0.0, 1), (0.1, 1), (2.1, 1)]);
+        let m = run_wifi("wifi_channel", "wifi_frames", &air);
+        assert_eq!(m.net.health.wifi.dsss_read, 3);
+        assert_eq!(m.net.health.wifi.data_read, 0);
+        assert!(m.net.wifi.paths.networks.is_empty());
+    }
+
+    /// A beacon the feed lost the end of is cut, and counted as that.
+    #[test]
+    fn a_beacon_a_break_took_is_cut() {
+        let mut air = beacons_at(&[(0.0, 1), (0.1, 1)]);
+        air.remove(6);
+        let m = run_wifi("wifi_room", "wifi_paths", &air);
+        let f = m.net.health.wifi;
+        assert_eq!((f.dsss_read, f.data_read, f.data_cut), (2, 1, 1), "{f:?}");
+    }
+
+    /// Another tuning, another view: nothing of the path before is kept.
+    #[test]
+    fn another_tuning_or_view_starts_the_path_anew() {
+        for (hz, section, preset) in [
+            (2_462_000_000, "wifi_room", "wifi_paths"),
+            (2_437_000_000, "wifi_channel", "wifi_frames"),
+        ] {
+            let mut m = SdrMetrics::fixture().streaming();
+            m.show_section("wifi_room");
+            m.show_preset("wifi_paths");
+            m.radio.frequency = 2_437_000_000;
+            m.radio.config_sample_rate = 20e6;
+            m.radio.bb_filter_hz = 0;
+            let state = Arc::new(Mutex::new(m));
+            let (tx, rx) = crossbeam_channel::bounded(0);
+            let st = Arc::clone(&state);
+            let worker = std::thread::spawn(move || {
+                NetWorker::new(rx, st, eight_bit(), SAFE_BT_CHANNELS).run();
+            });
+            let air = beacons_at(&[(0.0, 1), (0.1, 1), (2.1, 1)]);
+            let last = air.last().unwrap().0;
+            for (seq, bytes) in air {
+                tx.send(stamped(&state, seq, false, bytes)).unwrap();
+            }
+            tx.send(stamped(&state, last + 1, false, noise_block(1)))
+                .unwrap();
+            {
+                let mut m = state.lock().unwrap();
+                assert!(m.net.wifi.paths.chosen.is_some(), "followed before");
+                m.radio.frequency = hz;
+                m.show_section(section);
+                m.show_preset(preset);
+            }
+            for k in 2..5 {
+                tx.send(stamped(&state, last + k, false, noise_block(k)))
+                    .unwrap();
+            }
+            drop(tx);
+            worker.join().unwrap();
+            let p = state.lock().unwrap().net.wifi.paths.clone();
+            assert_eq!(p, crate::state::paths::Paths::default(), "{preset}");
+        }
+    }
+
+    /// What was asked for is done once, and is gone from the state.
+    #[test]
+    fn what_was_asked_is_taken_once() {
+        let air = beacons_at(&[(0.0, 1), (0.1, 1), (2.1, 1)]);
+        let m = run_wifi_with("wifi_room", "wifi_paths", &air, |m| {
+            m.net.wifi.paths.asked.picture = true;
+        });
+        assert_eq!(m.net.wifi.paths.asked, Default::default());
+        assert!(m.net.wifi.paths.chosen.is_some());
     }
 
     /// An 802.11b frame of another channel, its centre 3 MHz from ours, is
