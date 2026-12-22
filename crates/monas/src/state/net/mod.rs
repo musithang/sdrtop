@@ -19,6 +19,7 @@
 //! - [`band`]: the band occupancy history.
 //! - [`health`]: the decode-health counts.
 //! - [`wifi`]: where Wi-Fi's receiver runs, or why not.
+//! - [`paths`]: one router's path, second by second.
 //! - [`airtime`]: the Airtime view's numbers, read from the survey's visits.
 
 mod address;
@@ -29,6 +30,7 @@ mod classic;
 mod follow;
 mod health;
 mod packets;
+pub mod paths;
 mod wifi;
 
 pub use address::{who_with, AddressBook, AddressDisplay, FULL_ADDRESS_WIDTH};

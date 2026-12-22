@@ -59,6 +59,7 @@ pub use ft8::{verdict as ft8_verdict, CycleEntry, CycleOutcome, Ft8State, Statio
 pub use home::{Home, StationField};
 pub use listen::ListenState;
 pub use log::{LogEntry, LogLevel};
+pub use net::paths;
 #[cfg(any(test, feature = "testing"))]
 pub use net::WifiSurvey;
 pub use net::{AirColumn, Rhythm, Spender, READING_COLUMNS, RHYTHM_BINS};

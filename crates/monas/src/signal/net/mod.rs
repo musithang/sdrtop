@@ -72,6 +72,7 @@ pub mod listen;
 pub mod lock;
 pub mod measure;
 pub mod occupancy;
+pub mod paths;
 pub mod scan;
 pub mod survey;
 pub mod vendor;

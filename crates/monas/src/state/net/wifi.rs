@@ -429,6 +429,8 @@ pub struct WifiState {
     /// How far the stream has been heard, on which clock: the edge of the
     /// time the frames were heard over, quiet air after the last included.
     pub heard_to: Option<(u64, u64)>,
+    /// One router's path, on the view that follows it.
+    pub paths: super::paths::Paths,
 }
 
 /// How many lost spans are kept: far more than a capture can hold.
