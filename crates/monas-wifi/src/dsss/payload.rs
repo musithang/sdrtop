@@ -33,6 +33,16 @@ pub enum Fault {
     Fcs,
 }
 
+/// A frame's DATA, its FCS passed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Data {
+    /// The octets, without the FCS.
+    pub octets: Vec<u8>,
+    /// Each symbol's phase in quarter turns, 0 to 3, against the first's:
+    /// the header's last [`LEAD`] symbols, then the PSDU's.
+    pub quarters: Vec<u8>,
+}
+
 /// The longest PSDU read, the longest a management frame has: a body of 2304 octets (Table
 /// 9-34), its header of 24 with an HT Control of 4, and an FCS of 4 (Figure
 /// 9-128). A data frame may be longer, up to the PHY's 4095 octets (Table
@@ -45,7 +55,7 @@ const MIN_OCTETS: u32 = 10 + 4;
 
 /// Header symbols read again before the PSDU: their products are the seven
 /// bits the descrambler has to have seen (15.3.4).
-const LEAD: usize = 8;
+pub(super) const LEAD: usize = 8;
 
 /// Symbols between two looks at the timing: long enough that noise seldom
 /// moves it, short enough that 100 ppm walks an eighth of a sample.
@@ -98,14 +108,20 @@ pub fn needs(frame: &Read) -> Option<(u64, usize)> {
     Some((from, SYMBOL * p.symbols + 2 * p.margin))
 }
 
-/// The octets of `frame`, whose header was read before, without their FCS.
+/// How many symbols [`Data::quarters`] has for `frame`, and the samples
+/// [`needs`] keeps before the first of them.
+pub(super) fn lead_and_psdu(frame: &Read) -> Option<(usize, usize)> {
+    plan(frame).map(|p| (p.symbols, p.margin))
+}
+
+/// The DATA of `frame`, whose header was read before.
 /// `None` where [`needs`] gives no stretch or `samples`, which start at
 /// stream pair `first_pair`, do not hold it.
 pub fn read(
     samples: &[Complex<f32>],
     first_pair: u64,
     frame: &Read,
-) -> Option<Result<Vec<u8>, Fault>> {
+) -> Option<Result<Data, Fault>> {
     let p = plan(frame)?;
     let (from, len) = needs(frame)?;
     let held = usize::try_from(from.checked_sub(first_pair)?).ok()?;
@@ -120,6 +136,8 @@ pub fn read(
     let mut descrambler = Descrambler::default();
     let mut psdu = vec![0u8; p.octets];
     let mut bit = 0;
+    let mut quarters = Vec::with_capacity(p.symbols);
+    quarters.push(0);
     for block in (0..p.symbols).step_by(BLOCK) {
         let block = block..(block + BLOCK).min(p.symbols);
         let power = |lead_at: usize| -> f64 {
@@ -157,6 +175,12 @@ pub fn read(
             } else {
                 (z.re < 0.0, None)
             };
+            let turned = match (first, second) {
+                (d0, None) => 2 * d0 as u8,
+                (false, Some(d1)) => d1 as u8,
+                (true, Some(d1)) => 3 - d1 as u8,
+            };
+            quarters.push((quarters[k - 1] + turned) & 3);
             for sent in std::iter::once(first).chain(second) {
                 let plain = descrambler.bit(sent);
                 if in_psdu {
@@ -172,7 +196,14 @@ pub fn read(
     let fcs = crc32(&psdu[..fields]).to_le_bytes();
     let good = psdu[fields..] == fcs;
     psdu.truncate(fields);
-    Some(if good { Ok(psdu) } else { Err(Fault::Fcs) })
+    Some(if good {
+        Ok(Data {
+            octets: psdu,
+            quarters,
+        })
+    } else {
+        Err(Fault::Fcs)
+    })
 }
 
 #[cfg(test)]
@@ -180,7 +211,7 @@ mod tests {
     use super::*;
     use crate::dsss::header::{Fault as HeaderFault, Header};
     use crate::dsss::receive::{examine, SyncDetector, Verdict};
-    use crate::dsss::transmit::{frame_of, with_fcs};
+    use crate::dsss::transmit::{frame_of, quarters_of, with_fcs};
     use monas_dsp::testkit::Rng;
 
     /// `psdu` on the air: 700 samples into noise `snr_db` below it a
@@ -224,6 +255,11 @@ mod tests {
         }
     }
 
+    /// The octets alone of what is read.
+    fn octets_of(x: &[Complex<f32>], first: u64, r: &Read) -> Option<Result<Vec<u8>, Fault>> {
+        Some(read(x, first, r)?.map(|d| d.octets))
+    }
+
     fn octets(n: usize, seed: u64) -> Vec<u8> {
         let mut rng = Rng::new(seed);
         (0..n).map(|_| rng.next_u64() as u8).collect()
@@ -241,10 +277,29 @@ mod tests {
         ] {
             let x = sent(how, &with_fcs(&mpdu), 15.0, 60e3, 0.0, 2);
             assert_eq!(
-                read(&x, 0, &header_of(&x)),
+                octets_of(&x, 0, &header_of(&x)),
                 Some(Ok(mpdu.clone())),
                 "{how:?}"
             );
+        }
+    }
+
+    /// What was decided is what was sent, symbol by symbol, up to the first
+    /// one's phase, which no receiver can know.
+    #[test]
+    fn the_symbols_are_the_ones_sent() {
+        let psdu = with_fcs(&octets(200, 15));
+        for (preamble, rate) in [
+            LONG_1,
+            (Preamble::Long, Rate::M2),
+            (Preamble::Short, Rate::M2),
+        ] {
+            let x = sent((preamble, rate), &psdu, 15.0, 60e3, 0.0, 16);
+            let got = read(&x, 0, &header_of(&x)).expect("held").expect("FCS");
+            let all = quarters_of(preamble, rate, &psdu);
+            let from = &all[preamble.us() as usize - LEAD..];
+            let sent: Vec<u8> = from.iter().map(|q| (q + 4 - from[0]) & 3).collect();
+            assert_eq!(got.quarters, sent, "{preamble:?} {rate:?}");
         }
     }
 
@@ -256,7 +311,7 @@ mod tests {
         for ppm in [50.0, -50.0] {
             let x = sent(LONG_1, &with_fcs(&mpdu), 15.0, 60e3, ppm, 4);
             assert!(
-                read(&x, 0, &header_of(&x)) == Some(Ok(mpdu.clone())),
+                octets_of(&x, 0, &header_of(&x)) == Some(Ok(mpdu.clone())),
                 "{ppm}"
             );
         }
@@ -270,7 +325,7 @@ mod tests {
             let how = (Preamble::Long, Rate::M2);
             let x = sent(how, &with_fcs(&mpdu), 15.0, 60e3, ppm, 12);
             assert!(
-                read(&x, 0, &header_of(&x)) == Some(Ok(mpdu.clone())),
+                octets_of(&x, 0, &header_of(&x)) == Some(Ok(mpdu.clone())),
                 "{ppm}"
             );
         }
@@ -306,7 +361,7 @@ mod tests {
         let r = header_of(&x);
         let (from, len) = needs(&r).expect("read");
         let held = &x[from as usize..from as usize + len];
-        assert_eq!(read(held, from, &r), Some(Ok(mpdu)));
+        assert_eq!(octets_of(held, from, &r), Some(Ok(mpdu)));
         assert_eq!(read(&held[..len - 1], from, &r), None);
         assert_eq!(read(&held[1..], from + 1, &r), None);
     }

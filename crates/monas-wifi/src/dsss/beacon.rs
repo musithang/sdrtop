@@ -75,7 +75,7 @@ mod tests {
     use super::*;
     use crate::dsss::header::{Preamble, Rate};
     use crate::dsss::payload;
-    use crate::dsss::receive::{examine, needs, SyncDetector, Verdict};
+    use crate::dsss::receive::{examine, SyncDetector, Verdict};
     use crate::dsss::transmit::{beacon, frame_of, with_fcs};
     use monas_dsp::testkit::Rng;
     use num_complex::Complex;
@@ -104,9 +104,9 @@ mod tests {
         let Some(Verdict::Frame(r)) = examine(&x, 0, &found) else {
             panic!("no header");
         };
-        let mpdu = payload::read(&x, 0, &r).expect("held").expect("FCS");
+        let data = payload::read(&x, 0, &r).expect("held").expect("FCS");
         assert_eq!(
-            parse(&mpdu),
+            parse(&data.octets),
             Some(Beacon {
                 bssid: AP,
                 ssid: Some(b"Workbench".to_vec()),
@@ -195,95 +195,27 @@ mod tests {
     #[test]
     #[ignore]
     fn a_recordings_beacons() {
-        use std::io::Read as _;
         let Ok(path) = std::env::var("SDRTOP_REPLAY") else {
             return;
         };
-        // Read a block at a time and kept only as long as a frame can last:
-        // a minute at 20 Msps is 2.4 GB.
-        const BLOCK: usize = 131_072;
-        let mut file = std::fs::File::open(&path).unwrap();
-        let mut bytes = vec![0u8; 2 * BLOCK];
-        let (mut held, mut first) = (Vec::<Complex<f32>>::new(), 0u64);
-        let mut detector = SyncDetector::new();
-        let (mut syncs, mut frames) = (Vec::new(), Vec::new());
-        let (mut found, mut good, mut bad, mut until) = (0, 0, 0, 0);
-        let mut cost = std::time::Duration::ZERO;
+        let (mut good, mut bad) = (0, 0);
         let mut networks = std::collections::BTreeMap::new();
-        while file.read_exact(&mut bytes).is_ok() {
-            let mut block: Vec<Complex<f32>> = bytes
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|p| Complex::new(p[0] as i8 as f32 / 128.0, p[1] as i8 as f32 / 128.0))
-                .collect();
-            // The radio's DC off, as the worker's feed takes it: turned by a
-            // whole megahertz the chips' template is no longer blind to it,
-            // and frames of this channel read as another's.
-            let dc = block.iter().sum::<Complex<f32>>() / BLOCK as f32;
-            block.iter_mut().for_each(|z| *z -= dc);
-            let new = detector.push(first + held.len() as u64, &block);
-            found += new.len();
-            syncs.extend(new);
-            held.extend(block);
-            let end = first + held.len() as u64;
-            syncs.retain(|f| {
-                let Some((from, len)) = needs(f) else {
-                    return false;
-                };
-                if from + len as u64 > end {
-                    return true;
+        let (found, cost) = crate::dsss::replay::frames(&path, |_, _, _, read| match read {
+            Ok(data) => {
+                good += 1;
+                if let Some(b) = parse(&data.octets) {
+                    let name = b
+                        .ssid
+                        .map(|s| String::from_utf8_lossy(&s).escape_debug().to_string());
+                    *networks.entry((b.bssid, name, b.interval_tu)).or_insert(0) += 1;
                 }
-                // A fade lets a frame's own chips be found again: a SYNC
-                // inside a frame already read is that frame.
-                if f.first < until {
-                    return false;
-                }
-                if let Some(Verdict::Frame(r)) = examine(&held, first, f) {
-                    if let (Ok(h), 0) = (r.header, r.shift_mhz) {
-                        until = r.start + 20 * h.airtime_us(r.preamble) as u64;
-                    }
-                    frames.extend(payload::needs(&r).map(|n| (n, r)));
-                }
-                false
-            });
-            frames.retain(|((from, len), r)| {
-                if from + *len as u64 > end {
-                    return true;
-                }
-                let start = std::time::Instant::now();
-                let read = payload::read(&held, first, r);
-                cost += start.elapsed();
-                match read {
-                    Some(Ok(mpdu)) => {
-                        good += 1;
-                        if let Some(b) = parse(&mpdu) {
-                            let name = b
-                                .ssid
-                                .map(|s| String::from_utf8_lossy(&s).escape_debug().to_string());
-                            *networks.entry((b.bssid, name, b.interval_tu)).or_insert(0) += 1;
-                        }
-                    }
-                    Some(Err(_)) => bad += 1,
-                    None => panic!("the stretch was let go too early"),
-                }
-                false
-            });
-            // What a waiting frame still needs, and a header's length more.
-            let keep = frames
-                .iter()
-                .map(|((from, _), _)| *from)
-                .min()
-                .unwrap_or(end)
-                .min(end.saturating_sub(8_000));
-            held.drain(..keep.saturating_sub(first) as usize);
-            first = first.max(keep);
-        }
-        let read = (good + bad).max(1) as f64;
+            }
+            Err(_) => bad += 1,
+        });
+        let all = good + bad;
+        let ms = cost.as_secs_f64() * 1e3 / f64::from(all.max(1));
         eprintln!(
-            "{found} SYNCs; DATA read {}: FCS good {good}, failed {bad}; {:.2} ms a frame",
-            good + bad,
-            cost.as_secs_f64() * 1e3 / read
+            "{found} SYNCs; DATA read {all}: FCS good {good}, failed {bad}; {ms:.2} ms a frame"
         );
         for ((_, name, interval), n) in &networks {
             eprintln!("  {n:4} beacons, every {interval} TU: {name:?}");

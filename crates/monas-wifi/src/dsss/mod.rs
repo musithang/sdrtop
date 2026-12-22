@@ -8,7 +8,10 @@
 pub mod beacon;
 pub mod chips;
 pub mod header;
+pub mod path;
 pub mod payload;
 pub mod receive;
+#[cfg(test)]
+mod replay;
 #[cfg(any(test, feature = "testing"))]
 pub mod transmit;

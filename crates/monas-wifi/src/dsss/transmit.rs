@@ -105,6 +105,18 @@ pub fn with_fcs(mpdu: &[u8]) -> Vec<u8> {
 /// each octet lowest bit first (9.2.2), modulated at its own rate from its
 /// first symbol (15.3.5).
 pub fn frame_of(preamble: Preamble, rate: Rate, psdu: &[u8], pad: usize) -> Vec<Complex<f64>> {
+    chips(&symbols_of(preamble, rate, psdu), pad, true)
+}
+
+/// The phases of [`frame_of`]'s symbols, in quarter turns, 0 to 3.
+pub fn quarters_of(preamble: Preamble, rate: Rate, psdu: &[u8]) -> Vec<u8> {
+    symbols_of(preamble, rate, psdu)
+        .iter()
+        .map(|z| (z.arg() / std::f64::consts::FRAC_PI_2).round() as i32 as u8 & 3)
+        .collect()
+}
+
+fn symbols_of(preamble: Preamble, rate: Rate, psdu: &[u8]) -> Vec<Complex<f64>> {
     let us_per_octet = match rate {
         Rate::M1 => 8,
         Rate::M2 => 4,
@@ -120,11 +132,7 @@ pub fn frame_of(preamble: Preamble, rate: Rate, psdu: &[u8], pad: usize) -> Vec<
         .iter()
         .flat_map(|o| (0..8).map(move |i| o >> i & 1 == 1))
         .collect();
-    chips(
-        &modulated(preamble, &header, &data, rate == Rate::M2),
-        pad,
-        true,
-    )
+    modulated(preamble, &header, &data, rate == Rate::M2)
 }
 
 /// The frame at 20 Msps through our capture's +-10 MHz, with `pad`
