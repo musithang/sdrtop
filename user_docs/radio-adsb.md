@@ -17,7 +17,7 @@ read.
 ![The Sky screen on made-up traffic over Budapest](pics/adsb/sky.png)
 
 *The screen at 191 by 41, on made-up traffic over Budapest: the panels'
-test sample. None of it was received. What a real recording gives is
+test sample, none of it received. What a real recording gives is
 [further down](#how-it-was-checked).*
 
 ## Before you listen
@@ -95,13 +95,13 @@ same from the outside, and this is how you tell them apart.
 
 ## The map
 
-North up, you at the cross, rings 50 km apart. The rings are ground
-distance, not how far your aerial reaches. `z` steps the range: 25, 50,
+North up, you at the cross, rings around you, how far apart at the foot of
+the map. The rings are ground distance, not how far your aerial reaches. `z` steps the range: 25, 50,
 100, 150, 250 and 400 km to the edge. The chosen aircraft has its course
 ahead dashed, as on the sky, and every aircraft a line behind it. The large and medium airports nearby are drawn
 as `△` from [OurAirports](../CREDITS.md#data), and always give way to an
-aircraft wanting the same spot. An aircraft beyond the edge sits on the rim,
-in the direction it is.
+aircraft wanting the same spot. The chosen aircraft beyond the edge sits on
+the rim, in the direction it is; the others out there are counted at the foot.
 
 ## The aircraft card
 
@@ -116,7 +116,8 @@ course* on its own line under it, so it cannot be mistaken for a
 measurement. **LEVEL** is the frame's preamble contrast, which is how
 clearly the pulses stood out, not a power in dBm.
 
-An aircraft heard from nothing for 60 seconds is let go.
+An aircraft is listed from its second frame, and let go when nothing has
+been heard from it for 60 seconds.
 
 ## Keys and the mouse
 
@@ -135,6 +136,12 @@ half of each bit. A frame is kept only when its 24-bit checksum is exactly
 right: no repaired bits, because a repaired frame from a busy sky is as
 likely to be a different aircraft as the right one.
 
+A checksum of 24 bits still lets chance through now and then. I fed the
+receiver plain noise and counted: about 13 000 tries a second, so with no
+aerial at all it would invent an aircraft every twenty minutes or so. That is
+why one frame lists nobody. The second frame from the same address does, and
+a real aircraft sends that within a second.
+
 From a kept frame: the callsign, the altitude (pressure or GNSS, and the
 card says which), the speed over the ground and the course, the airspeed
 when that is what was sent, and the climb. **The position** comes in two
@@ -148,9 +155,10 @@ it.
 
 ## How it was checked
 
-My Airspy R2 with an indoor whip has not decoded an aircraft yet. The
-aircraft, I am told, are still up there. So the receiver was checked against
-a public recording: `modes1.bin` from [antirez's
+I have listened to real traffic with it, and everything on the screen did
+what it should. That is a good evening and not a measurement, because the
+aircraft I missed did not write in to complain. So the receiver was also
+checked against a public recording: `modes1.bin` from [antirez's
 dump1090](https://github.com/antirez/dump1090/tree/efe64db3c6ba1520291331628a33c1e208e851a6/testfiles),
 0.18 seconds of samples of one aircraft at 2 MS/s from an RTL-SDR, with
 dump1090's own decode of it as the reference. They are cuttings and not one
@@ -177,7 +185,7 @@ noise in 2 MHz.
 | 18 dB | 1077 | 1500 |
 | 24 dB | 1228 | 1500 |
 
-Neither made a frame up. Much of the difference is the faster sampling: at
+Neither made a frame up here. Much of the difference is the faster sampling: at
 2 MS/s this receiver loses to dump1090 until about 24 dB, which is why it
 does not run there. It is a simulation, with clean pulses and no other
 traffic on top of them, and dump1090 here is antirez's original, not its

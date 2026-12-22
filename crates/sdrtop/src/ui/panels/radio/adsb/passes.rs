@@ -244,7 +244,12 @@ fn quiet_account(buf: &mut Buffer, inner: Rect, state: &crate::ui::View<'_>, the
             f.crc_rejected, f.unsupported_format, f.incomplete, f.ambiguous
         ),
     ));
-    lines.push(("checksum", format!("{} passed", f.accepted)));
+    let once = if f.accepted > 0 {
+        ", an aircraft is listed from its second"
+    } else {
+        ""
+    };
+    lines.push(("checksum", format!("{} passed{once}", f.accepted)));
     let top = inner.y + inner.height.saturating_sub(lines.len() as u16 + 4) / 2;
     let x = inner.x + 2;
     put(

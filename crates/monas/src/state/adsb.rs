@@ -50,6 +50,12 @@ pub const FRAMES_MAX: usize = 2000;
 /// An aircraft not heard for this long leaves the table. Provisional.
 pub const TRACK_TTL: Duration = Duration::from_secs(60);
 
+/// Frames an aircraft has to have sent before it is listed. The checksum has
+/// 24 bits and the receiver tries about 13 000 readings of plain noise a
+/// second against it, so one passes by chance every twenty minutes or so,
+/// from an address nobody has. Two from the same address do not.
+pub const FRAMES_TO_LIST: u64 = 2;
+
 /// A position older than this is shown as dated history, not as where the
 /// aircraft is. Provisional.
 pub const POSITION_FRESH: Duration = Duration::from_secs(15);
@@ -177,6 +183,12 @@ impl Track {
             path: VecDeque::new(),
             levels: VecDeque::new(),
         }
+    }
+
+    /// Whether it has been heard often enough to be an aircraft and not
+    /// chance ([`FRAMES_TO_LIST`]).
+    pub fn listed(&self) -> bool {
+        self.frames >= FRAMES_TO_LIST
     }
 
     /// The height in feet the newest position frame or altitude reported,

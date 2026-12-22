@@ -18,6 +18,9 @@
 //! track at the newest ground speed, [`FORECAST`]. It needs a fresh position
 //! and a ground vector; an airspeed is not a ground speed and is never used.
 //!
+//! **An aircraft is listed from its second frame.** One frame alone can be
+//! noise that passed the checksum by chance (`state::adsb::FRAMES_TO_LIST`).
+//!
 //! The aircraft are listed in the order the screen lists them: those still
 //! to come closest, soonest first; then those that have passed, most recent
 //! first; then those with no course to forecast; then the unplaced.
@@ -52,7 +55,7 @@ pub struct Adsb {
     pub readiness_detail: Option<String>,
     /// Frames accepted this session, including any let go.
     pub received_session: u64,
-    /// Aircraft heard within the time they are kept.
+    /// Aircraft heard within the time they are kept, each at least twice.
     pub tracked: usize,
     /// Aircraft with a fresh position.
     pub placed: usize,
@@ -229,9 +232,11 @@ impl Plane {
 pub fn adsb(m: &SdrMetrics, clock: Clock) -> Group<Adsb> {
     let a = &m.adsb;
     let (readiness, readiness_detail) = readiness(a.readiness);
+    let tracked = a.tracks.values().filter(|t| t.listed()).count();
     let placed = a
         .tracks
         .values()
+        .filter(|t| t.listed())
         .filter(|t| {
             t.position
                 .as_ref()
@@ -244,7 +249,7 @@ pub fn adsb(m: &SdrMetrics, clock: Clock) -> Group<Adsb> {
             readiness,
             readiness_detail,
             received_session: a.received,
-            tracked: a.tracks.len(),
+            tracked,
             placed,
             funnel: Funnel {
                 accepted: a.stats.accepted,
@@ -287,6 +292,7 @@ pub fn aircraft(m: &SdrMetrics, clock: Clock) -> Group<Aircraft> {
         .adsb
         .tracks
         .values()
+        .filter(|t| t.listed())
         .map(|t| plane(t, home, clock))
         .collect();
     planes.sort_by(|a, b| rank(a).total_cmp(&rank(b)).then(a.icao.cmp(&b.icao)));
@@ -640,12 +646,33 @@ mod tests {
     fn the_unplaced_say_why_and_come_last() {
         let (mut m, base) = placed(Some((51.99, 3.92)));
         let home = m.home.position();
-        m.adsb
-            .heard(&frame(IDENTIFICATION), 0.6, stamp(base, 2.5), home);
+        for at in [2.5, 2.6] {
+            m.adsb
+                .heard(&frame(IDENTIFICATION), 0.6, stamp(base, at), home);
+        }
         let g = aircraft(&m, clock_at(base + Duration::from_secs(3)));
         let last = g.readings.aircraft.last().unwrap();
         assert_eq!(last.name(), "KLM1023");
         assert_eq!(last.position.absent(), Some("no position heard yet"));
+    }
+
+    /// One frame may be noise that passed the checksum by chance: its
+    /// aircraft is counted as a frame and listed only from the second.
+    #[test]
+    fn a_single_frame_lists_no_aircraft() {
+        let base = Instant::now();
+        let clock = clock_at(base + Duration::from_secs(3));
+        let mut m = SdrMetrics::fixture();
+        m.adsb
+            .heard(&frame(IDENTIFICATION), 0.3, stamp(base, 1.0), None);
+        assert!(aircraft(&m, clock).readings.aircraft.is_empty());
+        let s = adsb(&m, clock).readings;
+        assert_eq!((s.tracked, s.received_session), (0, 1));
+
+        m.adsb
+            .heard(&frame(IDENTIFICATION), 0.3, stamp(base, 2.0), None);
+        assert_eq!(aircraft(&m, clock).readings.aircraft.len(), 1);
+        assert_eq!(adsb(&m, clock).readings.tracked, 1);
     }
 
     /// The summary counts what is tracked and what is placed, and says why

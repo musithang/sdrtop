@@ -647,7 +647,7 @@ The receiver's summary, for the snapshot.
 | `readiness` | string | `waiting`, `listening`, `wrong_centre` or `unsupported_rate`. |
 | `readiness_detail` | string or null | What to do about it, in words, when it is not listening. |
 | `received_session` | integer | Frames accepted this session, including any let go. |
-| `tracked` | integer | Aircraft heard within the time they are kept. |
+| `tracked` | integer | Aircraft heard within the time they are kept, each at least twice. |
 | `placed` | integer | Aircraft with a fresh position. |
 | `funnel` | [`Funnel`](#funnel) |  |
 | `feed` | [`pager::Feed`](#pagerfeed) |  |
