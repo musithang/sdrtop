@@ -143,6 +143,48 @@ pub enum Command {
     /// began from; off, return at once. A watch, a listen, an airport or a
     /// frequency asked for meanwhile ends it where it is.
     Scan { on: bool },
+    /// Follow the path from this router, by its address as
+    /// `/v1/net/wifi/paths` lists it, or in full.
+    PathRouter { address: String },
+    /// Keep a new picture of the path followed: what it is held against
+    /// starts again from here.
+    PathPicture,
+}
+
+/// The router on the list a path command names: by its whole address, or as
+/// the address mode shows it, when only one is shown so.
+fn router_plan(m: &SdrMetrics, address: &str) -> Result<[u8; 6], String> {
+    paths_only(m)?;
+    let full = crate::state::AddressDisplay::Full;
+    let named: Vec<[u8; 6]> = m
+        .net
+        .wifi
+        .paths
+        .networks
+        .iter()
+        .map(|n| n.bssid)
+        .filter(|&b| {
+            full.show_with(b, false, None, None, None)
+                .eq_ignore_ascii_case(address)
+                || m.net.show_address(b, false, None) == address
+        })
+        .collect();
+    match named[..] {
+        [one] => Ok(one),
+        [] => Err(format!(
+            "no router called {address} is heard to beacon in 802.11b on this channel"
+        )),
+        _ => Err(format!("{address} is more than one router here")),
+    }
+}
+
+/// A path is followed on its own view only.
+fn paths_only(m: &SdrMetrics) -> Result<(), String> {
+    if m.mode.net.wifi_paths {
+        Ok(())
+    } else {
+        Err("a router's path is followed in the wifi_paths mode only".to_string())
+    }
 }
 
 /// The stretch of the last two minutes a play-earlier command plays, from
@@ -651,6 +693,17 @@ pub fn plan(m: &SdrMetrics, command: &Command) -> Result<Planned, String> {
         }
         Command::ListenOff => Ok(Planned::as_asked(command)),
         Command::Denoise { .. } => Ok(Planned::as_asked(command)),
+        Command::PathRouter { address } => {
+            router_plan(m, address)?;
+            Ok(Planned::as_asked(command))
+        }
+        Command::PathPicture => {
+            paths_only(m)?;
+            if m.net.wifi.paths.chosen.is_none() {
+                return Err("no router is followed yet".to_string());
+            }
+            Ok(Planned::as_asked(command))
+        }
         Command::Watch { band: None, .. } => Ok(Planned::as_asked(command)),
         Command::Watch {
             band: Some(id),
@@ -1655,6 +1708,34 @@ impl Engine {
                     ),
                 }
             }
+            Command::PathRouter { address } => {
+                let mut m = self.lock();
+                let bssid = match router_plan(&m, &address) {
+                    Ok(bssid) => bssid,
+                    Err(reason) => return Reply::Refused { reason },
+                };
+                let p = &mut m.net.wifi.paths;
+                p.asked.network = Some(bssid);
+                // One asked for before belonged to the router before.
+                p.asked.picture = false;
+                let n = m.net.wifi.paths.networks.iter();
+                let words = n
+                    .filter(|n| n.bssid == bssid)
+                    .map(|n| crate::engine::view::wifi::router_words(&m, n))
+                    .collect::<String>();
+                Reply::Applied {
+                    detail: format!("following the path from {words}"),
+                }
+            }
+            Command::PathPicture => {
+                self.lock().net.wifi.paths.asked.picture = true;
+                Reply::Applied {
+                    detail: format!(
+                        "keeping a new picture of the path, over the next {} s",
+                        crate::state::paths::PICTURE_S
+                    ),
+                }
+            }
             Command::Denoise { on } => {
                 self.lock().listen.denoise = on;
                 Reply::Applied {
@@ -1747,6 +1828,66 @@ mod tests {
     use crate::engine::testing::{engine_on, Bench};
     use crate::state::SdrMetrics;
     use std::sync::Arc;
+
+    /// A router is followed by its whole address or by what the address mode
+    /// shows of it, on the view that follows one; the worker is asked, once.
+    #[test]
+    fn a_router_is_chosen_by_what_the_list_calls_it() {
+        let (engine, _) = engine_on(Bench::new());
+        let ask = |address: &str| {
+            engine.apply(Command::PathRouter {
+                address: address.to_string(),
+            })
+        };
+        let refused = |r: Reply| match r {
+            Reply::Refused { reason } => reason,
+            other => panic!("{other:?}"),
+        };
+        assert!(refused(ask("02:00:00:00:00:01")).contains("wifi_paths mode only"));
+        assert!(refused(engine.apply(Command::PathPicture)).contains("wifi_paths mode only"));
+        {
+            let mut m = engine.lock();
+            m.show_view("wifi_room", "wifi_paths");
+        }
+        assert!(refused(engine.apply(Command::PathPicture)).contains("no router"));
+        {
+            let mut m = engine.lock();
+            m.net.wifi.paths = crate::signal::net::paths::sample(3, |_| 0.3, |_| true);
+            for last in 1..=2 {
+                m.net.address_book.number([2, 0, 0, 0, 0, last]);
+            }
+        }
+        let asked = || engine.snapshot().net.wifi.paths.asked;
+        assert!(refused(ask("02:00:00:00:00:09")).contains("no router called"));
+        assert_eq!(asked(), Default::default());
+
+        let Reply::Applied { detail } = ask("02:00:00:00:00:01") else {
+            panic!("refused");
+        };
+        assert_eq!(detail, "following the path from Workbench");
+        assert_eq!(asked().network, Some([2, 0, 0, 0, 0, 1]));
+
+        engine.lock().net.address_display = crate::state::AddressDisplay::Masked;
+        let shown = engine
+            .snapshot()
+            .net
+            .show_address([2, 0, 0, 0, 0, 2], false, None);
+        assert!(shown.ends_with("#2"), "{shown}");
+        let Reply::Applied { detail } = ask(&shown) else {
+            panic!("refused");
+        };
+        assert!(!detail.contains("02:00"), "{detail}");
+        assert_eq!(asked().network, Some([2, 0, 0, 0, 0, 2]));
+
+        assert!(matches!(
+            engine.apply(Command::PathPicture),
+            Reply::Applied { .. }
+        ));
+        assert!(asked().picture);
+        let said: Command =
+            serde_json::from_str(r##"{"command":"path_router","address":"#2"}"##).unwrap();
+        assert!(matches!(said, Command::PathRouter { .. }));
+    }
 
     /// A value off the stage's grid lands on the nearest legal one, and the
     /// answer names both: a client that asked for one figure and got another

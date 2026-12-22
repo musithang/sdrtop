@@ -84,7 +84,7 @@ and the person at the terminal mean the same thing by net_survey:
   Bluetooth LE       net_ble, net_census, net_connection
   LE Coded PHY       net_coded
   Classic Bluetooth  net_bt, net_piconet, net_bench
-  Wi-Fi              wifi_survey, wifi_frames, wifi_airtime
+  Wi-Fi              wifi_survey, wifi_frames, wifi_airtime, wifi_paths
   Pagers             radio_pocsag
   Aircraft           radio_adsb
   FT8                radio_ft8
@@ -138,6 +138,7 @@ Everything is under http://ADDR/v1, JSON in and out:
   GET  /v1/net/wifi/survey   Wi-Fi channels 1 to 13: busy, airtime, quietest
   GET  /v1/net/wifi/frames   Wi-Fi frames on this channel (?since=N: newer)
   GET  /v1/net/wifi/airtime  this channel's airtime: share, spenders, gaps
+  GET  /v1/net/wifi/paths    the path from one router (?since=N: newer)
   POST /v1/recording        start a SigMF recording (seconds, gigabytes)
   POST /v1/recording/stop    stop it, keeping what was already captured
   GET  /v1/recordings        the recordings in the recordings folder

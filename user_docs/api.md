@@ -77,6 +77,7 @@ dB here, a header that could not be read.
 | `GET /v1/net/wifi/survey` | The Wi-Fi survey: each channel's busy share over its visits, its airtime by family, and which channel is least busy or why none can be named yet. | group of [`Survey`](#survey) |
 | `GET /v1/net/wifi/frames` | The Wi-Fi frames heard on the radio's centre, newest first, worded as the Frames list words them. `?since=N` sends only frames after `N`. | group of [`Frames`](#frames) |
 | `GET /v1/net/wifi/airtime` | The locked channel's airtime: its share, who spent it, and the rhythm of the gaps. | group of [`Airtime`](#airtime) |
+| `GET /v1/net/wifi/paths` | The path from one router to the antenna, read from its 802.11b beacons: how much it is changing now, how far it is from the picture kept, and each second of the last five minutes. `?since=N` sends only the seconds after second `N`. | group of [`Paths`](#paths) |
 | `POST /v1/recording` | Start a SigMF recording into the recordings folder, named by the time, with `{"seconds": .., "gigabytes": ..}` in place of the config's limits where given: answered as a command is. | [a reply](#commands) |
 | `POST /v1/recording/stop` | Stop the recording running, keeping every block already captured: answered as a command is. | [a reply](#commands) |
 | `GET /v1/recordings` | The recordings in the recordings folder, oldest first. Their data stays on this machine; their metadata is one route further. | `Listing` |
@@ -123,6 +124,8 @@ dB here, a header that could not be read.
 | `"command": "play_earlier"` | `back_s`: number<br>`for_s`: number or null | Play the listened frequency's sound again in place of live, from `back_s` seconds ago, for `for_s` seconds (left out, up to now). |
 | `"command": "live"` |  | Back to live, whatever is playing. |
 | `"command": "scan"` | `on`: boolean | Visit every amateur band the radio can watch, a few seconds each, the listener with it, then return to the band and the tuning it began from; off, return at once. A watch, a listen, an airport or a frequency asked for meanwhile ends it where it is. |
+| `"command": "path_router"` | `address`: string | Follow the path from this router, by its address as `/v1/net/wifi/paths` lists it, or in full. |
+| `"command": "path_picture"` |  | Keep a new picture of the path followed: what it is held against starts again from here. |
 
 The reply:
 
@@ -449,6 +452,20 @@ The airtime views, for their route.
 | `share` | [`Share`](#share) or absent |  |
 | `ledger` | list of [`Spent`](#spent) or absent |  |
 | `rhythm` | [`RhythmView`](#rhythmview) or absent |  |
+
+### Paths
+
+The path from one router, for its route.
+
+| Field | Type | |
+|---|---|---|
+| `channel` | integer or null | The channel the radio is locked on, when it is. |
+| `networks` | list of [`Router`](#router) | In the order they were first heard. |
+| `changing` | [`Changing`](#changing) or absent |  |
+| `picture` | [`FromPicture`](#frompicture) or absent |  |
+| `response` | list of [`Tone`](#tone) or absent | Over the last second: the whole way from the router to the antenna, both radios' filters in it. |
+| `tones_mhz` | list of number | Where the tones of `difference_db` lie, from the channel's centre. |
+| `seconds` | list of [`PathSecond`](#pathsecond) | Oldest first, at most five minutes; `since` leaves out those up to it. |
 
 ### CarrierSetting
 
@@ -1489,6 +1506,65 @@ The gaps between frames, binned, as the rhythm strip draws them.
 | `past` | integer |  |
 | `corrected` | integer |  |
 | `unplaced` | integer |  |
+
+### Router
+
+A network heard to beacon in 802.11b.
+
+| Field | Type | |
+|---|---|---|
+| `name` | string or null | Its name as the address mode shows it; none for one that hides it. |
+| `address` | string | Its BSSID as the address mode shows it: what the `path_router` command takes. |
+| `followed` | boolean | The one whose path is followed. |
+| `interval_ms` | number or null | How often it says it sends a beacon. |
+| `beacons` | integer | Its beacons read over the last 5 s, and how many were due. |
+| `due` | number or null |  |
+| `silent_s` | number | Since its last one. |
+
+### Changing
+
+How much the path is changing now.
+
+| Field | Type | |
+|---|---|---|
+| `over_noise` | number | Each beacon against the one 0.3 s before it, in units of what noise alone gives: about 1 for a path that stays. The median over the last `window_s`. |
+| `window_s` | number |  |
+
+### FromPicture
+
+How far the path is from the picture that was kept.
+
+| Field | Type | |
+|---|---|---|
+| `kept_s_ago` | integer |  |
+| `beacons` | integer | The beacons the picture is the mean of. |
+| `change_db` | number | The difference's power as a share of the picture's, in dB, over the last second, and what noise alone would give. |
+| `noise_db` | number |  |
+
+### Tone
+
+The response at one tone.
+
+| Field | Type | |
+|---|---|---|
+| `offset_mhz` | number | From the channel's centre. |
+| `db` | number | Against the tones' mean. |
+| `sigma_db` | number |  |
+
+### PathSecond
+
+One second of the path.
+
+| Field | Type | |
+|---|---|---|
+| `at_s` | integer | Whole seconds since the network was followed. |
+| `beacons` | integer |  |
+| `gap` | boolean | The feed lost samples in it. |
+| `over_noise` | number or null |  |
+| `tone_snr_db` | number or null | One beacon's tones over the noise on them. |
+| `change_db` | number or null |  |
+| `noise_db` | number or null |  |
+| `difference_db` | list of number or null or null | How much stronger or weaker than in the picture, at each of `tones_mhz`; none in a second with no beacon or before the picture. |
 
 ### ZoomSpan
 

@@ -3,7 +3,8 @@
 
 //! Wi-Fi, as its views show it: the survey of channels 1 to 13 and which is
 //! least busy, the frames heard on the channel the radio sits on, and that
-//! channel's airtime (its share, who spent it, and the rhythm of the gaps).
+//! channel's airtime (its share, who spent it, and the rhythm of the gaps),
+//! and the path from one router to the antenna.
 //!
 //! What a frame said is worded here, once: the Frames list draws these words
 //! and the API serves them. A frame of another channel is only its start,
@@ -17,8 +18,12 @@ use serde::Serialize;
 use super::net::Sigma;
 use super::{Clock, Group, Reading};
 use crate::engine::testimony::{FeedSpan, Staleness, Testimony};
+use crate::signal::wifi::dsss::path::{tone_hz, TONES};
 use crate::signal::wifi::format::{Format, Heard};
 use crate::signal::wifi::hesig::{HeKind, HePpdu};
+use crate::state::paths::{
+    PathNetwork, Picture, PAIRS_MIN, PICTURE_MIN, PICTURE_S, SILENT_S, WINDOW_S,
+};
 use crate::state::{Family, LeastBusy, RowKind, SdrMetrics, WifiRow, READING_COLUMNS};
 
 /// The channels the survey visits.
@@ -478,6 +483,274 @@ pub fn airtime(m: &SdrMetrics, clock: Clock) -> Group<Airtime> {
     }
 }
 
+/// A network heard to beacon in 802.11b.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Router {
+    /// Its name as the address mode shows it; none for one that hides it.
+    pub name: Option<String>,
+    /// Its BSSID as the address mode shows it: what the `path_router`
+    /// command takes.
+    pub address: String,
+    /// The one whose path is followed.
+    pub followed: bool,
+    /// How often it says it sends a beacon.
+    pub interval_ms: Option<f64>,
+    /// Its beacons read over the last 5 s, and how many were due.
+    pub beacons: u16,
+    pub due: Option<f64>,
+    /// Since its last one.
+    pub silent_s: f64,
+}
+
+/// How much the path is changing now.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Changing {
+    /// Each beacon against the one 0.3 s before it, in units of what noise
+    /// alone gives: about 1 for a path that stays. The median over the last
+    /// `window_s`.
+    pub over_noise: f64,
+    pub window_s: f64,
+}
+
+/// How far the path is from the picture that was kept.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct FromPicture {
+    pub kept_s_ago: u64,
+    /// The beacons the picture is the mean of.
+    pub beacons: usize,
+    /// The difference's power as a share of the picture's, in dB, over the
+    /// last second, and what noise alone would give.
+    pub change_db: f64,
+    pub noise_db: f64,
+}
+
+/// The response at one tone.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Tone {
+    /// From the channel's centre.
+    pub offset_mhz: f64,
+    /// Against the tones' mean.
+    pub db: f64,
+    pub sigma_db: f64,
+}
+
+/// One second of the path.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct PathSecond {
+    /// Whole seconds since the network was followed.
+    pub at_s: u64,
+    pub beacons: u16,
+    /// The feed lost samples in it.
+    pub gap: bool,
+    pub over_noise: Option<f64>,
+    /// One beacon's tones over the noise on them.
+    pub tone_snr_db: Option<f64>,
+    pub change_db: Option<f64>,
+    pub noise_db: Option<f64>,
+    /// How much stronger or weaker than in the picture, at each of
+    /// `tones_mhz`; none in a second with no beacon or before the picture.
+    pub difference_db: Option<Vec<Option<f64>>>,
+}
+
+/// The path from one router, for its route.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Paths {
+    /// The channel the radio is locked on, when it is.
+    pub channel: Option<u8>,
+    /// In the order they were first heard.
+    pub networks: Vec<Router>,
+    pub changing: Reading<Changing>,
+    pub picture: Reading<FromPicture>,
+    /// Over the last second: the whole way from the router to the antenna,
+    /// both radios' filters in it.
+    pub response: Reading<Vec<Tone>>,
+    /// Where the tones of `difference_db` lie, from the channel's centre.
+    pub tones_mhz: Vec<f64>,
+    /// Oldest first, at most five minutes; `since` leaves out those up to
+    /// it.
+    pub seconds: Vec<PathSecond>,
+}
+
+/// Why there is no path to show, as a whole.
+#[derive(Clone, Debug, PartialEq)]
+pub enum NoPath {
+    /// Not on one channel.
+    NotLocked,
+    /// The receiver does not run, and says why.
+    NotRunning(String),
+    /// Too soon to say.
+    Listening,
+    /// Nobody here beacons in 802.11b.
+    NoBeacon,
+    /// The followed network fell silent, this many seconds ago.
+    Silent(f64),
+}
+
+impl NoPath {
+    pub fn why(&self) -> String {
+        match self {
+            NoPath::NotLocked => "not locked on a Wi-Fi channel".to_string(),
+            NoPath::NotRunning(why) => why.clone(),
+            NoPath::Listening => "listening for 802.11b beacons".to_string(),
+            NoPath::NoBeacon => format!(
+                "no 802.11b beacon in {SILENT_S:.0} s; a router that beacons in OFDM is not read yet"
+            ),
+            NoPath::Silent(s) => format!("no beacon from this router for {s:.0} s"),
+        }
+    }
+}
+
+/// Why there is no path at all, when there is none.
+pub fn no_path(m: &SdrMetrics) -> Option<NoPath> {
+    let p = &m.net.wifi.paths;
+    if locked(m).is_none() {
+        return Some(NoPath::NotLocked);
+    }
+    if let Some(why) = &m.net.wifi.refused {
+        return Some(NoPath::NotRunning(why.clone()));
+    }
+    match p.network() {
+        Some(n) if n.silent_s >= SILENT_S => Some(NoPath::Silent(n.silent_s)),
+        Some(_) => None,
+        None if p.networks.is_empty() && p.listened_s >= SILENT_S => Some(NoPath::NoBeacon),
+        None => Some(NoPath::Listening),
+    }
+}
+
+/// Why the followed path has no figure for how much it changes now.
+pub fn no_figure(p: &crate::state::paths::Paths) -> String {
+    let window = WINDOW_S as usize;
+    if p.seconds.len() < window {
+        return format!("measuring: a figure needs {PAIRS_MIN} pairs of beacons");
+    }
+    let last = || p.seconds.iter().rev().take(window);
+    if last().all(|s| s.tone_snr_db.is_none()) && last().any(|s| s.beacons > 0) {
+        return "its beacons were read, but none gave a path".to_string();
+    }
+    let beacons = p.network().map_or(0, |n| n.beacons);
+    if usize::from(beacons) > PAIRS_MIN && last().any(|s| s.gap) {
+        return "the feed lost samples between its beacons".to_string();
+    }
+    match p.network().and_then(|n| n.due()) {
+        Some(due) => format!("{beacons} beacons read of {due:.0} due in the last {window} s"),
+        None => format!("{beacons} beacons read in the last {window} s"),
+    }
+}
+
+/// Two decimals of a figure kept as `f32`, which is all it is good for.
+fn centi(v: f32) -> f64 {
+    (f64::from(v) * 100.0).round() / 100.0
+}
+
+/// The path from the router followed, its seconds past `since`.
+pub fn paths(m: &SdrMetrics, clock: Clock, since: Option<u64>) -> Group<Paths> {
+    let p = &m.net.wifi.paths;
+    let none = no_path(m);
+    // A reading of the path, or why there is no path, or why not this one.
+    fn or<T>(none: &Option<NoPath>, value: Option<T>, why: impl FnOnce() -> String) -> Reading<T> {
+        match none {
+            Some(none) => Reading::Absent(none.why()),
+            None => Reading::of(value, why),
+        }
+    }
+    let last = p.seconds.back();
+    let picture = match p.picture {
+        Some(Picture::Kept { at, beacons }) => last.and_then(|s| {
+            let since = s.since.as_ref()?;
+            Some(FromPicture {
+                kept_s_ago: (s.at + 1).saturating_sub(at),
+                beacons,
+                change_db: since.change_db,
+                noise_db: since.noise_db,
+            })
+        }),
+        _ => None,
+    };
+    let offsets: Vec<f64> = (0..TONES).map(|i| tone_hz(i) / 1e6).collect();
+    let response = p.levels.map(|levels| {
+        let tones = offsets.iter().zip(levels);
+        tones
+            .filter_map(|(&offset_mhz, l)| {
+                let (db, sigma) = l?;
+                Some(Tone {
+                    offset_mhz,
+                    db: centi(db),
+                    sigma_db: centi(sigma),
+                })
+            })
+            .collect()
+    });
+    Group {
+        testimony: testimony(m, clock),
+        readings: Paths {
+            channel: locked(m),
+            networks: p
+                .networks
+                .iter()
+                .map(|n| Router {
+                    name: router_name(m, n),
+                    address: m.net.show_address(n.bssid, false, None),
+                    followed: Some(n.bssid) == p.chosen,
+                    interval_ms: (n.interval_tu > 0).then(|| f64::from(n.interval_tu) * 1.024),
+                    beacons: n.beacons,
+                    due: n.due(),
+                    silent_s: n.silent_s,
+                })
+                .collect(),
+            changing: or(
+                &none,
+                last.and_then(|s| s.over_noise).map(|over_noise| Changing {
+                    over_noise,
+                    window_s: WINDOW_S,
+                }),
+                || no_figure(p),
+            ),
+            picture: or(&none, picture, || match p.picture {
+                Some(Picture::Kept { .. }) => "no beacon in the last second".to_string(),
+                Some(Picture::Taking { seconds, beacons }) => format!(
+                    "keeping a picture: {seconds} s of {PICTURE_S}, {beacons} beacons of at least \
+                     {PICTURE_MIN}"
+                ),
+                None => "no picture kept yet".to_string(),
+            }),
+            response: or(&none, response, || {
+                "no beacon in the last second".to_string()
+            }),
+            tones_mhz: offsets,
+            seconds: p
+                .seconds
+                .iter()
+                .filter(|s| since.is_none_or(|n| s.at > n))
+                .map(|s| PathSecond {
+                    at_s: s.at,
+                    beacons: s.beacons,
+                    gap: s.gap,
+                    over_noise: s.over_noise,
+                    tone_snr_db: s.tone_snr_db,
+                    change_db: s.since.as_ref().map(|c| c.change_db),
+                    noise_db: s.since.as_ref().map(|c| c.noise_db),
+                    difference_db: s
+                        .since
+                        .as_ref()
+                        .map(|c| c.tones.iter().map(|t| t.map(|(db, _)| centi(db))).collect()),
+                })
+                .collect(),
+        },
+    }
+}
+
+/// A network's name as the address mode shows it; none for a hidden one.
+fn router_name(m: &SdrMetrics, n: &PathNetwork) -> Option<String> {
+    let ssid = n.ssid.as_deref()?;
+    Some(m.net.show_name(&String::from_utf8_lossy(ssid)))
+}
+
+/// What a router is called in words: its name, or its address where it
+/// hides it.
+pub fn router_words(m: &SdrMetrics, n: &PathNetwork) -> String {
+    router_name(m, n).unwrap_or_else(|| m.net.show_address(n.bssid, false, None))
+}
+
 fn testimony(m: &SdrMetrics, clock: Clock) -> Testimony {
     Testimony::resolve(
         m,
@@ -525,6 +798,132 @@ mod tests {
             .readings
             .frames
             .is_empty());
+    }
+
+    /// The Paths view on channel 11, `p` what its worker left.
+    fn on_paths(p: crate::state::paths::Paths) -> SdrMetrics {
+        let mut m = SdrMetrics::fixture().streaming();
+        m.show_view("wifi_room", "wifi_paths");
+        m.net.mode = crate::state::NetMode::Lock;
+        m.radio.frequency = 2_462_000_000;
+        m.net.wifi.channel = Some(11);
+        for n in &p.networks {
+            m.net.address_book.number(n.bssid);
+        }
+        m.net.wifi.paths = p;
+        m
+    }
+
+    fn followed(seconds: u64) -> SdrMetrics {
+        on_paths(crate::signal::net::paths::sample(
+            seconds,
+            |_| 0.3,
+            |_| true,
+        ))
+    }
+
+    #[test]
+    fn a_followed_path_has_every_reading() {
+        let g = paths(&followed(20), clock(), None).readings;
+        assert_eq!(g.channel, Some(11));
+        let now = g.changing.value().expect("a figure").over_noise;
+        assert!((0.8..1.3).contains(&now), "{now}");
+        let from = g.picture.value().expect("a picture");
+        assert_eq!(from.kept_s_ago, 15);
+        assert!((from.change_db - from.noise_db).abs() < 3.0, "{from:?}");
+        assert_eq!(g.response.value().map(Vec::len), Some(42));
+        assert_eq!(g.seconds.len(), 20);
+        assert_eq!(g.seconds[4].difference_db, None, "the picture's own");
+        assert_eq!(g.seconds[5].difference_db.as_ref().map(Vec::len), Some(42));
+        let (a, b) = (&g.networks[0], &g.networks[1]);
+        assert_eq!(a.name.as_deref(), Some("Workbench"));
+        assert_eq!(
+            (a.address.as_str(), a.followed),
+            ("02:00:00:00:00:01", true)
+        );
+        assert_eq!((b.name.as_deref(), b.followed), (None, false));
+        assert_eq!(a.due.map(|d| d.round()), Some(49.0));
+        let later = paths(&followed(20), clock(), Some(16)).readings.seconds;
+        assert_eq!(
+            later.iter().map(|s| s.at_s).collect::<Vec<_>>(),
+            [17, 18, 19]
+        );
+    }
+
+    #[test]
+    fn each_silence_of_a_path_says_its_own_reason() {
+        let why = |m: &SdrMetrics| {
+            let g = paths(m, clock(), None).readings;
+            let all = [g.changing.absent(), g.picture.absent(), g.response.absent()];
+            assert!(all.iter().all(|a| *a == all[0]), "{all:?}");
+            all[0].expect("absent").to_string()
+        };
+        let mut m = followed(20);
+        m.net.mode = crate::state::NetMode::Survey;
+        assert_eq!(why(&m), "not locked on a Wi-Fi channel");
+        let mut m = followed(20);
+        m.net.wifi.refused = Some("too slow".into());
+        assert_eq!(why(&m), "too slow");
+        let empty = |listened_s| {
+            on_paths(crate::state::paths::Paths {
+                listened_s,
+                ..Default::default()
+            })
+        };
+        assert_eq!(why(&empty(9.0)), "listening for 802.11b beacons");
+        assert!(why(&empty(10.0)).contains("beacons in OFDM is not read yet"));
+        let gone = crate::signal::net::paths::sample(30, |_| 0.3, |s| s < 18.0);
+        assert_eq!(why(&on_paths(gone)), "no beacon from this router for 12 s");
+    }
+
+    /// A router just gone has no figure for now, a while before it is
+    /// called silent, and its old seconds stand as they were.
+    #[test]
+    fn a_router_just_gone_has_no_now() {
+        let p = crate::signal::net::paths::sample(24, |_| 0.3, |s| s < 18.0);
+        let g = paths(&on_paths(p), clock(), None).readings;
+        assert_eq!(
+            g.changing.absent(),
+            Some("0 beacons read of 49 due in the last 5 s")
+        );
+        assert_eq!(g.picture.absent(), Some("no beacon in the last second"));
+        assert_eq!(g.response.absent(), Some("no beacon in the last second"));
+        assert!(g.seconds[16].over_noise.is_some());
+    }
+
+    #[test]
+    fn a_path_not_measured_yet_says_what_it_waits_for() {
+        let g = paths(&followed(2), clock(), None).readings;
+        assert_eq!(
+            g.changing.absent(),
+            Some("measuring: a figure needs 20 pairs of beacons")
+        );
+        let why = g.picture.absent().unwrap();
+        assert!(why.starts_with("keeping a picture: 2 s of 5"), "{why}");
+        let p = crate::signal::net::paths::sample(
+            20,
+            |_| 0.3,
+            |s| ((s * 10.0) as u64).is_multiple_of(4),
+        );
+        let g = paths(&on_paths(p), clock(), None).readings;
+        let why = g.changing.absent().unwrap();
+        assert!(why.contains("beacons read of 49 due"), "{why}");
+    }
+
+    /// No name and no address leaves in the masked mode, in any field.
+    #[test]
+    fn a_masked_name_is_masked_in_the_record() {
+        let mut m = followed(20);
+        m.net.address_display = crate::state::AddressDisplay::Masked;
+        let said = serde_json::to_string(&paths(&m, clock(), None)).unwrap();
+        assert!(
+            !said.contains("Workbench") && !said.contains("02:00"),
+            "{said}"
+        );
+        assert!(
+            said.contains("name, 9 chars") && said.contains("#1"),
+            "{said}"
+        );
     }
 
     /// Another channel's frame is only how far off it is and its kind.

@@ -23,6 +23,7 @@ pub mod ft8;
 pub mod iq;
 pub mod occupancy;
 pub mod provenance;
+pub mod wifi_paths;
 
 use std::path::PathBuf;
 
@@ -38,7 +39,8 @@ pub struct Written {
 
 /// Write every body of the NET section: the band, the census, the BLE
 /// packets, the frame error curve, the classic hits and the LE Coded
-/// packets.
+/// packets. On the view that follows a router's path, that path alone:
+/// nothing the others are written from is measured there.
 ///
 /// **Two files, one header, one destination answer.** The bodies know nothing
 /// about each other; what they share is the part built to be shared. A body that
@@ -52,6 +54,18 @@ pub fn net_section(
     unix_secs: i64,
     writer: &str,
 ) -> Vec<Result<Written, String>> {
+    if state.mode.net.wifi_paths {
+        return vec![one(
+            state,
+            dir,
+            unix_secs,
+            writer,
+            "wifi-paths",
+            &wifi_paths::header(state),
+            wifi_paths::rows(state),
+            Some(wifi_paths::note(state)),
+        )];
+    }
     let occupancy = match occupancy::rows(state) {
         Ok(rows) => (rows, None),
         Err(why) => (Vec::new(), Some(why)),
@@ -265,6 +279,21 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    /// On the Paths view the path is written, and nothing else.
+    #[test]
+    fn the_paths_view_exports_its_path_alone() {
+        let dir = scratch();
+        let mut m = SdrMetrics::fixture().streaming();
+        m.show_view("wifi_room", "wifi_paths");
+        m.net.wifi.paths = crate::signal::net::paths::sample(12, |_| 0.3, |_| true);
+        let out = net_section(&m, &dir, 1_788_632_561, "sdrtop 0.0.0");
+        assert_eq!(out.len(), 1);
+        let w = out[0].as_ref().unwrap();
+        assert!(w.path.ends_with("wifi-paths-20260905-182241.csv"));
+        assert_eq!(w.rows, 12);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// **The seam, demonstrated.** Bodies that know nothing about each other

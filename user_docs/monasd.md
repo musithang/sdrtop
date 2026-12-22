@@ -74,7 +74,7 @@ script and the person at the terminal mean the same thing by `net_survey`:
 
 `spectrum` (the default), `net`, `net_survey`, `net_ble`, `net_census`,
 `net_connection`, `net_coded`, `net_bt`, `net_piconet`, `net_bench`,
-`wifi_survey`, `wifi_frames`, `wifi_airtime`, `radio_pocsag`, `radio_ft8`,
+`wifi_survey`, `wifi_frames`, `wifi_airtime`, `wifi_paths`, `radio_pocsag`, `radio_ft8`,
 `lab_ft8_signal`, `lab_ft8_band`, `lab_ft8_receiver`, `lab_signal`.
 
 A name it doesn't know is refused with that list. `lab_signal` is the one
@@ -134,11 +134,12 @@ can't fall behind it. The routes, in short:
 | `GET /v1/net/wifi/survey` | Channels 1 to 13 as the survey visits them: each one's busy share with its uncertainty, its airtime by family, and which channel is quietest, or why that can't be said yet |
 | `GET /v1/net/wifi/frames` | The Wi-Fi frames heard on the channel the radio sits on, newest first, worded as the Frames list words them (format, rate, length), with their airtime, gap, offset and SNR. Another channel's frame is only how far off it was, because nothing it said was read. `?since=N` the same way |
 | `GET /v1/net/wifi/airtime` | The locked channel's airtime: its share of the time, who spent it at which rate, and the rhythm of the gaps between frames |
+| `GET /v1/net/wifi/paths` | The path from one router to the antenna, read from its 802.11b beacons in the `wifi_paths` mode: how much it is changing now, how far it is from a picture kept earlier, and each second of the last five minutes with the difference at each of 42 tones. It follows the router it hears most; `path_router` picks another and `path_picture` keeps a new picture. `?since=N` sends only the seconds after second `N` |
 | `POST /v1/recording` | Start a SigMF recording, answered like a command; `{"seconds": 30, "gigabytes": 2}` in place of the config's limits if you like |
 | `POST /v1/recording/stop` | Stop it, keeping every block already captured |
 | `GET /v1/recordings` | The recordings in the recordings folder, and which one is being written |
 | `GET /v1/recordings/{name}` | One recording's `.sigmf-meta`: what it holds, where samples are missing and why, how it ended |
-| `POST /v1/export` | Write the CSV export of what the current mode computes into the same folder: the six 2.4 GHz files in a NET mode, the FT8 decodes in `radio_ft8`. Answered with each file's name and its rows |
+| `POST /v1/export` | Write the CSV export of what the current mode computes into the same folder: the six 2.4 GHz files in a NET mode, the path's seconds in `wifi_paths`, the FT8 decodes in `radio_ft8`. Answered with each file's name and its rows |
 
 How much of what is heard gets shown is yours to say, the same switches the
 terminal has: addresses in full, by registrant or masked, and pager text or

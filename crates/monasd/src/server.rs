@@ -149,6 +149,7 @@ pub fn router(access: Access) -> Router {
         .route("/v1/net/wifi/survey", get(wifi_survey))
         .route("/v1/net/wifi/frames", get(wifi_frames))
         .route("/v1/net/wifi/airtime", get(wifi_airtime))
+        .route("/v1/net/wifi/paths", get(wifi_paths))
         .route("/v1/recording", post(recording_start))
         .route("/v1/recording/stop", post(recording_stop))
         .route("/v1/recordings", get(recordings))
@@ -593,6 +594,22 @@ async fn wifi_airtime(
     Json(crate::engine::view::wifi::airtime(
         &state,
         crate::engine::view::Clock::now(),
+    ))
+}
+
+/// The path from one router to the antenna, read from its 802.11b beacons:
+/// how much it is changing now, how far it is from the picture kept, and
+/// each second of the last five minutes. `?since=N` sends only the seconds
+/// after second `N`.
+async fn wifi_paths(
+    State(access): State<Access>,
+    Query(q): Query<Since>,
+) -> Json<crate::engine::view::Group<crate::engine::view::wifi::Paths>> {
+    let state = access.engine.snapshot();
+    Json(crate::engine::view::wifi::paths(
+        &state,
+        crate::engine::view::Clock::now(),
+        q.since,
     ))
 }
 
@@ -1223,6 +1240,12 @@ mod tests {
             air["share"]["absent"], "not locked on a Wi-Fi channel",
             "{air}"
         );
+        let (_, path) = ask(app.clone(), get("/v1/net/wifi/paths?since=3")).await;
+        assert_eq!(
+            path["changing"]["absent"], "not locked on a Wi-Fi channel",
+            "{path}"
+        );
+        assert_eq!(path["tones_mhz"].as_array().map(Vec::len), Some(42));
         let (_, coded) = ask(app, get("/v1/net/coded")).await;
         assert!(
             coded["note"]
