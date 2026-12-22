@@ -56,7 +56,7 @@ pub(super) fn path_silence(state: &SdrMetrics) -> Option<Silence> {
     let (head, keys) = match none {
         NoPath::Listening => ("LISTENING", vec![("A few seconds.", false)]),
         NoPath::Silent(_) => (
-            "ROUTER SILENT",
+            "ROUTER NOT READ",
             vec![("n", true), (" follows the next one.", false)],
         ),
         _ => ("NO 802.11b BEACON", step),
@@ -310,8 +310,8 @@ mod tests {
             let l = screen(&m, w, h);
             for said in [
                 "Workbench \u{b7} 1 of 2 \u{b7} channel 11",
-                "\u{d7} noise, changing now",
-                "over the last 5 s",
+                "STEADY NOW",
+                "\u{d7} noise over the last 5 s",
                 "noise alone",
                 "-40 s",
                 "Against the kept picture",

@@ -12,12 +12,17 @@
 //! On a wide screen it is a column ([`NetWifiPathCardPanel`]); on a narrow
 //! one two lines and the strip, on top ([`NetWifiPathLinePanel`]).
 
-use ratatui::{buffer::Buffer, layout::Rect, style::Style, Frame};
+use ratatui::{
+    buffer::Buffer,
+    layout::Rect,
+    style::{Color, Style},
+    Frame,
+};
 
 use super::path::{bold, path_silence, whose, CARD_FROM, GUTTER, TALL};
 use super::put;
 use crate::engine::view::wifi::no_figure;
-use crate::state::paths::{PathSecond, Paths, Picture, WINDOW_S};
+use crate::state::paths::{PathSecond, Paths, Picture, CHANGING_OVER, WINDOW_S};
 use crate::state::SdrMetrics;
 use crate::ui::panel::{FeedSpan, Panel, PanelChrome, Staleness};
 use crate::ui::widgets::bigdigits;
@@ -56,6 +61,15 @@ fn wrapped(text: &str, width: usize) -> Vec<String> {
         }
     }
     lines
+}
+
+/// What the figure says of now, and its ink. Of now only: a path that
+/// changed once and stayed is steady, and the map shows how far it is.
+fn said(s: &PathSecond, theme: &crate::Theme) -> Option<(&'static str, Color)> {
+    s.changing().map(|changing| match changing {
+        true => ("CHANGING NOW", theme.status_warn),
+        false => ("STEADY NOW", theme.status_ok),
+    })
 }
 
 /// What stands where the figure would.
@@ -105,9 +119,13 @@ fn strip(buf: &mut Buffer, area: Rect, p: &Paths, theme: &crate::Theme) {
         let ago = STRIP_S * (1.0 - (f64::from(x) + 0.5) / f64::from(width));
         let back = ago as usize;
         let second = p.seconds.len().checked_sub(1 + back);
-        let Some(v) = second.and_then(|i| p.seconds[i].over_noise) else {
+        let Some(second) = second.map(|i| &p.seconds[i]) else {
             continue;
         };
+        let Some(v) = second.over_noise else {
+            continue;
+        };
+        let ink = said(second, theme).map_or(theme.value, |(_, ink)| ink);
         // One eighth at the least: a figure under the scale is a figure.
         let tall = (eighths(v).round() as u16).max(1);
         for r in 0..rows {
@@ -119,7 +137,7 @@ fn strip(buf: &mut Buffer, area: Rect, p: &Paths, theme: &crate::Theme) {
                 '\u{2581}', '\u{2582}', '\u{2583}', '\u{2584}', '\u{2585}', '\u{2586}', '\u{2587}',
                 '\u{2588}',
             ][usize::from(here) - 1];
-            let ink = Style::default().fg(theme.net_wifi);
+            let ink = Style::default().fg(ink);
             put(
                 buf,
                 x0 + x,
@@ -186,8 +204,9 @@ fn card(buf: &mut Buffer, area: Rect, state: &SdrMetrics, theme: &crate::Theme) 
     let p = &state.net.wifi.paths;
     let last = p.seconds.back().map(|s| s.as_ref());
     let mut y = area.y;
-    match last.and_then(|s| s.over_noise) {
-        Some(v) => {
+    let now = last.and_then(|s| s.over_noise.zip(said(s, theme)));
+    match now {
+        Some((v, (word, ink))) => {
             let digits = over(v);
             let mut end = area.x;
             for r in 0..3 {
@@ -195,10 +214,11 @@ fn card(buf: &mut Buffer, area: Rect, state: &SdrMetrics, theme: &crate::Theme) 
                 let at = y + r as u16;
                 end = put(buf, area.x + 1, at, &row.join(" "), bold(theme.value), area);
             }
-            put(buf, end + 2, y, "\u{d7} noise, changing now", value, area);
-            let over = format!("over the last {WINDOW_S:.0} s");
-            put(buf, end + 2, y + 1, &over, label, area);
-            put(buf, end + 2, y + 2, "1: a path that stays", label, area);
+            put(buf, end + 2, y, word, bold(ink), area);
+            let over = format!("\u{d7} noise over the last {WINDOW_S:.0} s");
+            put(buf, end + 2, y + 1, &over, value, area);
+            let steady = format!("steady up to {CHANGING_OVER}");
+            put(buf, end + 2, y + 2, &steady, label, area);
         }
         None => {
             put(buf, area.x + 1, y, head(p), bold(theme.value), area);
@@ -275,11 +295,13 @@ fn lines(buf: &mut Buffer, area: Rect, state: &SdrMetrics, theme: &crate::Theme)
     }
     let p = &state.net.wifi.paths;
     let last = p.seconds.back().map(|s| s.as_ref());
-    match last.and_then(|s| s.over_noise) {
-        Some(v) => {
-            let said = format!("{} \u{d7} noise", over(v));
-            let x = put(buf, area.x + 1, area.y, &said, bold(theme.value), area);
-            let rest = format!(", changing now, over the last {WINDOW_S:.0} s");
+    let now = last.and_then(|s| s.over_noise.zip(said(s, theme)));
+    match now {
+        Some((v, (word, ink))) => {
+            let x = put(buf, area.x + 1, area.y, word, bold(ink), area);
+            let figure = format!("{} \u{d7} noise", over(v));
+            let x = put(buf, x + 2, area.y, &figure, bold(theme.value), area);
+            let rest = format!(" over the last {WINDOW_S:.0} s, steady up to {CHANGING_OVER}");
             put(buf, x, area.y, &rest, label, area);
         }
         None => {
@@ -394,7 +416,7 @@ mod tests {
     use super::super::path::on_paths;
     use super::*;
     use crate::signal::net::paths::sample;
-    use crate::ui::fixture::draw;
+    use crate::ui::fixture::{draw, draw_buffer};
 
     fn card_of(m: &SdrMetrics) -> String {
         draw(NetWifiPathCardPanel, CARD_WIDTH, 32, m).join("\n")
@@ -404,15 +426,15 @@ mod tests {
         draw(NetWifiPathLinePanel, 100, 8, m).join("\n")
     }
 
-    /// Everything the card says, whole at its one width, and no word on
-    /// whether the path moves: only the figure.
+    /// Everything the card says, whole at its one width.
     #[test]
     fn the_card_says_now_and_since_apart() {
         let m = on_paths(sample(47, |_| 0.3, |_| true));
         let l = card_of(&m);
         for said in [
-            "\u{d7} noise, changing now",
-            "over the last 5 s",
+            "STEADY NOW",
+            "\u{d7} noise over the last 5 s",
+            "steady up to 1.35",
             "SINCE THE KEPT PICTURE",
             "dB of its power",
             "42 s ago  k anew",
@@ -427,12 +449,18 @@ mod tests {
         assert!(l.contains('\u{2586}') || l.contains('\u{2587}'), "{l}");
         // A short screen's card keeps every figure and gives up the words.
         let l = draw(NetWifiPathCardPanel, CARD_WIDTH, FIGURES + 2, &m).join("\n");
-        for said in ["changing now", "now", "difference", "k anew", "over 70 ns"] {
+        for said in [
+            "STEADY NOW",
+            "steady up to",
+            "difference",
+            "k anew",
+            "over 70 ns",
+        ] {
             assert!(l.contains(said), "no '{said}':\n{l}");
         }
         assert!(!l.contains("The whole way"), "{l}");
         let l = line_of(&m);
-        for said in ["\u{d7} noise, changing now", "noise alone", "tone SNR"] {
+        for said in ["STEADY NOW", "\u{d7} noise", "noise alone", "tone SNR"] {
             assert!(l.contains(said), "no '{said}':\n{l}");
         }
     }
@@ -447,7 +475,7 @@ mod tests {
                 l.contains("0 beacons read of 49 due in the last 5 s"),
                 "{l}"
             );
-            assert!(!l.contains("changing now"), "{l}");
+            assert!(!l.contains("CHANGING") && !l.contains("STEADY"), "{l}");
         }
         let m = on_paths(sample(2, |_| 0.3, |_| true));
         assert!(card_of(&m).contains("MEASURING"));
@@ -475,6 +503,30 @@ mod tests {
         assert_eq!(floor[55], '\u{2588}', "{l:#?}");
         assert!(row(4)[36] == ' ' || row(4)[36] == '\u{b7}', "{l:#?}");
         assert!(!" \u{b7}".contains(row(4)[55]), "{l:#?}");
+    }
+
+    /// The word follows the figure back to steady, and the strip keeps what
+    /// each second was: stepped once and stayed is steady now.
+    #[test]
+    fn the_word_is_of_now_and_the_strip_of_each_second() {
+        let theme = crate::Theme::sdr();
+        let walked = |s: f64| {
+            if (10.0..20.0).contains(&s) {
+                4.0 * s
+            } else {
+                1.0
+            }
+        };
+        let l = card_of(&on_paths(sample(20, walked, |_| true)));
+        assert!(l.contains("CHANGING NOW") && !l.contains("STEADY"), "{l}");
+        let m = on_paths(sample(40, walked, |_| true));
+        for l in [card_of(&m), line_of(&m)] {
+            assert!(l.contains("STEADY NOW") && !l.contains("CHANGING"), "{l}");
+        }
+        let b = draw_buffer(NetWifiPathLinePanel, 60 + GUTTER + 2, 10, &m);
+        let ink = |ago: u16| b[(1 + GUTTER + 60 - ago, 7)].fg;
+        assert_eq!(ink(2), theme.status_ok);
+        assert_eq!(ink(24), theme.status_warn);
     }
 
     #[test]

@@ -1519,7 +1519,7 @@ A network heard to beacon in 802.11b.
 | `interval_ms` | number or null | How often it says it sends a beacon. |
 | `beacons` | integer | Its beacons read over the last 5 s, and how many were due. |
 | `due` | number or null |  |
-| `silent_s` | number | Since its last one. |
+| `silent_s` | number | Since the last one read: it may be gone, or too weak to read. |
 
 ### Changing
 
@@ -1528,6 +1528,7 @@ How much the path is changing now.
 | Field | Type | |
 |---|---|---|
 | `over_noise` | number | Each beacon against the one 0.3 s before it, in units of what noise alone gives: about 1 for a path that stays. The median over the last `window_s`. |
+| `changing` | boolean | `over_noise` is over 1.35. No room that stayed was, and every one somebody walked in, in the takes that was judged on. |
 | `window_s` | number |  |
 
 ### FromPicture
@@ -1561,6 +1562,7 @@ One second of the path.
 | `beacons` | integer |  |
 | `gap` | boolean | The feed lost samples in it. |
 | `over_noise` | number or null |  |
+| `changing` | boolean or null | `over_noise` is over 1.35; none where there is no figure. |
 | `tone_snr_db` | number or null | One beacon's tones over the noise on them. |
 | `change_db` | number or null |  |
 | `noise_db` | number or null |  |

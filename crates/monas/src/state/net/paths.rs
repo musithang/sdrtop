@@ -26,6 +26,14 @@ pub const PICTURE_MIN: usize = 25;
 /// [`WINDOW_S`] holds at the usual ten a second.
 pub const PAIRS_MIN: usize = 20;
 
+/// Over this the path is changing now, up to it it stays.
+///
+/// **Fixed before the takes it was judged on**, a HackRF One on channel 11
+/// and a router a wall away, in windows of [`WINDOW_S`]: of 48 with the room
+/// empty or somebody sitting in it, none was over (0.98 to 1.30); of 24 with
+/// somebody walking in it, all were (3.17 to 12.97).
+pub const CHANGING_OVER: f64 = 1.35;
+
 /// How long without a beacon before a network counts as silent.
 pub const SILENT_S: f64 = 10.0;
 
@@ -75,6 +83,14 @@ pub struct PathSecond {
     pub tone_snr_db: Option<f64>,
     /// Against the kept picture; `None` with no beacon or no picture.
     pub since: Option<Since>,
+}
+
+impl PathSecond {
+    /// Whether the path was changing over the [`WINDOW_S`] that end here.
+    /// `None` where there is no figure to say it from.
+    pub fn changing(&self) -> Option<bool> {
+        self.over_noise.map(|v| v > CHANGING_OVER)
+    }
 }
 
 /// How far a second is from the kept picture.
@@ -139,5 +155,25 @@ impl Paths {
         let next = at.map_or(0, |i| (i + 1) % self.networks.len().max(1));
         let next = self.networks.get(next)?.bssid;
         (Some(next) != now).then_some(next)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn changing_is_said_over_the_threshold_only_and_never_without_a_figure() {
+        let second = |over_noise| PathSecond {
+            at: 0,
+            beacons: 10,
+            gap: false,
+            over_noise,
+            tone_snr_db: None,
+            since: None,
+        };
+        assert_eq!(second(Some(CHANGING_OVER)).changing(), Some(false));
+        assert_eq!(second(Some(CHANGING_OVER + 0.01)).changing(), Some(true));
+        assert_eq!(second(None).changing(), None);
     }
 }

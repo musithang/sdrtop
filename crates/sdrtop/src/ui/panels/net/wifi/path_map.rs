@@ -217,7 +217,7 @@ mod tests {
         let gone = on_paths(sample(30, |_| 0.3, |s| s < 15.0));
         let l = said(&gone);
         assert!(
-            l.contains("ROUTER SILENT") && l.contains("n follows"),
+            l.contains("ROUTER NOT READ") && l.contains("too weak to read."),
             "{l}"
         );
         let empty = |listened_s| {

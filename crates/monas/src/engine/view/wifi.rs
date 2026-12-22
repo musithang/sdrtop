@@ -498,7 +498,7 @@ pub struct Router {
     /// Its beacons read over the last 5 s, and how many were due.
     pub beacons: u16,
     pub due: Option<f64>,
-    /// Since its last one.
+    /// Since the last one read: it may be gone, or too weak to read.
     pub silent_s: f64,
 }
 
@@ -509,6 +509,9 @@ pub struct Changing {
     /// alone gives: about 1 for a path that stays. The median over the last
     /// `window_s`.
     pub over_noise: f64,
+    /// `over_noise` is over 1.35. No room that stayed was, and every one
+    /// somebody walked in, in the takes that was judged on.
+    pub changing: bool,
     pub window_s: f64,
 }
 
@@ -543,6 +546,8 @@ pub struct PathSecond {
     /// The feed lost samples in it.
     pub gap: bool,
     pub over_noise: Option<f64>,
+    /// `over_noise` is over 1.35; none where there is no figure.
+    pub changing: Option<bool>,
     /// One beacon's tones over the noise on them.
     pub tone_snr_db: Option<f64>,
     pub change_db: Option<f64>,
@@ -593,9 +598,11 @@ impl NoPath {
             NoPath::NotRunning(why) => why.clone(),
             NoPath::Listening => "listening for 802.11b beacons".to_string(),
             NoPath::NoBeacon => format!(
-                "no 802.11b beacon in {SILENT_S:.0} s; a router that beacons in OFDM is not read yet"
+                "no 802.11b beacon read in {SILENT_S:.0} s; a router that beacons in OFDM is not read yet"
             ),
-            NoPath::Silent(s) => format!("no beacon from this router for {s:.0} s"),
+            NoPath::Silent(s) => {
+                format!("no beacon of this router read for {s:.0} s: gone, or too weak to read")
+            },
         }
     }
 }
@@ -699,10 +706,12 @@ pub fn paths(m: &SdrMetrics, clock: Clock, since: Option<u64>) -> Group<Paths> {
                 .collect(),
             changing: or(
                 &none,
-                last.and_then(|s| s.over_noise).map(|over_noise| Changing {
-                    over_noise,
-                    window_s: WINDOW_S,
-                }),
+                last.and_then(|s| s.over_noise.zip(s.changing()))
+                    .map(|(over_noise, changing)| Changing {
+                        over_noise,
+                        changing,
+                        window_s: WINDOW_S,
+                    }),
                 || no_figure(p),
             ),
             picture: or(&none, picture, || match p.picture {
@@ -726,6 +735,7 @@ pub fn paths(m: &SdrMetrics, clock: Clock, since: Option<u64>) -> Group<Paths> {
                     beacons: s.beacons,
                     gap: s.gap,
                     over_noise: s.over_noise,
+                    changing: s.changing(),
                     tone_snr_db: s.tone_snr_db,
                     change_db: s.since.as_ref().map(|c| c.change_db),
                     noise_db: s.since.as_ref().map(|c| c.noise_db),
@@ -873,7 +883,10 @@ mod tests {
         assert_eq!(why(&empty(9.0)), "listening for 802.11b beacons");
         assert!(why(&empty(10.0)).contains("beacons in OFDM is not read yet"));
         let gone = crate::signal::net::paths::sample(30, |_| 0.3, |s| s < 18.0);
-        assert_eq!(why(&on_paths(gone)), "no beacon from this router for 12 s");
+        assert_eq!(
+            why(&on_paths(gone)),
+            "no beacon of this router read for 12 s: gone, or too weak to read"
+        );
     }
 
     /// A router just gone has no figure for now, a while before it is
