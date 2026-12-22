@@ -370,6 +370,13 @@ publishes nothing, names it, and points here.
    cargo publish -p monasd --locked      # and then any program that is new
    ```
 
+   A newborn whose *tests* lean on another crate of ours has a subtler curse:
+   it is refused for want of a sibling at the new number, and the sibling
+   waits for a workflow that waits for the newborn. Name that sibling by
+   `path` alone under `[dev-dependencies]`, with no version, and cargo leaves
+   it out of the offering. `cargo publish -p NAME --dry-run` tells you
+   beforehand, for free.
+
    A crate offered before one it depends on is refused by crates.io, which is
    at least a refusal you can undo by doing it in the right order.
 

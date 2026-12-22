@@ -12,12 +12,17 @@ field falls back to a default rather than refusing to start.
 
 ## [Unreleased]
 
+## [0.8.5] - 2026-12-22
+
+Aircraft: an ADS-B receiver of sdrtop's own at 1090 MHz, and a screen that draws the sky as you see it from where you stand, every aircraft where to look for it. It was tried on live traffic, and checked against dump1090 on a public recording and in simulation. Config files carry over unchanged.
+
 ### Added
 
-- Radio › Aircraft › ADS-B: the aircraft overhead from sdrtop's own 1090 MHz receiver, drawn on the sky where to look for them from your station, with the sun, the aerial's horizon as heard, a north-up map with the nearby airports, each aircraft's pass ordered by when it comes closest, and the chosen aircraft's card. Runs at 2.5 MS/s on a radio that offers it.
-- The ADS-B screen's keys: `↑` `↓` choose an aircraft, `←` `→` turn the sky 45°, `z` steps the map's range from 25 to 400 km; a click on an aircraft chooses it.
+- Radio › Aircraft › ADS-B: the aircraft overhead on the unrolled horizon, where to look for each from your station, with the sun and the aerial's horizon as heard; a north-up map with the nearby airports; each aircraft's pass, ordered by who comes closest next; and a card for the chosen one, every value with its age. It needs a radio that gives IQ samples, reaches 1090 MHz and offers 2.5 MS/s, and your position under Options › Station.
+- The screen's keys: `↑` `↓` choose an aircraft, `←` `→` turn the sky 45°, `z` steps the map from 25 to 400 km; a click on an aircraft chooses it.
+- The receiver reads DF17 frames: callsign, altitude, speed, course, climb and airborne position. A frame is kept only when its checksum is right, with no bit repaired, and an aircraft is listed from its second frame. Replies to a radar (with the squawk), DF18 and positions on the ground are not read.
 - monasd: `GET /v1/adsb` and `--mode radio_adsb`.
-- The ADS-B work started from @kajoty's 1090 MHz receiver (#22); its reference frame, its modulated test frame and its DC-leakage case carry on in the new receiver's tests.
+- The `monas-adsb` crate, the decoder on its own. The ADS-B work started from @kajoty's 1090 MHz receiver (#22); its reference frame, its modulated test frame and its DC-leakage case carry on in the new receiver's tests.
 
 ## [0.8.4] - 2026-12-15
 
@@ -1686,7 +1691,8 @@ sdrtop stopped being a one-radio program.
   image rejection ratio, wavelength and antenna metrics.
 - Config file with atomic save on quit, and the CLI flags that override it.
 
-[Unreleased]: https://github.com/musithang/sdrtop/compare/v0.8.4...HEAD
+[Unreleased]: https://github.com/musithang/sdrtop/compare/v0.8.5...HEAD
+[0.8.5]: https://github.com/musithang/sdrtop/compare/v0.8.4...v0.8.5
 [0.8.4]: https://github.com/musithang/sdrtop/compare/v0.8.3...v0.8.4
 [0.8.3]: https://github.com/musithang/sdrtop/compare/v0.8.2...v0.8.3
 [0.8.2]: https://github.com/musithang/sdrtop/compare/v0.8.1...v0.8.2

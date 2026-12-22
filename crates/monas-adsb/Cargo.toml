@@ -21,6 +21,8 @@ testing = ["dep:num-complex"]
 num-complex = { workspace = true, optional = true }
 
 [dev-dependencies]
-monas-dsp = { workspace = true, features = ["testing"] }
+# By path alone, so the published manifest leaves it out: this crate's first
+# version goes up by hand, before the `monas-dsp` of the same number is there.
+monas-dsp = { path = "../monas-dsp", features = ["testing"] }
 num-complex.workspace = true
 serde_json.workspace = true
