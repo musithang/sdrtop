@@ -302,8 +302,34 @@ fn chips_at(hz: f64) -> f64 {
 }
 
 impl Response {
+    /// The mean of `all`, each laid on `on` first, as [`change`] lays it: two
+    /// frames' phase and delay are never comparable. `None` where there is
+    /// none, or one that is no number.
+    pub fn mean(on: &Response, all: &[Response]) -> Option<Response> {
+        let mut tones = [Complex::default(); TONES];
+        let mut variance = 0.0;
+        for r in all {
+            let (laid, gain) = lay(on, r);
+            for (sum, z) in tones.iter_mut().zip(laid) {
+                *sum += z;
+            }
+            variance += gain * r.variance;
+        }
+        let n = all.len() as f64;
+        let mean = Response {
+            tones: tones.map(|z| z / n),
+            variance: variance / (n * n),
+        };
+        (mean.power().is_finite() && mean.variance.is_finite()).then_some(mean)
+    }
+
     fn power(&self) -> f64 {
         self.tones.iter().map(|z| z.norm_sqr()).sum()
+    }
+
+    /// The tones' mean power over the noise on them, in dB.
+    pub fn tone_snr_db(&self) -> f64 {
+        10.0 * (self.power() / TONES as f64 / self.variance).log10()
     }
 
     /// Each tone's level in dB against the mean of them, the chips' own
@@ -364,6 +390,20 @@ pub fn change(from: &Response, to: &Response) -> Option<Change> {
         noise: free * (from.variance + gain * to.variance) / power,
     };
     (change.power.is_finite() && change.noise.is_finite() && change.noise > 0.0).then_some(change)
+}
+
+/// How much stronger or weaker `to` is than `from` on each tone, in dB, once
+/// laid on it as [`change`] lays it. `None` where noise leaves more than 3 dB.
+pub fn difference(from: &Response, to: &Response) -> [Option<Uncertain>; TONES] {
+    let (laid, gain) = lay(from, to);
+    std::array::from_fn(|i| {
+        let (a, b) = (from.tones[i].norm_sqr(), laid[i].norm_sqr());
+        // Half of each complex tone's variance lies along it.
+        let share = (from.variance / a + gain * to.variance / b) / 2.0;
+        let sigma = 20.0 / std::f64::consts::LN_10 * share.sqrt();
+        let level = 10.0 * (b / a).log10();
+        (level.is_finite() && sigma <= LEVEL_SIGMA_MAX).then(|| Uncertain::from_sigma(level, sigma))
+    })
 }
 
 /// `to`'s tones laid on `from`'s by the best gain, phase and delay, and the
@@ -782,6 +822,99 @@ mod tests {
             ..good
         };
         assert_eq!(change(&exact, &exact), None);
+    }
+
+    #[test]
+    fn the_tones_snr_is_their_power_over_the_noise() {
+        let r = Response {
+            tones: [Complex::new(3.0, 4.0); TONES],
+            variance: 0.25,
+        };
+        assert!((r.tone_snr_db() - 20.0).abs() < 1e-9);
+    }
+
+    /// The mean of ten frames has the noise it states: a tenth of one's.
+    #[test]
+    fn ten_frames_have_a_tenth_of_ones_noise() {
+        let f = clean(270, Rate::M1, 40);
+        let on = heard(&f, 40.0, 41);
+        let all: Vec<Response> = (0..100).map(|i| heard(&f, 10.0, 300 + i)).collect();
+        let means: Vec<Response> = all
+            .chunks(10)
+            .map(|ten| Response::mean(&on, ten).expect("numbers"))
+            .collect();
+        let one = all.iter().map(|r| r.variance).sum::<f64>() / 100.0;
+        let ten = means.iter().map(|r| r.variance).sum::<f64>() / 10.0;
+        let share = ten / one;
+        assert!((0.08..0.12).contains(&share), "{share}");
+        let over: Vec<f64> = means
+            .windows(2)
+            .map(|p| change(&p[0], &p[1]).unwrap().over_noise())
+            .collect();
+        let over = over.iter().sum::<f64>() / over.len() as f64;
+        assert!((0.8..1.2).contains(&over), "{over}");
+    }
+
+    #[test]
+    fn a_mean_of_nothing_or_of_no_number_is_none() {
+        let r = heard(&clean(270, Rate::M1, 42), 20.0, 43);
+        assert_eq!(Response::mean(&r, &[]), None);
+        assert!(Response::mean(&r, std::slice::from_ref(&r)).is_some());
+        let mut bad = r.clone();
+        bad.tones[7].im = f64::NAN;
+        assert_eq!(Response::mean(&r, &[r.clone(), bad]), None);
+    }
+
+    #[test]
+    fn a_level_phase_or_delay_is_no_difference() {
+        let f = clean(270, Rate::M1, 44);
+        let (a, mut b) = (heard(&f, 20.0, 45), heard(&f, 20.0, 46));
+        for (i, z) in b.tones.iter_mut().enumerate() {
+            let turn = 1.0 - std::f64::consts::TAU * tone_hz(i) * 120e-9;
+            *z *= Complex::from_polar(3.0, turn);
+        }
+        b.variance *= 9.0;
+        for (i, d) in difference(&a, &b).iter().enumerate() {
+            let d = d.expect("vouched for at 20 dB");
+            assert!(d.value().abs() < 4.0 * d.sigma(), "tone {i}: {d:?}");
+        }
+    }
+
+    /// An echo raises the tones it meets in step and lowers the others, each
+    /// by what the two paths' sum says, up to the one gain a level is.
+    #[test]
+    fn an_echo_differs_where_it_should() {
+        let f = clean(270, Rate::M1, 47);
+        let bare = heard(&f, 40.0, 48);
+        let echo = Complex::from_polar(0.3, 0.7);
+        let (laid, _) = lay(&bare, &with_tap(&bare, 100.0, echo));
+        let got = difference(&bare, &heard(&echoed(&f, 2, echo), 25.0, 49));
+        let (mut most, mut least) = (0.0f64, 0.0f64);
+        for (i, d) in got.iter().enumerate() {
+            let d = d.expect("vouched for at 25 dB");
+            let want = 20.0 * (laid[i].norm() / bare.tones[i].norm()).log10();
+            let off = (d.value() - want).abs();
+            assert!(off < 4.0 * d.sigma() + 0.02, "tone {i}: {d:?} for {want}");
+            (most, least) = (most.max(want), least.min(want));
+        }
+        assert!(most > 0.5 && least < -0.5, "{least} to {most}");
+    }
+
+    #[test]
+    fn a_tone_lost_in_noise_has_no_difference() {
+        let f = clean(270, Rate::M1, 50);
+        let (a, b) = (heard(&f, 20.0, 51), heard(&f, 20.0, 52));
+        for (mut from, mut to) in [(a.clone(), b.clone()), (b, a)] {
+            assert!(difference(&from, &to).iter().all(Option::is_some));
+            from.tones[5] *= 1e-3;
+            assert!(difference(&from, &to)[5].is_none());
+            from.tones[5] *= 1e3;
+            to.tones[9] *= 1e-3;
+            let d = difference(&from, &to);
+            assert!(d[9].is_none() && d[5].is_some());
+            to.variance = f64::NAN;
+            assert!(difference(&from, &to).iter().all(Option::is_none));
+        }
     }
 
     /// **How far a recording's paths change, by hand** (`SDRTOP_REPLAY=path`,
