@@ -1,0 +1,26 @@
+# Is anything changing on the way from a router to the antenna? The path is
+# read from the router's 802.11b beacons, ten a second: how strong each of 42
+# tones arrives over the last second, and under it how far each is from a
+# picture kept earlier, a second a line with the newest on top. Beside them
+# the card: how much the path is changing now against what noise alone would
+# give, the same over the last minute, and how far it is from the picture as
+# a whole. Under 130 columns the card stands on top in two lines and its
+# strip, and on a short one of those the map keeps the rows. `n` follows the
+# next router, `k` keeps a new picture. It reads the channel the radio is
+# locked on. No Bluetooth receiver runs on it.
+
+section = "wifi_room"
+slot    = 1
+title   = "Paths"
+blurb   = "what changes between a router and you"
+about   = "The radio path from one router to your antenna, how much it is changing, and where."
+
+panels = [
+    { name = "header",             position = "top", height = 5 },
+    { name = "net_wifi_path_line", position = "top" },
+    { name = "net_wifi_path",      position = "body" },
+    { name = "net_wifi_path_map",  position = "body" },
+    { name = "net_wifi_path_card", position = "right", width_pct = 30 },
+    { name = "log",                position = "bottom", height = 5 },
+    { name = "footer",             position = "bottom" },
+]

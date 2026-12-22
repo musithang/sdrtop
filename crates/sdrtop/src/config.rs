@@ -151,6 +151,9 @@ pub struct ThemeConfig {
     pub wifi_dsss: Option<String>,
     pub wifi_other_channel: Option<String>,
     pub wifi_undecoded: Option<String>,
+    pub diff_more: Option<String>,
+    pub diff_less: Option<String>,
+    pub diff_none: Option<String>,
     pub pager_case: Option<String>,
     pub pager_edge: Option<String>,
     pub pager_bezel: Option<String>,
@@ -242,6 +245,9 @@ impl TuiConfig {
         apply!(wifi_dsss);
         apply!(wifi_other_channel);
         apply!(wifi_undecoded);
+        apply!(diff_more);
+        apply!(diff_less);
+        apply!(diff_none);
         apply!(pager_case);
         apply!(pager_edge);
         apply!(pager_bezel);
@@ -456,6 +462,7 @@ const BUILTIN_PRESETS: &[(&str, &str)] = &[
         "wifi_airtime",
         include_str!("config/presets/wifi_airtime.toml"),
     ),
+    ("wifi_paths", include_str!("config/presets/wifi_paths.toml")),
     (
         "micro_health",
         include_str!("config/presets/micro_health.toml"),
@@ -685,7 +692,7 @@ panels = [
         // This is what makes `parse_builtin`'s `expect` safe: the text is compiled
         // in, so it cannot differ between here and the shipped binary.
         let cfg = LayoutConfig::default_config();
-        assert_eq!(cfg.presets.len(), 43, "forty-three built-ins");
+        assert_eq!(cfg.presets.len(), 44, "forty-four built-ins");
         assert_eq!(cfg.active_preset, DEFAULT_PRESET);
         for (name, preset) in &cfg.presets {
             assert!(!preset.panels.is_empty(), "{name} lists no panels");
@@ -755,7 +762,7 @@ panels = [
             "a new name should be added"
         );
         assert_eq!(cfg.presets["nightwatch"].panels.len(), 3);
-        assert_eq!(cfg.presets.len(), 44, "added, not replaced");
+        assert_eq!(cfg.presets.len(), 45, "added, not replaced");
         // And every built-in is still there.
         assert!(cfg.presets.contains_key("lab_signal"));
         let _ = std::fs::remove_dir_all(&dir);
@@ -766,7 +773,7 @@ panels = [
         let dir = presets_dir_with("replace", &[("lab_iq", A_LAYOUT)]);
         let cfg = LayoutConfig::with_user_presets(&HashMap::new(), Some(&dir));
         assert_eq!(cfg.presets["lab_iq"].panels.len(), 3, "the file should win");
-        assert_eq!(cfg.presets.len(), 43, "replaced, not added");
+        assert_eq!(cfg.presets.len(), 44, "replaced, not added");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -825,8 +832,8 @@ panels = [
         assert!(!cfg.presets.contains_key("README"), "only .toml is read");
         assert_eq!(
             cfg.presets.len(),
-            44,
-            "forty-three built-ins plus the one good file"
+            45,
+            "forty-four built-ins plus the one good file"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -837,14 +844,14 @@ panels = [
             LayoutConfig::with_user_presets(&HashMap::new(), None)
                 .presets
                 .len(),
-            43
+            44
         );
         let missing = std::env::temp_dir().join("sdrtop-presets-that-do-not-exist");
         assert_eq!(
             LayoutConfig::with_user_presets(&HashMap::new(), Some(&missing))
                 .presets
                 .len(),
-            43
+            44
         );
     }
 

@@ -116,6 +116,13 @@ the way of the same key elsewhere:
 | `o` | Write the band, the census, the BLE packets, their error curve and the classic hits to files ([taking the data away](net-export.md)); on FT8, the decodes |
 | `←` `→` | Locked: the previous or next place this view listens. On Advertising and Census, advertising channel 37, 38, 39 and round again; under Wi-Fi, the next Wi-Fi channel, 1 to 13; elsewhere one block of the band along ([stepping](net-reading.md#stepping-while-locked)) |
 
+**On Paths** (Lab › Wi-Fi › 2.4 GHz › Room) two more, with no focus needed:
+
+| Key | On Paths |
+|-----|--------|
+| `n` | Follow the next router that beacons in 802.11b here, and round again |
+| `k` | Keep a new picture of the path to hold it against. It takes 5 seconds, and the map starts anew |
+
 **On the pager** (Radio › Pagers › POCSAG) its buttons work the moment the
 view is on screen, no focus needed, as a pager's do in the hand. On every
 other view these keys go on doing what they do there:

@@ -79,6 +79,9 @@ pub struct ThemeFile {
     pub wifi_other_channel: Option<String>,
     #[serde(default)]
     pub wifi_undecoded: Option<String>,
+    pub diff_more: Option<String>,
+    pub diff_less: Option<String>,
+    pub diff_none: Option<String>,
     /// The pager's colours. Optional for the same reason: absent, they are
     /// the theme's own (the case and bezel its `stale`, the edge its
     /// `border_dim`; the day display its `value` glass and `stale` ink, the
@@ -212,6 +215,9 @@ impl ThemeFile {
             wifi_dsss: ink("wifi_dsss", &self.wifi_dsss, nth(5))?,
             wifi_other_channel: ink("wifi_other_channel", &self.wifi_other_channel, hex!(label))?,
             wifi_undecoded: ink("wifi_undecoded", &self.wifi_undecoded, hex!(value))?,
+            diff_more: ink("diff_more", &self.diff_more, hex!(value_hi))?,
+            diff_less: ink("diff_less", &self.diff_less, hex!(border_accent))?,
+            diff_none: ink("diff_none", &self.diff_none, hex!(stale))?,
             pager_case: ink("pager_case", &self.pager_case, hex!(stale))?,
             pager_edge: ink("pager_edge", &self.pager_edge, hex!(border_dim))?,
             pager_bezel: ink("pager_bezel", &self.pager_bezel, hex!(stale))?,

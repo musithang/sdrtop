@@ -831,7 +831,7 @@ mod tests {
             ["Channel", "Room", "Network", "Transmitter"]
         );
         let later: Vec<bool> = groups.iter().map(|n| n.later).collect();
-        assert_eq!(later, [false, true, true, true]);
+        assert_eq!(later, [false, false, true, true]);
     }
 
     /// Every built-in preset the menu lists is in the Lab tree exactly once,
@@ -995,8 +995,8 @@ mod tests {
         let tree = builtins();
         let view = path_to(&tree, Tile::Lab, &["Receiver", "IQ balance"]);
         assert_eq!(tree.descend(Tile::Lab, &view), None);
-        let room = path_to(&tree, Tile::Lab, &["Wi-Fi", "2.4 GHz", "Room"]);
-        assert_eq!(tree.descend(Tile::Lab, &room), None);
+        let later = path_to(&tree, Tile::Lab, &["Wi-Fi", "2.4 GHz", "Network"]);
+        assert_eq!(tree.descend(Tile::Lab, &later), None);
         let top = path_to(&tree, Tile::Lab, &["Spectrum"]);
         assert_eq!(tree.ascend(Tile::Lab, &top), None);
     }
@@ -1065,9 +1065,9 @@ mod tests {
     #[test]
     fn a_later_group_comes_alive_with_its_first_view() {
         let mut presets = LayoutConfig::default_config().presets;
-        presets.insert("wifi_paths".into(), bare(Some("wifi_room"), Some(1)));
+        presets.insert("wifi_view".into(), bare(Some("wifi_network"), Some(1)));
         let tree = tree_of(&presets);
-        let room = path_to(&tree, Tile::Lab, &["Wi-Fi", "2.4 GHz", "Room"]);
+        let room = path_to(&tree, Tile::Lab, &["Wi-Fi", "2.4 GHz", "Network"]);
         let node = tree.node(Tile::Lab, &room).unwrap();
         assert!(!node.later);
         assert_eq!(node.view_count(), 1);
@@ -1161,9 +1161,12 @@ mod tests {
             // Still browsable: what exists is shown, it just does not open.
             assert!(tree.descend(Tile::Lab, &path).is_some(), "{area}");
         }
-        let later = path_to(&tree, Tile::Lab, &["Wi-Fi", "2.4 GHz", "Room"]);
-        let room = tree.node(Tile::Lab, &later).unwrap();
-        assert!(room.later && room.refused.is_none(), "later stays later");
+        let later = path_to(&tree, Tile::Lab, &["Wi-Fi", "2.4 GHz", "Network"]);
+        let network = tree.node(Tile::Lab, &later).unwrap();
+        assert!(
+            network.later && network.refused.is_none(),
+            "later stays later"
+        );
         let spectrum = path_to(&tree, Tile::Lab, &["Spectrum"]);
         assert!(tree.node(Tile::Lab, &spectrum).unwrap().refused.is_none());
     }

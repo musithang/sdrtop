@@ -408,6 +408,12 @@ screen. No two views share a title, and none is called what its group is.
 | `2` | Frames | `wifi_frames` | A capture at a time: the river of its air · its frames in time order, with their format, signalling, gap, airtime, offset and SNR · frames a second by format, and the selected frame field by field |
 | `3` | Airtime | `wifi_airtime` | A column a second, the busy share beside the frames' airtime by format · the ledger, a row a format and rate · the share of the time with its 1 sigma, and the rhythm of the gaps between frames |
 
+**Lab › Wi-Fi › 2.4 GHz › Room**
+
+| Key | Title | Preset | What's in it |
+|-----|-------|--------|--------------|
+| `1` | Paths | `wifi_paths` | The path from one router, tone by tone · how far each tone is from a picture kept earlier, a second a line · how much the path is changing now against noise alone, and over the last minute |
+
 **Lab › FT8** ([the FT8 Lab](radio-ft8.md#the-ft8-lab))
 
 | Key | Title | Preset | What's in it |

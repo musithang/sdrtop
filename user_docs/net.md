@@ -24,8 +24,8 @@ and the menu's card says why in one sentence; they just do not open.
 In the menu, NET is **Lab › Bluetooth › 2.4 GHz**: four groups, the band's
 overview first, each with its own numbers. The number is the key to press
 while you are in that group, so `Classic 2` is Classic's second view.
-**Lab › Wi-Fi › 2.4 GHz** sits beside it, and its first group, Channel, has
-the channel survey, Frames and Airtime. Both need a radio that reaches the
+**Lab › Wi-Fi › 2.4 GHz** sits beside it, its first group, Channel, has
+the channel survey, Frames and Airtime, and its second, Room, has Paths. Both need a radio that reaches the
 band; Wi-Fi also needs 20 Msps, a whole Wi-Fi channel, and is greyed, with
 the reason, on a radio that cannot sample that fast.
 
@@ -37,9 +37,10 @@ Bluetooth › 2.4 GHz
   Long range   1 Long-range devices
 Wi-Fi › 2.4 GHz
   Channel      1 Channel survey    2 Frames             3 Airtime
+  Room         1 Paths
 ```
 
-Twelve views, one question each:
+Thirteen views, one question each:
 
 | Key | View | The question it answers |
 |-----|------|--------------------------|
@@ -55,6 +56,7 @@ Twelve views, one question each:
 | `Channel 1` | **[Channel survey](net-wifi.md)** | Which Wi-Fi channel is busy, and which is quiet? |
 | `Channel 2` | **[Frames](net-wifi-frames.md)** | What is on this channel, frame by frame? |
 | `Channel 3` | **[Airtime](net-wifi-airtime.md)** | What is spending this channel's time? |
+| `Room 1` | **Paths** | Is anything changing between a router and my antenna? |
 
 The panels with controls announce them with a highlighted letter in the
 title; the full list is in [Keyboard Shortcuts](keys.md#net-panel-focus-modes).

@@ -299,8 +299,8 @@ mod tests {
     }
 
     /// The built-ins land in these sections, in order: the Lab's own, the
-    /// four Bluetooth groups, the band first among them, Wi-Fi's Channel, the
-    /// FT8 Lab, then the Radio tile's POCSAG, ADS-B, FT8, Listen and its five bands.
+    /// four Bluetooth groups, the band first among them, Wi-Fi's Channel and
+    /// Room, the FT8 Lab, then the Radio tile's POCSAG, ADS-B, FT8, Listen and its five bands.
     #[test]
     fn the_builtins_build_their_sections_in_order() {
         let menu = build(&LayoutConfig::default_config().presets);
@@ -317,6 +317,7 @@ mod tests {
                 "classic",
                 "coded",
                 "wifi_channel",
+                "wifi_room",
                 "ft8_lab",
                 "pocsag",
                 "adsb",
@@ -354,6 +355,7 @@ mod tests {
                 "classic",
                 "coded",
                 "wifi_channel",
+                "wifi_room",
                 "ft8_lab",
                 "pocsag",
                 "adsb",
@@ -395,6 +397,7 @@ mod tests {
                 ("classic", Some("Bluetooth")),
                 ("coded", Some("Bluetooth")),
                 ("wifi_channel", Some("Wi-Fi")),
+                ("wifi_room", Some("Wi-Fi")),
                 ("ft8_lab", None),
                 ("pocsag", None),
                 ("adsb", None),
@@ -494,7 +497,7 @@ mod tests {
             bare_preset(Some("wifi_channel"), Some(1)),
         );
         let menu = build(&presets);
-        for id in ["wifi_room", "wifi_network", "wifi_transmitter"] {
+        for id in ["wifi_network", "wifi_transmitter"] {
             assert!(menu.section(id).is_none(), "{id}");
         }
     }
@@ -628,6 +631,7 @@ mod tests {
                 "classic",
                 "coded",
                 "wifi_channel",
+                "wifi_room",
                 "ft8_lab",
                 "pocsag",
                 "adsb",

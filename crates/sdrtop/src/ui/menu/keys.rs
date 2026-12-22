@@ -304,6 +304,23 @@ pub const GLOBAL: &[(&str, &[Binding])] = &[
         ],
     ),
     (
+        "A router's path",
+        &[
+            f(
+                "N",
+                Some('n'),
+                "on Paths: follow the next router",
+                Footer::Section(&["wifi_room"], "next router"),
+            ),
+            f(
+                "K",
+                Some('k'),
+                "on Paths: keep a new picture to hold the path against",
+                Footer::Section(&["wifi_room"], "new picture"),
+            ),
+        ],
+    ),
+    (
         "A watched band",
         &[
             f(
@@ -895,6 +912,7 @@ mod tests {
         let src = [
             include_str!("../../app/input/global/mod.rs"),
             include_str!("../../app/input/pager.rs"),
+            include_str!("../../app/input/paths.rs"),
             include_str!("../../app/input/ft8.rs"),
             include_str!("../../app/input/watch.rs"),
             include_str!("../../app/input/airband.rs"),

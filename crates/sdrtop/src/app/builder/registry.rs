@@ -132,6 +132,10 @@ impl App {
         registry.register(ui::NetWifiAirtimePanel);
         registry.register(ui::NetWifiLedgerPanel);
         registry.register(ui::NetWifiSharePanel);
+        registry.register(ui::NetWifiPathPanel);
+        registry.register(ui::NetWifiPathMapPanel);
+        registry.register(ui::NetWifiPathCardPanel);
+        registry.register(ui::NetWifiPathLinePanel);
         registry.register(ui::NetWifiSurveyPanel);
         registry.register(ui::NetWifiLeastBusyPanel);
         registry.register(ui::PagerFacePanel);
@@ -793,6 +797,18 @@ mod tests {
             },
         );
 
+        // And a router followed, on the Wi-Fi channel the radio is locked on.
+        m.radio.frequency = 2_462_000_000;
+        m.net.mode = crate::state::NetMode::Lock;
+        m.net.wifi.paths.networks = vec![crate::state::paths::PathNetwork {
+            bssid: [1, 2, 3, 4, 5, 6],
+            ssid: None,
+            interval_tu: 100,
+            beacons: 49,
+            silent_s: 0.1,
+        }];
+        m.net.wifi.paths.chosen = Some([1, 2, 3, 4, 5, 6]);
+
         let theme = crate::Theme::sdr();
         engine
             .registered_panels()
@@ -804,12 +820,11 @@ mod tests {
                     .draw(|f| panel.render(f, f.area(), &crate::ui::View::of(&m), &theme, false))
                     .unwrap();
                 let buffer = terminal.backend().buffer();
-                let text: String = buffer.content().iter().map(|c| c.symbol()).collect();
-                (
-                    panel.name().to_string(),
-                    text,
-                    panel.chrome(&crate::ui::View::of(&m)),
-                )
+                let mut text: String = buffer.content().iter().map(|c| c.symbol()).collect();
+                // The title is on screen too, and names what a panel follows.
+                let chrome = panel.chrome(&crate::ui::View::of(&m));
+                text.push_str(chrome.suffix.as_deref().unwrap_or_default());
+                (panel.name().to_string(), text, chrome)
             })
             .collect()
     }
@@ -1688,6 +1703,7 @@ mod tests {
             ("wifi_frames", false),
             ("wifi_survey", false),
             ("wifi_airtime", false),
+            ("wifi_paths", false),
             ("net_ble", false),
             ("net_bt", false),
             ("net_piconet", false),
@@ -1918,6 +1934,33 @@ mod tests {
             );
         }
         render_html("radio_adsb", m, &path);
+    }
+
+    /// The Paths view on the air: a recording at the path in `PATHS_REPLAY`
+    /// (ci8 at 20 MS/s, centred on `PATHS_HZ`) through the worker the radio
+    /// feeds, its first `PATHS_S` seconds, rendered to `PATHS_HTML`. In
+    /// release. The page holds the names that were on the air.
+    #[test]
+    #[ignore]
+    fn render_the_paths_replay() {
+        use crate::signal::net::worker::testing::replay_ci8;
+        use std::sync::{Arc, Mutex};
+        let var = |name| std::env::var(name).ok();
+        let (Some(take), Some(path)) = (var("PATHS_REPLAY"), var("PATHS_HTML")) else {
+            return;
+        };
+        let hz = var("PATHS_HZ").and_then(|v| v.parse().ok());
+        let seconds = var("PATHS_S").and_then(|v| v.parse().ok());
+        let mut m = crate::state::SdrMetrics::fixture().streaming();
+        m.show_view("wifi_room", "wifi_paths");
+        m.net.mode = crate::state::NetMode::Lock;
+        m.radio.frequency = hz.expect("PATHS_HZ, in hertz");
+        m.radio.config_sample_rate = 20e6;
+        m.radio.bb_filter_hz = 0;
+        let state = Arc::new(Mutex::new(m));
+        replay_ci8(&take, seconds, &state);
+        let m = state.lock().unwrap().clone();
+        render_html("wifi_paths", m, &path);
     }
 
     /// The shortwave screen the same way, on the B26 schedule at 19:10 UTC

@@ -685,6 +685,7 @@ mod tests {
                 WIFI_VISIT_VIEWS.contains(&p),
                 "{at}: wifi visits"
             );
+            assert_eq!(mode.net.wifi_paths, p == "wifi_paths", "{at}: wifi paths");
             assert_eq!(
                 mode.net.advertising,
                 ADVERTISING_VIEWS.contains(&p),

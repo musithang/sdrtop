@@ -33,6 +33,7 @@ mod listen;
 mod menu;
 mod net;
 mod pager;
+mod paths;
 mod rail;
 mod shortwave;
 mod signal;

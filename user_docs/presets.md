@@ -23,7 +23,7 @@ name as a built-in (`command_rail`, `spectrum`, `waterfall`,
 `lab_sweep`, `micro_main`, `micro_signal`, `micro_gain`, `micro_health`,
 `micro_sweep`, `net`, `net_survey`, `net_census`, `net_ble`, `net_bt`,
 `net_piconet`, `net_bench`, `net_connection`, `net_coded`, `wifi_survey`,
-`wifi_frames`, `wifi_airtime`, `radio_pocsag`, `radio_adsb`, `radio_ft8`, `listen`, `listen_fm`,
+`wifi_frames`, `wifi_airtime`, `wifi_paths`, `radio_pocsag`, `radio_adsb`, `radio_ft8`, `listen`, `listen_fm`,
 `listen_air`, `listen_marine`, `listen_sw`, `listen_pmr446`, `listen_lpd433`, `listen_cb`,
 `listen_ham`, `lab_ft8_signal`, `lab_ft8_band`, `lab_ft8_receiver`, `observer`) and your version replaces it, so the number key that
 opens it now opens your layout. Those names are the whole list; a name that isn't
@@ -215,6 +215,14 @@ share of the time heard, frames a second and airtime a frame.
 `net_wifi_share`, the Airtime view's card: the share of the time the
 frames took over the last 20 s with its 1 sigma, the energy's beside it,
 and the rhythm, the gaps between frames against SIFS and DIFS.
+`net_wifi_path`, the way from one router to the antenna: how strong each
+of 42 tones arrived over the last second, with its 1 sigma.
+`net_wifi_path_map`, how far each tone is from a picture kept earlier, a
+second a line, the newest on top.
+`net_wifi_path_card`, the Paths view's card: how much the path is changing
+now against what noise alone would give, the last minute of it, and how far
+it is from the picture; on a narrow screen `net_wifi_path_line` stands in
+for it, two lines and the strip.
 
 **Radio:** `listen`, the Listen screen's radio: the listening frequency in
 big digits (five rows on a wide screen, three otherwise), each digit one you

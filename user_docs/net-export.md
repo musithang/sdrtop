@@ -14,6 +14,11 @@ NET writes six files, one for each record the section keeps:
 | `net-bt-*.csv` | Classic hit, oldest first, with its slot residual and header; `lap_kind` says `piconet`, `paged`, or the inquiry code (`GIAC`, `LIAC`, `DIAC`) |
 | `net-coded-*.csv` | LE Coded packet, in the same columns as `net-ble`; its `df1` and carrier columns are the LE Coded tests' (S=8 only), and its `note` says so |
 
+On [Paths](net.md#the-views) `o` writes one file instead of the six,
+`wifi-paths-*.csv`: a row per second of the path followed, with its
+beacons, how much the path was changing, and how far each tone was from the
+kept picture. A second nobody heard is a row of blanks.
+
 The classic file holds the hits and their headers. The [link manager's
 messages](net-classic-packets.md#the-link-managers-messages) are on screen
 only.

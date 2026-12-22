@@ -58,6 +58,13 @@ pub struct Theme {
     pub wifi_other_channel: Color,
     pub wifi_undecoded: Color,
 
+    // A difference from something kept: stronger, weaker, and none, which
+    // the other two fade into. None is near the ground, so what did not
+    // change recedes.
+    pub diff_more: Color,
+    pub diff_less: Color,
+    pub diff_none: Color,
+
     // The pager: its case, the case's moulded edge, the bezel round the
     // display, and the display itself in two backlights, day (a green STN
     // glass with dark ink) and night (an amber backlight). `ghost` is an
@@ -809,6 +816,50 @@ mod tests {
                     let air = |f: &Family| matches!(f, Family::NonHt | Family::Ht | Family::Dsss);
                     let floor = if air(fa) && air(fb) { 20.0 } else { 12.0 };
                     assert!(d >= floor, "{name}: {fa:?} and {fb:?} are {d:.1} apart");
+                }
+            }
+        }
+    }
+
+    /// `c` as an eye without the green cones sees it (Machado, Oliveira and
+    /// Fernandes 2009, deuteranopia).
+    fn to_a_deuteranope(c: Color) -> Color {
+        let Color::Rgb(r, g, b) = c else {
+            panic!("not truecolor")
+        };
+        let lin = |v: u8| (f64::from(v) / 255.0).powf(2.2);
+        let (r, g, b) = (lin(r), lin(g), lin(b));
+        let of = |m: [f64; 3]| {
+            let v = (m[0] * r + m[1] * g + m[2] * b).clamp(0.0, 1.0);
+            (v.powf(1.0 / 2.2) * 255.0).round() as u8
+        };
+        Color::Rgb(
+            of([0.367322, 0.860646, -0.227968]),
+            of([0.280085, 0.672501, 0.047413]),
+            of([-0.011820, 0.042940, 0.968881]),
+        )
+    }
+
+    /// **Stronger and weaker are told apart in every theme**, and from no
+    /// difference, by an eye without the green cones too.
+    #[test]
+    fn more_and_less_are_told_apart_in_every_theme() {
+        for name in Theme::builtin_names() {
+            let text = BUILTIN.iter().find(|(n, _)| *n == name).unwrap().1;
+            let file = data::ThemeFile::parse(text).unwrap();
+            assert!(
+                [&file.diff_more, &file.diff_less, &file.diff_none]
+                    .iter()
+                    .all(|f| f.is_some()),
+                "{name} leaves a difference to the fallback"
+            );
+            let t = Theme::builtin(name).unwrap();
+            let three = [t.diff_more, t.diff_less, t.diff_none];
+            for (i, a) in three.iter().enumerate() {
+                for b in &three[i + 1..] {
+                    let d = ciede2000(*a, *b);
+                    let blind = ciede2000(to_a_deuteranope(*a), to_a_deuteranope(*b));
+                    assert!(d >= 20.0 && blind >= 20.0, "{name}: {d:.1}, {blind:.1}");
                 }
             }
         }

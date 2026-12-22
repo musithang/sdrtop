@@ -27,6 +27,9 @@ wifi_eht       = "#d3869b"   # 802.11be
 wifi_dsss      = "#fe8019"   # 802.11b
 wifi_other_channel = "#665c54"   # a frame of another channel heard here: quiet, as the label
 wifi_undecoded = "#d5c4a1"   # signalling that did not read
+diff_more      = "#fe8019"   # a difference from something kept: stronger
+diff_less      = "#83a598"   # weaker
+diff_none      = "#32302f"   # none: near the ground, what the other two fade into
 series         = ["#83a598", "#fabd2f", "#d3869b", "#b8bb26", "#fe8019", "#458588"]   # one colour per piconet on the classic hop scatter, told apart from each other
 
 pager_case     = "#3c3836"   # the pager's case
