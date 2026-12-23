@@ -140,6 +140,17 @@ pub const BANDS: &[Band] = &[
         grid: marine,
     },
     Band {
+        id: "noaa",
+        title: "NOAA Weather Radio",
+        mode: Demodulation::Nfm,
+        bandwidth_hz: 16_000.0,
+        step_hz: 25_000,
+        start_hz: 162_400_000,
+        names_on_dial: true,
+        source: "the National Weather Service, weather.gov/marine/wxradio: seven frequencies from 162.400 to 162.550 MHz",
+        grid: noaa,
+    },
+    Band {
         id: "pmr446",
         title: "PMR446",
         mode: Demodulation::Nfm,
@@ -641,6 +652,13 @@ fn marine() -> Vec<Channel> {
     out
 }
 
+/// NOAA Weather Radio's seven frequencies, 25 kHz apart, numbered upward.
+/// Receivers also print WX numbers, in another order; the service says those
+/// have no special significance, so these are only the keys that take them.
+fn noaa() -> Vec<Channel> {
+    raster(162_400_000, 25_000, 7, |i| Some((i + 1).to_string()))
+}
+
 /// Sixteen 12.5 kHz channels from 446.00625 MHz fill 446.0-446.2 MHz. The
 /// decision gives them no numbers; 1 to 16 upward is what the handhelds
 /// print.
@@ -749,6 +767,34 @@ mod tests {
 
     fn named(b: &Band, hz: u64) -> Option<&str> {
         b.at(hz).and_then(|c| c.name.as_deref())
+    }
+
+    /// The seven frequencies the National Weather Service lists, by the key
+    /// that takes them, and the band wide enough for the channels at its
+    /// ends.
+    #[test]
+    fn weather_radio_has_its_seven_channels_in_order() {
+        let b = band("noaa").expect("a band");
+        let got: Vec<(u64, &str)> = b
+            .channels()
+            .iter()
+            .map(|c| (c.hz, c.name.as_deref().unwrap()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (162_400_000, "1"),
+                (162_425_000, "2"),
+                (162_450_000, "3"),
+                (162_475_000, "4"),
+                (162_500_000, "5"),
+                (162_525_000, "6"),
+                (162_550_000, "7"),
+            ]
+        );
+        assert_eq!(b.mode, Demodulation::Nfm);
+        assert_eq!(b.edges(), Some((162_387_500.0, 162_562_500.0)));
+        assert!(b.at(b.start_hz).is_some());
     }
 
     #[test]
