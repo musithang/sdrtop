@@ -79,6 +79,14 @@ a pull request and your name belongs here too.
   OurAirports' terms: "All data is released to the Public Domain, and comes
   with no guarantee of accuracy or fitness for use." Credit is asked for,
   not required, and given here gladly.
+- **[The National Weather Service](https://www.weather.gov/nwr/)**'s listing
+  of its NOAA Weather Radio transmitters: where each is, its channel, its
+  power and the counties it serves, read from the file behind the listing
+  into the dated snapshot `crates/monas/src/sked/noaa.tsv` by
+  `packaging/update-noaa.sh`. It names the nearest transmitter listed on a
+  channel, always as the listing's word and never as something heard. The
+  service's pages are "in the public domain, unless specifically noted
+  otherwise"; it has no part in sdrtop and does not endorse it.
 - **The ITU Radio Regulations**, Article 5: the three Regions, the Tropical
   Zone and the broadcasting bands each Region allocates, in
   `crates/monas/src/geo/itu.rs` and `crates/monas/src/signal/listen/bands.rs`.

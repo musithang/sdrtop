@@ -29,6 +29,10 @@
 //! OurAirports' airports and their airband frequencies, generated the same
 //! way by `packaging/update-ourairports.sh`.
 //!
+//! **The weather transmitters are another**: [`noaa`] holds the National
+//! Weather Service's listing of its NOAA Weather Radio transmitters, by
+//! `packaging/update-noaa.sh`.
+//!
 //! **The beacons are a rotation, not a list**: [`ncdxf`] says which of the
 //! NCDXF/IARU beacons sends on which frequency at a given second.
 
@@ -39,10 +43,13 @@ use crate::export::provenance::civil_from_days;
 
 pub mod airports;
 pub mod ncdxf;
+pub mod noaa;
 mod season;
 
 #[cfg(test)]
 mod eibi;
+#[cfg(test)]
+mod nwr;
 #[cfg(test)]
 mod ourairports;
 
