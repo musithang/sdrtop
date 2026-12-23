@@ -14,7 +14,7 @@ use ratatui::{
     Frame,
 };
 
-use super::{mhz, put, readings, step};
+use super::{put, readings, steady_mhz, step};
 use crate::engine::view::listen::{Listen, Tuned};
 use crate::hardware::StageReading;
 use crate::signal::listen::settings::{Demodulation, SquelchSetting};
@@ -32,7 +32,7 @@ pub struct ListenPanel;
 /// against what was drawn.
 struct Face {
     /// Each character of the readout, where it goes, and its place in Hz
-    /// (`None` for the point).
+    /// (`None` for the point and a leading blank).
     glyphs: Vec<(char, Rect, Option<u64>)>,
     /// Each digit's cells and its place, Hz.
     digits: Vec<(Rect, u64)>,
@@ -68,7 +68,7 @@ const MODES: [(Demodulation, &str); 6] = [
 ];
 
 /// The place, Hz, of each character of `freq` (a MHz string): `None` for the
-/// point.
+/// point and for a blank before the first digit.
 fn places(freq: &str) -> Vec<Option<u64>> {
     let (int, _) = freq.split_once('.').unwrap_or((freq, ""));
     let int_len = int.len() as u32;
@@ -92,14 +92,14 @@ fn places(freq: &str) -> Vec<Option<u64>> {
                 6u32.checked_sub(*k)
             }
         };
-        out.push(exp.map(|e| 10u64.pow(e)));
+        out.push(exp.filter(|_| c != ' ').map(|e| 10u64.pow(e)));
     }
     out
 }
 
 impl Face {
-    fn of(area: Rect, t: &Tuned) -> Face {
-        let freq = mhz(t.hz);
+    fn of(area: Rect, t: &Tuned, ui: &crate::ui::UiState) -> Face {
+        let freq = steady_mhz(ui, t.mode, t.hz);
         let five = area.height >= 6;
         let rows = if five { bigdigits::GLYPH5_ROWS } else { 3 } as u16;
         let mut x = area.x + 1;
@@ -254,7 +254,7 @@ impl Panel for ListenPanel {
     ) -> Option<Target> {
         let g = readings(state);
         let t = g.readings.tuned.value()?;
-        let face = Face::of(area, t);
+        let face = Face::of(area, t, &state.ui);
         let at = ratatui::layout::Position { x: column, y: row };
         if let Some((_, place)) = face.digits.iter().find(|(r, _)| r.contains(at)) {
             return Some(Target::Digit(*place));
@@ -294,7 +294,7 @@ impl Panel for ListenPanel {
             }
             return;
         };
-        let face = Face::of(area, t);
+        let face = Face::of(area, t, &state.ui);
         let active = state.ui.listen_digit.unwrap_or_else(|| {
             let s = step(&state.ui, t.mode);
             // The highest place the step moves.
@@ -1160,7 +1160,7 @@ mod tests {
         let view = crate::ui::View::of(&m);
         let area = Rect::new(1, 1, 78, 4);
         let g = readings(&view);
-        let face = Face::of(area, g.readings.tuned.value().unwrap());
+        let face = Face::of(area, g.readings.tuned.value().unwrap(), &view.ui);
         assert!(
             face.chips.iter().all(|(r, _)| r.right() < face.right_x),
             "a chip under the right block"
@@ -1176,6 +1176,41 @@ mod tests {
         let lines = crate::ui::fixture::draw(ListenPanel, 110, 6, &m).join("\n");
         let rf = lines.lines().find(|l| l.contains("RF LNA")).expect(&lines);
         assert!(rf.contains("VGA 30"), "{rf}");
+    }
+
+    /// Going channel by channel, nothing beside the digits moves: not where
+    /// a channel needs a fourth decimal, nor where 99.9 becomes 100.0.
+    #[test]
+    fn stepping_the_channels_moves_nothing_beside_the_digits() {
+        use crate::signal::listen::ListenMode;
+        for (band, mode, hz) in [
+            ("ham_2m", ListenMode::Nfm, [145_500_000, 145_512_500]),
+            ("ham_70cm", ListenMode::Nfm, [433_400_000, 433_412_500]),
+            ("fm_broadcast", ListenMode::Wfm, [99_900_000, 100_000_000]),
+            ("", ListenMode::Nfm, [145_500_000, 145_512_500]),
+            ("", ListenMode::Wfm, [99_900_000, 100_000_000]),
+        ] {
+            let ui = crate::ui::UiState {
+                listen_screen: true,
+                listen_band: crate::signal::listen::bands::band(band),
+                ..Default::default()
+            };
+            for (w, h) in [(80, 6), (120, 6), (191, 8)] {
+                let at = hz.map(|hz| {
+                    let mut m = super::super::sample::listening();
+                    let t = m.listen.tuning.as_mut().unwrap();
+                    (t.hz, t.mode) = (hz, mode);
+                    let view = crate::ui::View::new(&m, &ui);
+                    let rows = crate::ui::fixture::draw_view(ListenPanel, w, h, &view);
+                    ["MHz", "SNR"].map(|what| {
+                        rows.iter()
+                            .find_map(|r| r.find(what).map(|b| r[..b].chars().count()))
+                            .unwrap_or_else(|| panic!("{what} missing:\n{}", rows.join("\n")))
+                    })
+                });
+                assert_eq!(at[0], at[1], "{band:?} at {w} columns");
+            }
+        }
     }
 
     #[test]

@@ -20,6 +20,7 @@ field falls back to a default rather than refusing to start.
 
 ### Fixed
 
+- The Listen screen holds still while you tune: the big frequency keeps its number of digits on a band, so the mode, the meter and the station beside it no longer jump between 145.500 and 145.5125, or 99.9 and 100.0.
 - A narrow sweep's scale has the decimals it needs: 89.6 to 90.5 MHz read 90, 90, 90 and now reads 89.60, 90.05, 90.50. The sweep line, the panel's title, the compact view and the log follow the same rule (#31).
 
 ## [0.8.5] - 2026-12-22

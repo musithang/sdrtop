@@ -83,6 +83,32 @@ pub fn mhz(hz: u64) -> String {
     format!("{int}.{frac:0<3}")
 }
 
+/// The decimals of a megahertz that tell `hz` whole, at least `least`.
+fn decimals(hz: u64, least: usize) -> usize {
+    (least..6)
+        .find(|&d| hz.is_multiple_of(10u64.pow(6 - d as u32)))
+        .unwrap_or(6)
+}
+
+/// [`mhz`] at a width that holds still while the tuning steps: the decimals
+/// every channel of the band needs, or off a band the step's, and blanks
+/// before a frequency shorter than the band's highest. Only a frequency
+/// between those steps, typed or set by a digit, is longer.
+pub fn steady_mhz(ui: &crate::ui::UiState, mode: Demodulation, hz: u64) -> String {
+    let (grid, whole) = match ui.listen_band {
+        Some(b) => {
+            let c = b.channels();
+            (
+                c.iter().map(|c| decimals(c.hz, 3)).max().unwrap_or(3),
+                c.last().map_or(3, |c| (c.hz / 1_000_000).to_string().len()),
+            )
+        }
+        None => (decimals(step(ui, mode), 3), 3),
+    };
+    let d = grid.max(decimals(hz, 3));
+    format!("{:>w$.d$}", hz as f64 / 1e6, w = whole + 1 + d)
+}
+
 /// The steps a mode's tuning walks through, its own first: a broadcast
 /// channel, a land-mobile channel and its half, an aviation or a broadcast
 /// AM channel, and for a sideband 100 Hz, fine enough to bring a voice to

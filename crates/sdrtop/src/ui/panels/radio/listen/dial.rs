@@ -18,7 +18,7 @@ use ratatui::{
     Frame,
 };
 
-use super::{mhz, put, readings, step};
+use super::{decimals, mhz, put, readings, steady_mhz, step};
 use crate::ui::panel::{Bond, Panel, PanelChrome, Staleness, Target};
 
 /// Cells one step takes on the scale.
@@ -131,15 +131,6 @@ impl Scale {
         }
         .filter(|c| (self.cols.0..self.cols.1).contains(c))
     }
-}
-
-/// The decimals a label needs to tell `spacing` Hz apart, at least one.
-fn decimals(spacing: u64) -> usize {
-    let mut d = 1;
-    while d < 6 && !spacing.is_multiple_of(10u64.pow(6 - d as u32)) {
-        d += 1;
-    }
-    d
 }
 
 impl Panel for ListenDialPanel {
@@ -290,9 +281,13 @@ impl Panel for ListenDialPanel {
             while x + 8 < area.right() {
                 let text = if f == on {
                     let name = name_at(hz).map(|n| format!(" {n}")).unwrap_or_default();
-                    format!("[{}{name}]", mhz(hz as u64))
+                    let text = steady_mhz(&state.ui, t.mode, hz as u64);
+                    // The bracket holds the digits, the blanks stay before it.
+                    let digits = text.trim_start();
+                    let blanks = " ".repeat(text.len() - digits.len());
+                    format!("{blanks}[{digits}{name}]")
                 } else {
-                    mhz(f as u64)
+                    steady_mhz(&state.ui, t.mode, f as u64)
                 };
                 let style = if f == on {
                     Style::default()
@@ -321,7 +316,7 @@ impl Panel for ListenDialPanel {
         let scale = Scale::of(area, state, hz, s);
         let col = |f: i64| scale.col(f);
         let (lo, hi) = (scale.lo, scale.hi);
-        let digits = decimals(scale.label_every as u64);
+        let digits = decimals(scale.label_every as u64, 1);
         if scale.spectrum {
             put(buf, area, area.x, labels_y, "MHz", label);
         }
@@ -538,9 +533,9 @@ mod tests {
 
     #[test]
     fn a_label_has_the_decimals_its_spacing_needs() {
-        assert_eq!(decimals(500_000), 1);
-        assert_eq!(decimals(1_000_000), 1);
-        assert_eq!(decimals(62_500), 4);
-        assert_eq!(decimals(125_000), 3);
+        assert_eq!(decimals(500_000, 1), 1);
+        assert_eq!(decimals(1_000_000, 1), 1);
+        assert_eq!(decimals(62_500, 1), 4);
+        assert_eq!(decimals(125_000, 1), 3);
     }
 }
