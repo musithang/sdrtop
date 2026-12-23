@@ -137,7 +137,7 @@ numbers behind what the screen shows.
 | Page | What's in it |
 |---|---|
 | [Configuration](config.md) | The config file, markers, the sweep band, and which program writes which block |
-| [Layout presets](presets.md) | The twenty-eight built-in layouts, and writing your own |
+| [Layout presets](presets.md) | The built-in layouts, and writing your own |
 | [Themes](themes.md) | The six palettes, per-field overrides, and writing your own |
 
 ## Help

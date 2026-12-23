@@ -32,6 +32,7 @@ mod adsb;
 mod listen;
 mod menu;
 mod net;
+mod noaa;
 mod pager;
 mod paths;
 mod rail;
@@ -186,6 +187,13 @@ pub fn handle_mouse(
                 shortwave::retune(state, core, None, Some(f64::from(hz)))
             }
             (Some((_, Target::Sync(sync))), None) => shortwave::set_sync(state, core, sync),
+            _ => return false,
+        }
+        return true;
+    }
+    if noaa::on_noaa(state) {
+        match (hit, wheel) {
+            (Some((_, Target::WatchChannel(i))), None) => noaa::listen_on(state, core, i),
             _ => return false,
         }
         return true;

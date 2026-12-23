@@ -410,6 +410,47 @@ better. NOW says `lower side` or `upper side` when it is leaning on one. It
 is the knob I used to turn by hand on a real receiver, except this one turns
 for every pitch at once and does not get bored.
 
+### Weather radio: seven channels at once
+
+NOAA Weather Radio (Radio, then Weather radio) is the National Weather
+Service reading the forecast out loud, all day, all over the United States,
+on seven channels between 162.400 and 162.550 MHz. I live in Hungary, where
+the nearest one is an ocean away, so this screen is built from its published
+channels and tested on signals I made up. If you hear a real one on it, you
+are ahead of me.
+
+| Key | What it does |
+|-----|-------------|
+| `1` to `7` | That channel, numbered up from 162.400 MHz |
+| `←` `→` | The next channel down or up |
+| `Shift+S` | The strongest channel right now |
+| `Shift+W` | How far back the waterfall goes: 30 seconds, 10 minutes or an hour |
+| `<` `>` | The squelch, a decibel at a time |
+| `x` | The squelch on or off |
+| `+` `-` | Volume |
+| `0` | Mute, or not |
+| `o` | Tune back, when the radio has been moved off the seven channels |
+
+These stations never stop talking, so there is nobody to follow. The screen
+measures all seven at once instead and opens on the strongest, as soon as one
+stands 10 dB over the noise. Pick a channel yourself and it stays picked. A
+click on a card or on its waterfall does the same as the digit.
+
+The big number on a card is the level over the noise in dB, averaged over
+five seconds. The arrow beside it is how that moved in ten minutes, so it
+takes ten minutes to appear. Colours mean the same level everywhere: a yellow
+number is as strong as a yellow waterfall. On a tall enough terminal each card
+also draws its last hour, which is handy for finding out what turning the
+aerial actually did. The hour starts over when you leave the screen.
+
+The name on a card is not something the radio heard. It is the nearest
+transmitter on NOAA's own list for that channel within 400 km, which is why
+it says `likely`, and it needs your position under Options › Station. On a
+strange evening a farther one can win, and the card will not know.
+
+This is a radio on a desk, not a warning device. For the warnings that
+matter, keep a certified weather receiver too.
+
 ### Airband: the tower and its neighbours
 
 The airband screen (Radio, then Aviation) watches an airport's frequencies

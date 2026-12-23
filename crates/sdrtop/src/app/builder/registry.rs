@@ -162,6 +162,8 @@ impl App {
         registry.register(ui::SwClockPanel);
         registry.register(ui::SwStationsPanel);
         registry.register(ui::SwBandPanel);
+        registry.register(ui::NoaaNowPanel);
+        registry.register(ui::NoaaChannelsPanel);
         registry.register(ui::HamBandsPanel);
         registry.register(ui::HamNowPanel);
         registry.register(ui::HamWaterfallPanel);
@@ -2022,6 +2024,21 @@ mod tests {
         );
     }
 
+    /// The NOAA Weather Radio screen the same way, on an hour of made-up
+    /// levels in central Illinois, to the path in `NOAA_HTML`.
+    #[test]
+    #[ignore]
+    fn render_the_noaa_screen() {
+        let Ok(path) = std::env::var("NOAA_HTML") else {
+            return;
+        };
+        render_html(
+            "listen_noaa",
+            crate::ui::panels::radio::noaa::sample::tuned(),
+            &path,
+        );
+    }
+
     /// The ham voice screen the same way, on 20 m at 13:40:20 UTC on 9
     /// December 2026 from Vienna, to the path in `HAM_HTML`.
     #[test]
@@ -2121,6 +2138,7 @@ mod tests {
             listen_band: engine.band().map(|b| b.here(m.home.position())),
             watch_band: engine.band().filter(|_| engine.lists_panel("watch_now")),
             shortwave_band: engine.band().filter(|_| engine.lists_panel("sw_now")),
+            noaa_screen: engine.lists_panel("noaa_now"),
             ham_band: engine.band().filter(|_| engine.lists_panel("ham_now")),
             ..crate::ui::UiState::default()
         };

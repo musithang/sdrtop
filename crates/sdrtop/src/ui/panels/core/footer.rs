@@ -190,6 +190,11 @@ fn section_group(m: &crate::ui::View<'_>) -> Group {
                 Some('z') if m.ui.airband_screen => {
                     format!("[{}] {label}={} min", row.key, m.ui.airband_span_s / 60)
                 }
+                None if m.ui.noaa_screen && label == "waterfall" => format!(
+                    "[{}] {label}={}",
+                    row.key,
+                    crate::ui::panels::radio::noaa::span_words(m.ui.noaa_span_s)
+                ),
                 Some('u') if ft8 => format!(
                     "[{}] {label}={}",
                     row.key,
@@ -348,6 +353,11 @@ fn normal_groups(m: &crate::ui::View<'_>, available_width: u16) -> Vec<Group> {
         groups.push(section);
     }
     let map = scope_map_items(preset, &m.ui.scope);
+    // The digits are the weather radio's channels, named with its own keys.
+    if m.ui.noaa_screen {
+        groups.push(tail_group());
+        return groups;
+    }
     groups.push(if map.is_empty() {
         // A layout the menu does not list has no number keys to map.
         vec![format!("[P] {}", preset_label(preset, narrow))]
@@ -1252,6 +1262,32 @@ mod tests {
         ui.section = "listen_air".to_string();
         let groups = normal_groups(&crate::ui::View::new(&m, &ui), 200);
         assert!(!groups.iter().flatten().any(|i| i.contains("station")));
+    }
+
+    /// **The weather radio's digits are its channels**: its footer offers no
+    /// layout under one of them, and says the waterfall's span.
+    #[test]
+    fn the_weather_radio_footer_gives_the_digits_to_the_channels() {
+        let m = SdrMetrics::fixture();
+        let ui = crate::ui::UiState {
+            active_preset: "listen_noaa".to_string(),
+            section: "listen_weather".to_string(),
+            scope: slots(&[("listen_noaa", "Seven channels")]),
+            noaa_screen: true,
+            noaa_span_s: 600,
+            ..crate::ui::UiState::default()
+        };
+        let groups = normal_groups(&crate::ui::View::new(&m, &ui), 200);
+        assert_eq!(
+            groups[1],
+            vec![
+                "[1-7] channel",
+                "[\u{2190} \u{2192}] next",
+                "[\u{21e7}S] strongest",
+                "[\u{21e7}W] waterfall=10 min"
+            ]
+        );
+        assert!(!groups.iter().flatten().any(|i| i.starts_with("[1]")));
     }
 
     /// **The ham footer names its keys**, with the loupe's reach beside

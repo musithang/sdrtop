@@ -207,27 +207,31 @@ pub(super) fn focus(key: KeyEvent, ctx: &mut InputCtx<'_>) -> KeyAction {
             m.ui.listen_digit = None;
             m.push_log(format!("Listen: the step is {} kHz", s as f64 / 1e3));
         }
-        (KeyCode::Char('<') | KeyCode::Char('>') | KeyCode::Char('x'), _) => {
-            let kind = metrics(state).listen.squelch;
-            let setting = match (key.code, SquelchSetting::from(kind)) {
-                (KeyCode::Char('x'), SquelchSetting::Off) => SquelchSetting::Snr { db: 10.0 },
-                (KeyCode::Char('x'), _) => SquelchSetting::Off,
-                (_, SquelchSetting::Snr { db }) => SquelchSetting::Snr {
-                    db: if key.code == KeyCode::Char('>') {
-                        (db + 1.0).min(crate::signal::listen::settings::SQUELCH_MAX_DB)
-                    } else {
-                        (db - 1.0).max(0.0)
-                    },
-                },
-                // From off or a tone, the arrows start a level squelch.
-                _ => SquelchSetting::Snr { db: 10.0 },
-            };
-            apply(state, core, Command::Squelch { setting });
-        }
+        (KeyCode::Char('<' | '>' | 'x'), _) => squelch(state, core, key.code),
         (KeyCode::Char('+' | '=' | '-' | '0'), _) => volume(state, core, key.code),
         _ => return global::handle(key, ctx),
     }
     KeyAction::Continue
+}
+
+/// `<` and `>` move the level squelch a decibel, from off or a tone starting
+/// one; `x` puts it on or off.
+pub(super) fn squelch(state: &crate::ui::Screen, core: &crate::engine::Engine, code: KeyCode) {
+    let kind = metrics(state).listen.squelch;
+    let setting = match (code, SquelchSetting::from(kind)) {
+        (KeyCode::Char('x'), SquelchSetting::Off) => SquelchSetting::Snr { db: 10.0 },
+        (KeyCode::Char('x'), _) => SquelchSetting::Off,
+        (_, SquelchSetting::Snr { db }) => SquelchSetting::Snr {
+            db: if code == KeyCode::Char('>') {
+                (db + 1.0).min(crate::signal::listen::settings::SQUELCH_MAX_DB)
+            } else {
+                (db - 1.0).max(0.0)
+            },
+        },
+        // From off or a tone, the arrows start a level squelch.
+        _ => SquelchSetting::Snr { db: 10.0 },
+    };
+    apply(state, core, Command::Squelch { setting });
 }
 
 /// `+` (or `=`) and `-` a tenth up or down, `0` mute or sound again.

@@ -337,7 +337,7 @@ plus one measurement panel that has no home preset of its own.
 
 ## Layouts
 
-The forty-two built-in layouts, by group. The key is the number to press while
+The forty-six built-in layouts, by group. The key is the number to press while
 you are in that group, which is what the menu shows beside each name.
 
 The menu calls each by its title rather than its preset name, so `command_rail`
@@ -473,6 +473,12 @@ screen. No two views share a title, and none is called what its group is.
 |-----|-------|--------|--------------|
 | `1` | VHF channels | `listen_marine` | The kitchen radio on the maritime channels, opening on 16 |
 
+**Radio › Weather radio** ([the keys](keys.md#weather-radio-seven-channels-at-once))
+
+| Key | Title | Preset | What's in it |
+|-----|-------|--------|--------------|
+| `1` | Seven channels | `listen_noaa` | NOAA Weather Radio, for the United States: the channel you hear and the transmitter it likely is · all seven channels at once, each with its level, how it moved, its last hour and its waterfall |
+
 **Radio › Shortwave** ([the keys](keys.md#shortwave-the-broadcasters))
 
 | Key | Title | Preset | What's in it |
@@ -496,7 +502,7 @@ screen. No two views share a title, and none is called what its group is.
 | `3` | CB 27 MHz | `listen_cb` | The kitchen radio on the forty CEPT channels |
 
 `p` steps to the next layout in whichever group you are in, and wraps at the
-end. A forty-third preset, `observer`, is marked hidden, so it has no group and no
+end. A forty-seventh preset, `observer`, is marked hidden, so it has no group and no
 key: sdrtop loads it by itself when [another app owns the
 radio](#observer-mode).
 

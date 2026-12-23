@@ -331,6 +331,12 @@ pub struct UiState {
     /// Whether the layout on screen is the airband screen: one that lists
     /// the `air_now` panel.
     pub airband_screen: bool,
+    /// Whether the layout on screen is NOAA Weather Radio's: one that lists
+    /// the `noaa_now` panel.
+    pub noaa_screen: bool,
+    /// How far back its waterfall reaches, seconds: half a minute, ten
+    /// minutes or an hour.
+    pub noaa_span_s: u32,
     /// The airport the listener chose with the arrows or a click, by its
     /// ident; `None` is the nearest. Kept in `[airband] airport`.
     pub airband_choice: Option<&'static str>,
@@ -575,6 +581,8 @@ impl Default for UiState {
             ham_tunings: std::collections::BTreeMap::new(),
             watch_span_s: 900,
             airband_screen: false,
+            noaa_screen: false,
+            noaa_span_s: crate::ui::panels::radio::noaa::SPANS_S[0],
             airband_choice: None,
             airband_span_s: 120,
             watch_row: None,

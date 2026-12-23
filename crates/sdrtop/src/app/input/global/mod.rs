@@ -59,6 +59,10 @@ pub(super) fn handle(key: KeyEvent, ctx: &mut InputCtx<'_>) -> KeyAction {
     if super::shortwave::handle(key, ctx) {
         return KeyAction::Continue;
     }
+    // The weather radio's, the same way.
+    if super::noaa::handle(key, ctx) {
+        return KeyAction::Continue;
+    }
     // The airband screen's, the same way.
     if super::airband::handle(key, ctx) {
         return KeyAction::Continue;

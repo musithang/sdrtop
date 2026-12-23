@@ -1,0 +1,17 @@
+# NOAA Weather Radio: the seven VHF channels of the National Weather Service,
+# measured at once, the transmitters named from its own list.
+
+section = "listen_weather"
+slot    = 1
+title   = "Seven channels"
+blurb   = "NOAA Weather Radio, 162.400 to 162.550 MHz, all at once"
+about   = "The National Weather Service's stations never stop, so all seven channels are measured together: how strong each is, how that moved in ten minutes and over the hour, and a waterfall of the lot. It opens on the strongest. The name beside a channel is the nearest transmitter on NOAA's list, never something heard."
+band    = "noaa"
+mouse   = true
+
+panels = [
+    { name = "header_slim",   position = "top", height = 4 },
+    { name = "noaa_now",      position = "top" },
+    { name = "noaa_channels", position = "body" },
+    { name = "footer",        position = "bottom" },
+]

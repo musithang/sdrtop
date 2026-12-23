@@ -10,6 +10,7 @@ pub mod airband;
 pub mod ft8;
 pub mod ham;
 pub mod listen;
+pub mod noaa;
 pub mod pager;
 pub mod shortwave;
 pub mod watch;

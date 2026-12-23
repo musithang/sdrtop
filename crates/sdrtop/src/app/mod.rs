@@ -733,9 +733,10 @@ impl App {
         } else {
             None
         };
+        ui.noaa_screen = self.engine.lists_panel("noaa_now");
         let watched = watched_band(
             self.engine.band(),
-            self.engine.lists_panel("watch_now"),
+            self.engine.lists_panel("watch_now") || ui.noaa_screen,
             chooser,
         );
         if watched.map(|b| b.id) != self.band_watched {
@@ -2125,6 +2126,11 @@ mod tests {
         assert_eq!(id(watched_band(ssb20, false, Some(ssb40))), Some("ssb_40"));
         assert_eq!(id(watched_band(ssb20, false, Some(None))), Some("ssb_20"));
         assert_eq!(id(watched_band(pmr, true, None)), Some("pmr446"));
+        // The weather radio's layout names its band and lists its panel.
+        let (mut noaa, _) = App::build_ui("listen_noaa", &HashMap::new(), None, true);
+        noaa.set_preset("listen_noaa");
+        let on = noaa.lists_panel("watch_now") || noaa.lists_panel("noaa_now");
+        assert_eq!(id(watched_band(noaa.band(), on, None)), Some("noaa"));
         assert_eq!(id(watched_band(sw41, false, None)), None);
     }
 

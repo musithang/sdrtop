@@ -20,7 +20,7 @@ pub(super) fn on_watch(state: &crate::ui::Screen) -> bool {
 }
 
 /// Send `command` and say in the log what came of it.
-fn apply(state: &crate::ui::Screen, core: &crate::engine::Engine, command: Command) {
+pub(super) fn apply(state: &crate::ui::Screen, core: &crate::engine::Engine, command: Command) {
     let reply = core.apply(command);
     let mut m = metrics(state);
     match reply {

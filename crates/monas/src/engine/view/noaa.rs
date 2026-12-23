@@ -96,6 +96,33 @@ fn mean(seconds: &Seconds, i: usize, from: f64, to: f64) -> Option<f64> {
     (n > 0).then(|| sum / f64::from(n))
 }
 
+/// The last hour minute by minute, oldest first, a row of channels each:
+/// the mean of what was measured in it, dB. In one pass, since a screen asks
+/// at every frame.
+fn minutes(seconds: &Seconds, channels: usize) -> Vec<Vec<Option<f64>>> {
+    let now = seconds.back().map_or(0.0, |s| s.at_s);
+    let mut sums = vec![vec![(0.0, 0u32); MINUTES]; channels];
+    for s in seconds.iter() {
+        let back = ((now - s.at_s) / 60.0) as usize;
+        if back >= MINUTES {
+            continue;
+        }
+        for (row, db) in sums.iter_mut().zip(&s.snr_db) {
+            if let Some(db) = db {
+                let m = &mut row[MINUTES - 1 - back];
+                *m = (m.0 + db, m.1 + 1);
+            }
+        }
+    }
+    sums.into_iter()
+        .map(|row| {
+            row.into_iter()
+                .map(|(sum, n)| (n > 0).then(|| sum / f64::from(n)))
+                .collect()
+        })
+        .collect()
+}
+
 /// The seven channels' readings, with their testimony.
 pub fn noaa(m: &SdrMetrics, clock: Clock) -> Group<Noaa> {
     let w = &m.watch;
@@ -126,6 +153,7 @@ pub fn noaa(m: &SdrMetrics, clock: Clock) -> Group<Noaa> {
     let position = m.home.position();
     let likely = position.map(|(lat, lon)| noaa::likely(lat, lon));
     let channels = band.channels();
+    let mut minutes = minutes(hour, channels.len());
     readings.channels = channels
         .iter()
         .enumerate()
@@ -150,13 +178,7 @@ pub fn noaa(m: &SdrMetrics, clock: Clock) -> Group<Noaa> {
                 change_db: Reading::of(lately.zip(before).map(|(a, b)| a - b), || {
                     "not measured ten minutes ago".to_string()
                 }),
-                minutes_db: (0..MINUTES)
-                    .rev()
-                    .map(|k| {
-                        let to = now - 60.0 * k as f64;
-                        mean(hour, i, to - 60.0, to)
-                    })
-                    .collect(),
+                minutes_db: std::mem::take(&mut minutes[i]),
                 likely: match &likely {
                     None => Reading::Absent("your position is not set".to_string()),
                     Some(l) => Reading::of(

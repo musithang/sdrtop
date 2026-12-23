@@ -584,6 +584,9 @@ fn radio_table() -> Vec<Node> {
         group(Radio, "listen_marine")
             .hint("156–162")
             .about("Ships and harbours on the channels of Appendix 18; channel 16 is the calling and distress channel."),
+        group(Radio, "listen_weather")
+            .hint("162.4–162.55")
+            .about("NOAA Weather Radio, the forecasts and warnings the National Weather Service reads out round the clock all over the United States. Its seven channels are measured at once, and it opens on the one you hear best."),
         group(Radio, "listen_sw")
             .hint("AM · 2-26 MHz")
             .about("The shortwave broadcasters in AM, on the bands allocated where you are, each station named by the EiBi schedule and what was heard kept apart from it."),
@@ -884,6 +887,7 @@ mod tests {
                 "FM broadcast",
                 "Aviation",
                 "Marine",
+                "Weather radio",
                 "Shortwave",
                 "Digital modes",
                 "Ham bands",

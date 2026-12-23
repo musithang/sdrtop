@@ -24,7 +24,7 @@ name as a built-in (`command_rail`, `spectrum`, `waterfall`,
 `micro_sweep`, `net`, `net_survey`, `net_census`, `net_ble`, `net_bt`,
 `net_piconet`, `net_bench`, `net_connection`, `net_coded`, `wifi_survey`,
 `wifi_frames`, `wifi_airtime`, `wifi_paths`, `radio_pocsag`, `radio_adsb`, `radio_ft8`, `listen`, `listen_fm`,
-`listen_air`, `listen_marine`, `listen_sw`, `listen_pmr446`, `listen_lpd433`, `listen_cb`,
+`listen_air`, `listen_marine`, `listen_noaa`, `listen_sw`, `listen_pmr446`, `listen_lpd433`, `listen_cb`,
 `listen_ham`, `listen_2m`, `listen_70cm`, `lab_ft8_signal`, `lab_ft8_band`, `lab_ft8_receiver`, `observer`) and your version replaces it, so the number key that
 opens it now opens your layout. Those names are the whole list; a name that isn't
 on it is a new preset, which appears in the menu automatically rather than taking
@@ -62,7 +62,7 @@ panels  = [ ... ]   # exactly as above
 
 | Field | What it does |
 |-------|--------------|
-| `section` | Which group it belongs to, by id: `command_rail` (**Spectrum**), `sweep` (**Sweep**), `lab` (**Receiver**), `micro` (**Compact**), `net` (**Overview**), `le` (**Low Energy**), `classic` (**Classic**), `coded` (**Long range**), `wifi_channel` (**Channel**), `pocsag` (**POCSAG**, under Radio), `ft8` (**FT8**, under Radio), `ft8_lab` (**FT8**, under Lab › Measure a mode), `listen` (**Any frequency**, under Radio › Listen), `listen_fm`, `listen_air`, `listen_marine` (**FM broadcast**, **Aviation**, **Marine**, under Radio › Listen), `listen_ham` (**Ham bands**), `listen_walkie` (**Walkie-talkies**), or a name of your own, which becomes a group under **Lab › Other**. The ids are older than the names and stay as they are, so a preset written for an earlier sdrtop still lands in the right place. `hidden` keeps it out of the menu entirely |
+| `section` | Which group it belongs to, by id: `command_rail` (**Spectrum**), `sweep` (**Sweep**), `lab` (**Receiver**), `micro` (**Compact**), `net` (**Overview**), `le` (**Low Energy**), `classic` (**Classic**), `coded` (**Long range**), `wifi_channel` (**Channel**), `pocsag` (**POCSAG**, under Radio), `ft8` (**FT8**, under Radio), `ft8_lab` (**FT8**, under Lab › Measure a mode), `listen` (**Any frequency**, under Radio › Listen), `listen_fm`, `listen_air`, `listen_marine` (**FM broadcast**, **Aviation**, **Marine**, under Radio › Listen), `listen_weather` (**Weather radio**), `listen_ham` (**Ham bands**), `listen_walkie` (**Walkie-talkies**), or a name of your own, which becomes a group under **Lab › Other**. The ids are older than the names and stay as they are, so a preset written for an earlier sdrtop still lands in the right place. `hidden` keeps it out of the menu entirely |
 | `slot` | The number key, `1` to `9`, **within that group**. Leave it out and the layout is still listed, just without a shortcut |
 | `title` | What the menu calls it. Defaults to the preset name |
 | `blurb` | The half-line under the title. Optional, and worth writing: it is what tells you which of two similar layouts you want |
@@ -271,6 +271,11 @@ spectrum with its waterfall and the kilohertz every 50; it gives way under
 `ham_bands`, the ham voice screen's bands: a tile for each amateur band
 with an SSB phone segment, 160 m to 70 cm, its sideband, and the voices you
 heard there and how long ago; a band your radio can't tune says so, dim.
+`noaa_now`, the NOAA Weather Radio channel you listen to: the frequency in
+big digits, the transmitter it likely is and which way to aim, its level, the
+counties it serves and the range its level kept to. `noaa_channels`, the seven
+channels side by side: a card each, and on a tall screen the last hour and
+the spectrum over the waterfall.
 `ham_now`, the frequency you listen to in big digits, as hams quote it (the
 suppressed carrier), how far it stands over the band's floor, its last
 minute, and under it OVERS, two minutes of who talked when. `ham_waterfall`,

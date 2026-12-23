@@ -400,6 +400,35 @@ pub const GLOBAL: &[(&str, &[Binding])] = &[
         ],
     ),
     (
+        "The NOAA Weather Radio screen",
+        &[
+            f(
+                "1-7",
+                None,
+                "on weather radio: that channel; the layouts' keys have no other here",
+                Footer::Section(&[crate::ui::panels::radio::noaa::SECTION], "channel"),
+            ),
+            f(
+                "\u{2190} \u{2192}",
+                None,
+                "on weather radio: the next channel down or up",
+                Footer::Section(&[crate::ui::panels::radio::noaa::SECTION], "next"),
+            ),
+            f(
+                "\u{21e7}S",
+                None,
+                "on weather radio: the strongest channel now; a plain S still sets the rate",
+                Footer::Section(&[crate::ui::panels::radio::noaa::SECTION], "strongest"),
+            ),
+            f(
+                "\u{21e7}W",
+                None,
+                "on weather radio: how far back the waterfall goes, 30 seconds, 10 minutes or an hour",
+                Footer::Section(&[crate::ui::panels::radio::noaa::SECTION], "waterfall"),
+            ),
+        ],
+    ),
+    (
         "The airband screen",
         &[
             f(
