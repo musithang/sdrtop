@@ -8,6 +8,8 @@
 //!   and which transmitter it likely is.
 //! - `channels` (SEVEN CHANNELS): a card for each, its spectrum and its
 //!   waterfall under it.
+//! - `map` (AROUND YOU): where the transmitters stand, on a screen wide
+//!   enough for it beside the channels.
 //!
 //! Every figure is the engine's (`engine::view::noaa`); what is here is only
 //! how it is drawn. A level is measured, a transmitter's name is only the
@@ -16,9 +18,11 @@
 //! the same level wherever it is.
 
 pub mod channels;
+pub mod map;
 pub mod now;
 
 pub use channels::NoaaChannelsPanel;
+pub use map::NoaaMapPanel;
 pub use now::NoaaNowPanel;
 
 use ratatui::style::Color;
@@ -31,6 +35,12 @@ use crate::palette::{magnitude_to_color_themed, ColorDepth};
 pub(crate) const SECTION: &str = "listen_weather";
 /// The spans the waterfall walks, seconds.
 pub(crate) const SPANS_S: [u32; 3] = [30, 600, 3600];
+/// What the map's range walks, km to the edge; 0 fits it to the transmitters
+/// the channels likely are.
+pub(crate) const RANGES_KM: [u32; 5] = [0, 50, 100, 200, 400];
+/// The screen's columns from which the map stands beside the channels: under
+/// it the cards would have no room for their words.
+pub(crate) const MAP_FROM: u16 = 180;
 /// The level the hottest colour stands for, dB over the floor.
 pub(crate) const TOP_DB: f32 = 45.0;
 
@@ -50,6 +60,14 @@ pub(crate) fn span_words(s: u32) -> String {
         0..=59 => format!("{s} s"),
         60..=3599 => format!("{} min", s / 60),
         _ => format!("{} h", s / 3600),
+    }
+}
+
+/// The map's range as the footer says it.
+pub(crate) fn range_words(km: u32) -> String {
+    match km {
+        0 => "fit".to_string(),
+        km => format!("{km} km"),
     }
 }
 
@@ -216,6 +234,7 @@ mod tests {
         for (w, h, falls) in [(191, 41, 10), (152, 32, 6), (100, 30, 6)] {
             let l = draw(w, h);
             let t = l.join("\n");
+            assert_eq!(t.contains("AROUND YOU"), w >= MAP_FROM, "{w}x{h}:\n{t}");
             for word in [
                 "NOAA WEATHER RADIO",
                 "SEVEN CHANNELS",

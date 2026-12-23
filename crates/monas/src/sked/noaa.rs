@@ -169,7 +169,11 @@ pub fn within(lat: f64, lon: f64, max_km: f64) -> Vec<Near> {
 /// The nearest transmitter listed on each of the seven channels, lowest
 /// first; None on a channel with none within [`REACH_KM`].
 pub fn likely(lat: f64, lon: f64) -> Vec<Option<Near>> {
-    let near = within(lat, lon, REACH_KM);
+    nearest_on_each(&within(lat, lon, REACH_KM))
+}
+
+/// The same from a list already made, nearest first.
+pub fn nearest_on_each(near: &[Near]) -> Vec<Option<Near>> {
     bands::band("noaa")
         .map_or(&[][..], |b| b.channels())
         .iter()

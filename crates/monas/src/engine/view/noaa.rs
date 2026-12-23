@@ -61,6 +61,17 @@ pub struct NoaaChannel {
     pub likely: Reading<Likely>,
 }
 
+/// A transmitter on the list round the station, on any of the channels.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Listed {
+    pub call: &'static str,
+    /// Its channel's number.
+    pub number: u8,
+    pub km: f64,
+    /// The way to it, degrees clockwise from north.
+    pub bearing_deg: f64,
+}
+
 /// The seven channels.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Noaa {
@@ -69,6 +80,9 @@ pub struct Noaa {
     /// The number of the strongest channel heard.
     pub strongest: Reading<u8>,
     pub channels: Vec<NoaaChannel>,
+    /// Every transmitter listed within reach of the station, nearest first:
+    /// what is there, whether it is heard or not.
+    pub listed: Reading<Vec<Listed>>,
     /// Whose list the transmitters are from, and the day it was fetched.
     pub listing: &'static str,
     pub listing_fetched: &'static str,
@@ -81,6 +95,7 @@ pub struct Noaa {
 }
 
 const NOT_WATCHING: &str = "NOAA Weather Radio is not watched";
+const NO_POSITION: &str = "your position is not set";
 const NOT_MEASURED: &str = "not measured yet";
 
 /// The mean level of channel `i` over the seconds that ended after `from`
@@ -130,6 +145,7 @@ pub fn noaa(m: &SdrMetrics, clock: Clock) -> Group<Noaa> {
         listened: Reading::Absent(NOT_WATCHING.to_string()),
         strongest: Reading::Absent(NOT_WATCHING.to_string()),
         channels: Vec::new(),
+        listed: Reading::Absent(NOT_WATCHING.to_string()),
         listing: noaa::SOURCE,
         listing_fetched: noaa::fetched(),
         seconds: Seconds::default(),
@@ -151,8 +167,25 @@ pub fn noaa(m: &SdrMetrics, clock: Clock) -> Group<Noaa> {
     let hour = &w.hour;
     let now = hour.back().map_or(0.0, |s| s.at_s);
     let position = m.home.position();
-    let likely = position.map(|(lat, lon)| noaa::likely(lat, lon));
+    let near = position.map(|(lat, lon)| noaa::within(lat, lon, noaa::REACH_KM));
+    let likely = near.as_deref().map(noaa::nearest_on_each);
     let channels = band.channels();
+    readings.listed = Reading::of(
+        near.map(|near| {
+            near.iter()
+                .filter_map(|n| {
+                    let i = channels.iter().position(|c| c.hz == n.transmitter.hz)?;
+                    Some(Listed {
+                        call: n.transmitter.call,
+                        number: i as u8 + 1,
+                        km: n.km,
+                        bearing_deg: n.bearing_deg,
+                    })
+                })
+                .collect()
+        }),
+        || NO_POSITION.to_string(),
+    );
     let mut minutes = minutes(hour, channels.len());
     readings.channels = channels
         .iter()
@@ -180,7 +213,7 @@ pub fn noaa(m: &SdrMetrics, clock: Clock) -> Group<Noaa> {
                 }),
                 minutes_db: std::mem::take(&mut minutes[i]),
                 likely: match &likely {
-                    None => Reading::Absent("your position is not set".to_string()),
+                    None => Reading::Absent(NO_POSITION.to_string()),
                     Some(l) => Reading::of(
                         l.get(i).copied().flatten().map(|n| Likely {
                             call: n.transmitter.call,
@@ -313,5 +346,23 @@ mod tests {
         let g = noaa(&m, Clock::now());
         assert_eq!(g.testimony.absent.as_deref(), Some(NOT_WATCHING));
         assert!(g.readings.channels.is_empty());
+    }
+
+    /// The list round the station holds each channel's likely transmitter
+    /// and the others there too, none beyond the reach.
+    #[test]
+    fn what_is_listed_around_holds_the_likely_ones_and_more() {
+        let mut m = watched(1, |_, _| Some(20.0));
+        let r = noaa(&m, Clock::now()).readings;
+        let listed = r.listed.value().unwrap();
+        assert!(listed.len() > 7 && listed.iter().all(|l| l.km <= noaa::REACH_KM));
+        for c in &r.channels {
+            let likely = c.likely.value().unwrap();
+            let first = listed.iter().find(|l| l.number == c.number).unwrap();
+            assert_eq!(first.call, likely.call);
+        }
+        m.home.latitude = None;
+        let r = noaa(&m, Clock::now()).readings;
+        assert_eq!(r.listed.absent(), Some("your position is not set"));
     }
 }

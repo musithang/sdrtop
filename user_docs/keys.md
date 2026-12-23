@@ -425,6 +425,7 @@ are ahead of me.
 | `←` `→` | The next channel down or up |
 | `Shift+S` | The strongest channel right now |
 | `Shift+W` | How far back the waterfall goes: 30 seconds, 10 minutes or an hour |
+| `z` | How far the map reaches: fitted to the likely transmitters, then 50, 100, 200 or 400 km to the edge |
 | `<` `>` | The squelch, a decibel at a time |
 | `x` | The squelch on or off |
 | `+` `-` | Volume |
@@ -437,8 +438,8 @@ stands 10 dB over the noise. Pick a channel yourself and it stays picked. A
 click on a card or on its waterfall does the same as the digit.
 
 The big number on a card is the level over the noise in dB, averaged over
-five seconds. The arrow beside it is how that moved in ten minutes, so it
-takes ten minutes to appear. Colours mean the same level everywhere: a yellow
+five seconds. Beside it is how that moved in ten minutes, so it takes ten
+minutes to appear. Colours mean the same level everywhere: a yellow
 number is as strong as a yellow waterfall. On a tall enough terminal each card
 also draws its last hour, which is handy for finding out what turning the
 aerial actually did. The hour starts over when you leave the screen.
@@ -447,6 +448,15 @@ The name on a card is not something the radio heard. It is the nearest
 transmitter on NOAA's own list for that channel within 400 km, which is why
 it says `likely`, and it needs your position under Options › Station. On a
 strange evening a farther one can win, and the card will not know.
+
+From 180 columns there is a map beside the channels: you in the middle, north
+up, and the seven likely transmitters where NOAA's list puts them. The dashed
+line is which way to aim for the one you hear. The glow round each is the
+level measured on its channel and nothing more; it is not a coverage map,
+however much it looks like one. The small dots are the other transmitters on
+the list. A click on a name listens there. Your coordinates are nowhere on
+the screen, so a screenshot only gives you away to people who know where
+Peoria is.
 
 This is a radio on a desk, not a warning device. For the warnings that
 matter, keep a certified weather receiver too.

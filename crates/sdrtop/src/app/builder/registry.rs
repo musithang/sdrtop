@@ -164,6 +164,7 @@ impl App {
         registry.register(ui::SwBandPanel);
         registry.register(ui::NoaaNowPanel);
         registry.register(ui::NoaaChannelsPanel);
+        registry.register(ui::NoaaMapPanel);
         registry.register(ui::HamBandsPanel);
         registry.register(ui::HamNowPanel);
         registry.register(ui::HamWaterfallPanel);

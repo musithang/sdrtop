@@ -328,7 +328,7 @@ fn mark(p: &Plane) -> char {
 
 /// The ring spacing for a range: the largest step that leaves two rings
 /// inside the edge.
-fn ring_step(range_km: f64) -> f64 {
+pub(crate) fn ring_step(range_km: f64) -> f64 {
     RING_STEPS_KM
         .iter()
         .rev()
@@ -369,7 +369,7 @@ fn wrap(text: &str, width: u16) -> Vec<String> {
 /// The map's geometry: the station at the middle, the range at the
 /// nearer edge. Braille dots are about square (two across and four down a
 /// cell twice as tall as wide), so one scale serves both axes.
-struct Map {
+pub(crate) struct Map {
     area: Rect,
     range_km: f64,
     /// The middle, in dots.
@@ -380,7 +380,7 @@ struct Map {
 }
 
 impl Map {
-    fn new(area: Rect, range_km: f64) -> Self {
+    pub(crate) fn new(area: Rect, range_km: f64) -> Self {
         let w = f64::from(area.width) * 2.0;
         let h = f64::from(area.height) * 4.0;
         Self {
@@ -392,13 +392,17 @@ impl Map {
         }
     }
 
+    pub(crate) fn range_km(&self) -> f64 {
+        self.range_km
+    }
+
     /// A place, km east and north, in dots.
-    fn dot(&self, (e, n): (f64, f64)) -> (f64, f64) {
+    pub(crate) fn dot(&self, (e, n): (f64, f64)) -> (f64, f64) {
         (self.cx + e * self.scale, self.cy - n * self.scale)
     }
 
     /// A place, km east and north, as a cell of the buffer.
-    fn cell(&self, at: (f64, f64)) -> (i32, i32) {
+    pub(crate) fn cell(&self, at: (f64, f64)) -> (i32, i32) {
         let (x, y) = self.dot(at);
         (
             self.area.x as i32 + (x / 2.0).floor() as i32,
@@ -406,7 +410,7 @@ impl Map {
         )
     }
 
-    fn inside(&self, x: i32, y: i32) -> bool {
+    pub(crate) fn inside(&self, x: i32, y: i32) -> bool {
         x >= self.area.left() as i32
             && x < self.area.right() as i32
             && y >= self.area.top() as i32
@@ -414,7 +418,7 @@ impl Map {
     }
 
     /// A ring of ground distance.
-    fn ring(&self, dots: &mut Dots, km: f64, c: Color) {
+    pub(crate) fn ring(&self, dots: &mut Dots, km: f64, c: Color) {
         let r = km * self.scale;
         let around = (0..=360).map(|deg| {
             let a = f64::from(deg).to_radians();

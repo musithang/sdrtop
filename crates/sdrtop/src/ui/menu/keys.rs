@@ -426,6 +426,12 @@ pub const GLOBAL: &[(&str, &[Binding])] = &[
                 "on weather radio: how far back the waterfall goes, 30 seconds, 10 minutes or an hour",
                 Footer::Section(&[crate::ui::panels::radio::noaa::SECTION], "waterfall"),
             ),
+            f(
+                "Z",
+                Some('z'),
+                "on weather radio: how far the map reaches, from the likely transmitters to 400 km",
+                Footer::Section(&[crate::ui::panels::radio::noaa::SECTION], "map"),
+            ),
         ],
     ),
     (

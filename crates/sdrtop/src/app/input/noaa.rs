@@ -11,7 +11,7 @@ use crate::engine::command::Command;
 use crate::engine::view::noaa::Noaa;
 use crate::engine::view::Clock;
 use crate::signal::listen::bands::band;
-use crate::ui::panels::radio::noaa::SPANS_S;
+use crate::ui::panels::radio::noaa::{MAP_FROM, RANGES_KM, SPANS_S};
 
 /// Whether the weather radio is the screen on show.
 pub(super) fn on_noaa(state: &crate::ui::Screen) -> bool {
@@ -67,6 +67,11 @@ pub(super) fn handle(key: KeyEvent, ctx: &mut InputCtx<'_>) -> bool {
             let mut m = metrics(state);
             let at = SPANS_S.iter().position(|s| *s == m.ui.noaa_span_s);
             m.ui.noaa_span_s = SPANS_S[at.map_or(0, |i| (i + 1) % SPANS_S.len())];
+        }
+        KeyCode::Char('z') if metrics(state).ui.screen_cols >= MAP_FROM => {
+            let mut m = metrics(state);
+            let at = RANGES_KM.iter().position(|r| *r == m.ui.noaa_range_km);
+            m.ui.noaa_range_km = RANGES_KM[at.map_or(0, |i| (i + 1) % RANGES_KM.len())];
         }
         KeyCode::Char('<' | '>' | 'x') => listen::squelch(state, core, key.code),
         KeyCode::Char('+' | '=' | '-' | '0') => listen::volume(state, core, key.code),
@@ -187,13 +192,27 @@ mod tests {
     }
 
     #[test]
+    fn z_walks_the_maps_range_where_there_is_a_map() {
+        let mut d = desk();
+        let mut seen = Vec::new();
+        for _ in 0..5 {
+            key(&mut d, KeyCode::Char('z'), KeyModifiers::NONE);
+            seen.push(metrics(&d.screen).ui.noaa_range_km);
+        }
+        assert_eq!(seen, [50, 100, 200, 400, 0]);
+        metrics(&d.screen).ui.screen_cols = 120;
+        key(&mut d, KeyCode::Char('z'), KeyModifiers::NONE);
+        assert_eq!(metrics(&d.screen).ui.noaa_range_km, 0);
+    }
+
+    #[test]
     fn a_click_on_a_card_or_its_waterfall_listens_there() {
         let d = desk();
         let r = {
             let m = metrics(&d.screen);
             d.layout.area_of("noaa_channels", SIZE, &m.view()).unwrap()
         };
-        for (dx, dy, want) in [(12, 2, 162_400), (180, r.height - 3, 162_550)] {
+        for (dx, dy, want) in [(12, 2, 162_400), (r.width - 12, r.height - 3, 162_550)] {
             let event = MouseEvent {
                 kind: MouseEventKind::Down(MouseButton::Left),
                 column: r.x + dx,

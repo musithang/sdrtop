@@ -477,7 +477,7 @@ screen. No two views share a title, and none is called what its group is.
 
 | Key | Title | Preset | What's in it |
 |-----|-------|--------|--------------|
-| `1` | Seven channels | `listen_noaa` | NOAA Weather Radio, for the United States: the channel you hear and the transmitter it likely is · all seven channels at once, each with its level, how it moved, its last hour and its waterfall |
+| `1` | Seven channels | `listen_noaa` | NOAA Weather Radio, for the United States: the channel you hear and the transmitter it likely is · all seven channels at once, each with its level, how it moved, its last hour and its waterfall · a map of the transmitters round you, on a terminal of 180 columns or more |
 
 **Radio › Shortwave** ([the keys](keys.md#shortwave-the-broadcasters))
 

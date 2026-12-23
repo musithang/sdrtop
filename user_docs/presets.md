@@ -275,7 +275,9 @@ heard there and how long ago; a band your radio can't tune says so, dim.
 big digits, the transmitter it likely is and which way to aim, its level, the
 counties it serves and the range its level kept to. `noaa_channels`, the seven
 channels side by side: a card each, and on a tall screen the last hour and
-the spectrum over the waterfall.
+the spectrum over the waterfall. `noaa_map`, the likely transmitters round
+you on a map, each in the colour of its level; it stands beside
+`noaa_channels` and gives way under 180 columns.
 `ham_now`, the frequency you listen to in big digits, as hams quote it (the
 suppressed carrier), how far it stands over the band's floor, its last
 minute, and under it OVERS, two minutes of who talked when. `ham_waterfall`,

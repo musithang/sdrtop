@@ -80,7 +80,7 @@ pub use panels::radio::ham::{
     HamBandsPanel, HamBeaconsPanel, HamNowPanel, HamVoicesPanel, HamWaterfallPanel,
 };
 pub use panels::radio::listen::{ListenDialPanel, ListenPanel, ListenSoundPanel};
-pub use panels::radio::noaa::{NoaaChannelsPanel, NoaaNowPanel};
+pub use panels::radio::noaa::{NoaaChannelsPanel, NoaaMapPanel, NoaaNowPanel};
 pub use panels::radio::pager::card::PagerCardPanel;
 pub use panels::radio::pager::face::PagerFacePanel;
 pub use panels::radio::pager::inbox::PagerInboxPanel;

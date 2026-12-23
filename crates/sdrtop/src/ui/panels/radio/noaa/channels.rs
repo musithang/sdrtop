@@ -18,7 +18,7 @@ use ratatui::{
 };
 
 use super::{heat, ink, outside, readings, span_words, TOP_DB};
-use crate::engine::view::noaa::{Noaa, NoaaChannel, MINUTES};
+use crate::engine::view::noaa::{Likely, Noaa, NoaaChannel, MINUTES};
 use crate::palette::ColorDepth;
 use crate::ui::panel::{Bond, Panel, PanelChrome, Staleness, Target};
 use crate::ui::panels::radio::listen::hero::fit;
@@ -162,7 +162,7 @@ fn fall(state: &crate::ui::View<'_>, r: &Noaa, span_s: f64, n: usize) -> Vec<Opt
 fn change(c: &NoaaChannel, label: Style, theme: &crate::Theme) -> Option<(String, Style)> {
     let db = *c.change_db.value()?;
     Some(if db.abs() < STEADY_DB {
-        ("→ steady".to_string(), label)
+        ("steady".to_string(), label)
     } else if db > 0.0 {
         (
             format!("↗ +{db:.0} dB"),
@@ -176,6 +176,11 @@ fn change(c: &NoaaChannel, label: Style, theme: &crate::Theme) -> Option<(String
     })
 }
 
+/// The call sign and the place, as a card with room says them.
+fn both(l: &Likely) -> String {
+    format!("{}  {}", l.call, l.site)
+}
+
 /// One channel's card at `at`, `r.width` columns of it.
 #[allow(clippy::too_many_arguments)]
 fn card(
@@ -184,7 +189,7 @@ fn card(
     at: Rect,
     c: &NoaaChannel,
     listened: bool,
-    tall: bool,
+    (tall, calls): (bool, bool),
     theme: &crate::Theme,
     depth: ColorDepth,
 ) {
@@ -275,7 +280,7 @@ fn card(
                     words
                 } else {
                     words
-                        .replace(" steady", "")
+                        .replace("steady", "→")
                         .replace(' ', "")
                         .replace("dB", "")
                 };
@@ -286,11 +291,7 @@ fn card(
     if let Some(l) = c.likely.value() {
         let x = at.x + 1;
         let style = if listened { lead } else { value };
-        let words = if tall {
-            format!("{}  {}", l.call, l.site)
-        } else {
-            l.site.to_string()
-        };
+        let words = if calls { both(l) } else { l.site.to_string() };
         put(buf, area, x, at.y + 4, &fit(&words, room(x)), style);
     }
     if tall {
@@ -380,10 +381,16 @@ impl Panel for NoaaChannelsPanel {
             put(buf, area, area.x, y, &words, label);
         };
         let card_h = if cols.tall { TALL_CARD } else { SHORT_CARD };
+        // The call signs on every card or on none, so the row reads alike.
+        let calls = r
+            .channels
+            .iter()
+            .filter_map(|c| c.likely.value())
+            .all(|l| both(l).chars().count() < w as usize);
         for (i, c) in r.channels.iter().enumerate() {
             let at = Rect::new(cols.x(i), area.y, w, card_h);
             let on = listened == Some(c.number);
-            card(buf, area, at, c, on, cols.tall, theme, depth);
+            card(buf, area, at, c, on, (cols.tall, calls), theme, depth);
         }
         if cols.tall {
             gutter(buf, area.y + 5, "hour");
@@ -490,7 +497,7 @@ mod tests {
         }
         // Channel 7 rose and channel 2 sank, by the sample.
         assert_eq!((t.matches("↗ +").count(), t.matches("↘ -").count()), (1, 1));
-        assert_eq!(t.matches("→ steady").count(), 5, "{t}");
+        assert_eq!(t.matches("steady").count(), 5, "{t}");
     }
 
     #[test]

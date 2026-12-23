@@ -13,5 +13,6 @@ panels = [
     { name = "header_slim",   position = "top", height = 4 },
     { name = "noaa_now",      position = "top" },
     { name = "noaa_channels", position = "body" },
+    { name = "noaa_map",      position = "right" },
     { name = "footer",        position = "bottom" },
 ]

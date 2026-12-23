@@ -17,7 +17,7 @@ field falls back to a default rather than refusing to start.
 - Lab › Wi-Fi › 2.4 GHz › Room › Paths: the radio path from one router to your antenna, read from its 802.11b beacons: whether it is changing now, the last minute of it, and how far each tone is from a picture kept earlier. `n` follows the next router, `k` keeps a new picture, `o` writes it to a file. A router that beacons in OFDM is not read yet.
 - monasd: `GET /v1/net/wifi/paths` and `--mode wifi_paths`, with the router chosen by command.
 - Radio › Ham bands: 2 m FM and 70 cm FM are back beside the SSB screen. They open on your IARU Region's frequency, from your position: 145.500 and 433.500 MHz in Region 1, 146.520 and 446.000 MHz in the Americas (#34).
-- Radio › Weather radio: NOAA Weather Radio's seven channels measured at once, each with its level, its change in ten minutes, its last hour and a waterfall of 30 seconds, 10 minutes or an hour. It opens on the strongest channel and names the nearest transmitter on NOAA's list as the likely one. Tested on made-up signals only, not yet on the air (#35).
+- Radio › Weather radio: NOAA Weather Radio's seven channels measured at once, each with its level, its change in ten minutes, its last hour and a waterfall of 30 seconds, 10 minutes or an hour. It opens on the strongest channel and names the nearest transmitter on NOAA's list as the likely one. On a terminal of 180 columns or more a map shows them round you. Tested on made-up signals only, not yet on the air (#35).
 
 ### Fixed
 

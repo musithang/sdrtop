@@ -140,6 +140,11 @@ fn section_group(m: &crate::ui::View<'_>) -> Group {
             let pager = m.ui.is_pager_section();
             let ft8 = m.ui.is_ft8_section();
             let view = &m.pager.view;
+            // The weather radio's map is there on a wide screen only.
+            let mapped = m.ui.screen_cols >= crate::ui::panels::radio::noaa::MAP_FROM;
+            if m.ui.noaa_screen && row.ch == Some('z') && !mapped {
+                continue;
+            }
             out.push(match row.ch {
                 // The bridge names where it leads from here.
                 Some('l') if ft8 && m.ui.is_ft8_lab() => format!("[{}] World", row.key),
@@ -166,6 +171,11 @@ fn section_group(m: &crate::ui::View<'_>) -> Group {
                     "[{}] {label}={}",
                     row.key,
                     view.display.as_deref().unwrap_or("theme")
+                ),
+                Some('z') if m.ui.noaa_screen => format!(
+                    "[{}] {label}={}",
+                    row.key,
+                    crate::ui::panels::radio::noaa::range_words(m.ui.noaa_range_km)
                 ),
                 Some('z') if m.ui.is_adsb_section() => {
                     format!("[{}] {label}={} km", row.key, m.adsb.view.range_km)
@@ -1269,8 +1279,9 @@ mod tests {
     #[test]
     fn the_weather_radio_footer_gives_the_digits_to_the_channels() {
         let m = SdrMetrics::fixture();
-        let ui = crate::ui::UiState {
+        let mut ui = crate::ui::UiState {
             active_preset: "listen_noaa".to_string(),
+            screen_cols: 120,
             section: "listen_weather".to_string(),
             scope: slots(&[("listen_noaa", "Seven channels")]),
             noaa_screen: true,
@@ -1288,6 +1299,10 @@ mod tests {
             ]
         );
         assert!(!groups.iter().flatten().any(|i| i.starts_with("[1]")));
+        // The map's key only where there is a map.
+        ui.screen_cols = 191;
+        let groups = normal_groups(&crate::ui::View::new(&m, &ui), 200);
+        assert_eq!(groups[1].last().unwrap(), "[Z] map=fit");
     }
 
     /// **The ham footer names its keys**, with the loupe's reach beside
