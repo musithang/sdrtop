@@ -693,7 +693,11 @@ impl App {
         ui.section = section;
         ui.active_preset = active_preset.clone();
         ui.listen_screen = self.engine.lists_panel("listen");
-        let band = self.engine.band().filter(|_| ui.listen_screen);
+        let band = self
+            .engine
+            .band()
+            .filter(|_| ui.listen_screen)
+            .map(|b| b.here(m.home.position()));
         if band.map(|b| b.id) != self.band_opened {
             self.band_opened = band.map(|b| b.id);
             ui.listen_step_hz = None;

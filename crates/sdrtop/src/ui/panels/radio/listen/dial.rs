@@ -175,7 +175,8 @@ impl Panel for ListenDialPanel {
         Some(if column >= SHORT_COLUMN { 5 } else { 3 })
     }
 
-    /// On a band, its grid: how many channels, and the first and the last.
+    /// On a band, its grid: how many channels, and the first and the last;
+    /// where nobody assigned channels, the step.
     fn chrome(&self, state: &crate::ui::View<'_>) -> PanelChrome {
         let chrome = PanelChrome::deck("_DIAL").stale_when(Staleness::NotStreaming);
         let Some(band) = state.ui.listen_band else {
@@ -183,6 +184,12 @@ impl Panel for ListenDialPanel {
         };
         let c = band.channels();
         match (c.first(), c.last()) {
+            (Some(lo), Some(hi)) if !band.assigned() => chrome.suffix(format!(
+                " · {} kHz steps, {}-{} MHz",
+                band.step_hz as f64 / 1e3,
+                mhz(lo.hz),
+                mhz(hi.hz)
+            )),
             (Some(lo), Some(hi)) => chrome.suffix(format!(
                 " · {} channels, {}-{} MHz",
                 c.len(),
@@ -419,6 +426,16 @@ mod tests {
         assert_eq!(
             chrome.suffix.as_deref(),
             Some(" · 16 channels, 446.00625-446.19375 MHz")
+        );
+        let ui = crate::ui::UiState {
+            listen_band: crate::signal::listen::bands::band("ham_70cm")
+                .map(|b| b.here(Some((40.0, -89.0)))),
+            ..ui
+        };
+        let steps = ListenDialPanel.chrome(&crate::ui::View::new(&m, &ui));
+        assert_eq!(
+            steps.suffix.as_deref(),
+            Some(" · 12.5 kHz steps, 420.000-450.000 MHz")
         );
         let free = ListenDialPanel.chrome(&crate::ui::View::of(&m));
         assert_eq!(free.suffix, None);

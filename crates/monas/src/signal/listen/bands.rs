@@ -13,6 +13,11 @@
 //! The width and the starting channel are a receiver's choices, not the
 //! band's law, and are said as such: the start is a calling or emergency
 //! channel where the source names one, the band's first channel otherwise.
+//! Region 3's plan names no FM calling frequency on the amateur bands; those
+//! two open where Region 1's do.
+//!
+//! The amateur FM bands are planned region by region, and [`Band::here`]
+//! gives the one where the listener stands.
 //!
 //! The shortwave broadcasting bands are allocated region by region, and three
 //! of them only inside the Tropical Zone, so each carries its [`pieces`] and
@@ -167,6 +172,72 @@ pub const BANDS: &[Band] = &[
         source: "ECC/DEC/(11)03, amended 17 June 2016, decides 2: 26.960-27.410 MHz at 10 kHz, without 26.995, 27.045, 27.095, 27.145 and 27.195 MHz",
         grid: cb,
     },
+    Band {
+        id: "ham_2m",
+        title: "2 m",
+        mode: Demodulation::Nfm,
+        bandwidth_hz: 12_500.0,
+        step_hz: 12_500,
+        start_hz: 145_500_000,
+        names_on_dial: true,
+        source: "IARU Region 1 VHF Handbook 10.03 (February 2026): the 144 MHz band plan, and the channel designation system for VHF/UHF FM channels",
+        grid: ham_2m,
+    },
+    Band {
+        id: "ham_2m_r2",
+        title: "2 m",
+        mode: Demodulation::Nfm,
+        bandwidth_hz: 12_500.0,
+        step_hz: 5_000,
+        start_hz: 146_520_000,
+        names_on_dial: false,
+        source: "IARU Region 2 Band Plan, September 2020: 144-148 MHz, FM calling on 146.520 MHz; it sets no channels",
+        grid: || amateur_grid("ssb_2", Region::Two, 5_000),
+    },
+    Band {
+        id: "ham_2m_r3",
+        title: "2 m",
+        mode: Demodulation::Nfm,
+        bandwidth_hz: 12_500.0,
+        step_hz: 5_000,
+        start_hz: 145_500_000,
+        names_on_dial: false,
+        source: "IARU Region 3 Band Plan, R3-004 Rev. 2, November 2024: 144-148 MHz; it sets no FM channels and no FM calling frequency, so it opens on Region 1's",
+        grid: || amateur_grid("ssb_2", Region::Three, 5_000),
+    },
+    Band {
+        id: "ham_70cm",
+        title: "70 cm",
+        mode: Demodulation::Nfm,
+        bandwidth_hz: 12_500.0,
+        step_hz: 12_500,
+        start_hz: 433_500_000,
+        names_on_dial: true,
+        source: "IARU Region 1 VHF Handbook 10.03 (February 2026): the 432 MHz band plan, and the channel designation system for VHF/UHF FM channels",
+        grid: ham_70cm,
+    },
+    Band {
+        id: "ham_70cm_r2",
+        title: "70 cm",
+        mode: Demodulation::Nfm,
+        bandwidth_hz: 12_500.0,
+        step_hz: 12_500,
+        start_hz: 446_000_000,
+        names_on_dial: false,
+        source: "IARU Region 2 Band Plan, September 2020: 420-450 MHz, its FM part left to each country; 446.000 MHz is the ARRL band plan's national simplex frequency",
+        grid: || amateur_grid("ssb_70", Region::Two, 12_500),
+    },
+    Band {
+        id: "ham_70cm_r3",
+        title: "70 cm",
+        mode: Demodulation::Nfm,
+        bandwidth_hz: 12_500.0,
+        step_hz: 12_500,
+        start_hz: 433_500_000,
+        names_on_dial: false,
+        source: "IARU Region 3 Band Plan, R3-004 Rev. 2, November 2024: 430-440 MHz; it sets no FM channels and no FM calling frequency, so it opens on Region 1's",
+        grid: || amateur_grid("ssb_70", Region::Three, 12_500),
+    },
     shortwave_band!("sw_120", "120 m", 2_300_000),
     shortwave_band!("sw_90", "90 m", 3_200_000),
     shortwave_band!("sw_75", "75 m", 3_900_000),
@@ -287,6 +358,28 @@ static GRIDS: [OnceLock<Vec<Channel>>; BANDS.len()] = [const { OnceLock::new() }
 const SAME_HZ: u64 = 2;
 
 impl Band {
+    /// The band as it is at `position`: the amateur FM bands have a plan for
+    /// each Region, every other band is the same everywhere. With no
+    /// position, Region 1's.
+    pub fn here(&'static self, position: Option<(f64, f64)>) -> &'static Band {
+        let ids = match self.id {
+            "ham_2m" => ["ham_2m", "ham_2m_r2", "ham_2m_r3"],
+            "ham_70cm" => ["ham_70cm", "ham_70cm_r2", "ham_70cm_r3"],
+            _ => return self,
+        };
+        let region = position.map_or(Region::One, |(lat, lon)| itu::region(lat, lon));
+        band(ids[usize::from(region.number() - 1)]).unwrap_or(self)
+    }
+
+    /// Whether its source assigns the channels; false where they are only
+    /// steps to tune by.
+    pub fn assigned(&self) -> bool {
+        !matches!(
+            self.id,
+            "ham_2m_r2" | "ham_2m_r3" | "ham_70cm_r2" | "ham_70cm_r3"
+        )
+    }
+
     /// Its channels, lowest first.
     pub fn channels(&self) -> &'static [Channel] {
         let i = BANDS
@@ -353,6 +446,43 @@ fn raster(
             name: name(i),
         })
         .collect()
+}
+
+/// The 145 MHz FM channels: V00 is 145.000 MHz, one up each 12.5 kHz, and
+/// "FM channels only exist for the segment with the channel frequencies
+/// 145.000 -- 145.800 MHz". A repeater output takes an R: the band plan's
+/// "Repeater Output exclusive" segment, 145.575 to 145.7875 MHz.
+fn ham_2m() -> Vec<Channel> {
+    raster(145_000_000, 12_500, 65, |i| {
+        let r = if (46..=63).contains(&i) { "R" } else { "" };
+        Some(format!("{r}V{i:02}"))
+    })
+}
+
+/// The 435 MHz FM channels the band plan sets: U000 is 430 MHz, one up each
+/// 12.5 kHz. Repeater inputs 433.000-433.3875 MHz; the simplex channels,
+/// 25 kHz apart, 433.400-433.575 MHz with 433.500 the calling one; repeater
+/// outputs 434.600-434.9875 MHz and 438.650-439.5875 MHz, with an R.
+fn ham_70cm() -> Vec<Channel> {
+    let u = |n: u64, r: bool| Channel {
+        hz: 430_000_000 + n * 12_500,
+        name: Some(format!("{}U{n:03}", if r { "R" } else { "" })),
+    };
+    let mut out = Vec::new();
+    out.extend((240..=271).map(|n| u(n, false)));
+    out.extend((272..=286).step_by(2).map(|n| u(n, false)));
+    out.extend((368..=399).map(|n| u(n, true)));
+    out.extend((692..=767).map(|n| u(n, true)));
+    out
+}
+
+/// An amateur band from edge to edge, as the Region's plan draws it, every
+/// `step_hz`: where the plan sets no FM channels, steps to tune by and not
+/// channels anyone assigned.
+fn amateur_grid(plan: &str, region: Region, step_hz: u64) -> Vec<Channel> {
+    let (lo, hi) =
+        crate::geo::bandplan::band_edges(plan, region).expect("the band is in the band plan");
+    raster(lo, step_hz, (hi - lo) / step_hz + 1, |_| None)
 }
 
 /// GE84 plans 87.5-108 MHz with 100 kHz between channels: every 100 kHz
@@ -686,6 +816,60 @@ mod tests {
         assert_eq!(named(pmr, 446_193_750), Some("16"));
         let lpd = band("lpd433").unwrap();
         assert_eq!(named(lpd, 434_775_000), Some("69"));
+    }
+
+    #[test]
+    fn the_ham_channels_follow_the_designation_system() {
+        let two = band("ham_2m").unwrap();
+        assert_eq!(named(two, 145_500_000), Some("V40"));
+        assert_eq!(named(two, 145_600_000), Some("RV48"));
+        let seventy = band("ham_70cm").unwrap();
+        assert_eq!(named(seventy, 433_500_000), Some("U280"));
+        assert_eq!(named(seventy, 434_600_000), Some("RU368"));
+        assert_eq!(named(seventy, 438_650_000), Some("RU692"));
+        // Simplex is 25 kHz apart: no channel between two.
+        assert!(seventy.at(433_512_500).is_none());
+    }
+
+    /// Where each amateur FM band opens, and how far it goes, by where the
+    /// station is.
+    #[test]
+    fn a_ham_fm_band_is_its_regions() {
+        let opens = |id: &str, at| {
+            let b = band(id).unwrap().here(at);
+            let c = b.channels();
+            let khz = |hz: u64| hz / 1000;
+            (khz(b.start_hz), khz(c[0].hz), khz(c[c.len() - 1].hz))
+        };
+        for at in [None, Some(VIENNA)] {
+            assert_eq!(opens("ham_2m", at), (145_500, 145_000, 145_800));
+            assert_eq!(opens("ham_70cm", at), (433_500, 433_000, 439_587));
+        }
+        assert_eq!(opens("ham_2m", Some(NEW_YORK)), (146_520, 144_000, 148_000));
+        assert_eq!(
+            opens("ham_70cm", Some(NEW_YORK)),
+            (446_000, 420_000, 450_000)
+        );
+        assert_eq!(opens("ham_2m", Some(TOKYO)), (145_500, 144_000, 148_000));
+        assert_eq!(opens("ham_70cm", Some(TOKYO)), (433_500, 430_000, 440_000));
+    }
+
+    /// Region 1's designators are Region 1's: elsewhere a frequency has no
+    /// name and the steps are not called channels. Other bands do not move.
+    #[test]
+    fn no_region_one_name_is_shown_elsewhere() {
+        for id in ["ham_2m", "ham_70cm"] {
+            assert!(band(id).unwrap().here(Some(VIENNA)).assigned());
+            for at in [NEW_YORK, TOKYO] {
+                let b = band(id).unwrap().here(Some(at));
+                assert!(b.channels().iter().all(|c| c.name.is_none()), "{}", b.id);
+                assert!(!b.assigned() && !b.names_on_dial, "{}", b.id);
+            }
+        }
+        for b in BANDS.iter().filter(|b| !b.id.starts_with("ham_")) {
+            assert_eq!(b.here(Some(NEW_YORK)).id, b.id);
+            assert!(b.assigned(), "{}", b.id);
+        }
     }
 
     #[test]
