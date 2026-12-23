@@ -1856,6 +1856,50 @@ mod tests {
         render_html("listen_marine", m, &path);
     }
 
+    /// The 2 m FM view the same way, from Illinois, on its opening
+    /// frequency, to the path in `HAM_FM_HTML`.
+    #[test]
+    #[ignore]
+    fn render_the_ham_fm_band() {
+        let Ok(path) = std::env::var("HAM_FM_HTML") else {
+            return;
+        };
+        let mut m = crate::ui::panels::radio::listen::sample::listening();
+        m.home.latitude = Some(40.0);
+        m.home.longitude = Some(-89.0);
+        m.radio.frequency = 146_400_000;
+        m.listen.rds = None;
+        m.listen.names.clear();
+        m.listen.tuning = Some(crate::state::listen::ListenTuning {
+            mode: crate::signal::listen::ListenMode::Nfm,
+            hz: 146_520_000,
+            bandwidth_hz: 12_500.0,
+            deemphasis: crate::signal::listen::Deemphasis::Us50,
+        });
+        render_html("listen_2m", m, &path);
+    }
+
+    /// The two amateur FM views are Listen screens on their band, which
+    /// opens in NFM where the station's Region calls.
+    #[test]
+    fn the_ham_fm_views_open_on_their_regions_frequency() {
+        const ILLINOIS: Option<(f64, f64)> = Some((40.0, -89.0));
+        for (preset, ours, theirs) in [
+            ("listen_2m", 145_500_000, 146_520_000),
+            ("listen_70cm", 433_500_000, 446_000_000),
+        ] {
+            let (mut engine, _) = App::build_ui(preset, &HashMap::new(), None, true);
+            engine.set_preset(preset);
+            assert!(engine.lists_panel("listen"), "{preset}");
+            let band = engine.band().expect("a band");
+            for (at, hz) in [(None, ours), (ILLINOIS, theirs)] {
+                let b = band.here(at);
+                assert_eq!(b.start_hz, hz, "{preset}");
+                assert_eq!(b.mode, crate::signal::listen::settings::Demodulation::Nfm);
+            }
+        }
+    }
+
     /// The PMR446 watch the same way, on half an hour of made-up traffic,
     /// to the path in `PMR446_HTML`.
     #[test]
@@ -2074,7 +2118,7 @@ mod tests {
             active_preset: preset.into(),
             section: engine.scope().map(|s| s.id.clone()).unwrap_or_default(),
             listen_screen: engine.lists_panel("listen"),
-            listen_band: engine.band(),
+            listen_band: engine.band().map(|b| b.here(m.home.position())),
             watch_band: engine.band().filter(|_| engine.lists_panel("watch_now")),
             shortwave_band: engine.band().filter(|_| engine.lists_panel("sw_now")),
             ham_band: engine.band().filter(|_| engine.lists_panel("ham_now")),

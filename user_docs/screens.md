@@ -484,6 +484,8 @@ screen. No two views share a title, and none is called what its group is.
 | Key | Title | Preset | What's in it |
 |-----|-------|--------|--------------|
 | `1` | Ham voice | `listen_ham` | The SSB phone segments, 160 m to 70 cm · the frequency you hear · the waterfall · the voices found on the band · the beacons that say which way it is open |
+| `2` | 2 m FM | `listen_2m` | The kitchen radio on the 2 m simplex channels and repeaters, opening on your Region's calling frequency |
+| `3` | 70 cm FM | `listen_70cm` | The same on 70 cm |
 
 **Radio › Walkie-talkies** ([PMR446's keys](keys.md#pmr446-all-sixteen-channels-at-once))
 

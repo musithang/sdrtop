@@ -598,8 +598,8 @@ fn radio_table() -> Vec<Node> {
         .hint("FT8")
         .about("Radio amateurs' machine-read modes: short structured messages that get through far below the noise, sent and read by computers on the radio's audio."),
         group(Radio, "listen_ham")
-            .hint("160 m to 70 cm · SSB")
-            .about("Licensed radio amateurs talking in SSB, on the phone segments of your Region's IARU band plan: the voices found, the last two minutes played again, and the beacons that say where the band is open."),
+            .hint("SSB · 2 m, 70 cm FM")
+            .about("Licensed radio amateurs talking in SSB, on the phone segments of your Region's IARU band plan: the voices found, the last two minutes played again, and the beacons that say where the band is open. And in FM, the simplex channels and repeaters of 2 m and 70 cm."),
         heading("PERSONAL RADIO"),
         group(Radio, "listen_walkie")
             .hint("licence-free")
@@ -949,21 +949,20 @@ mod tests {
         );
     }
 
-    /// The ham group holds the one voice screen, its hint the bands it
-    /// covers; the FM channel screens it held are gone, and FT8 keeps its
-    /// own row.
+    /// The ham group holds the voice screen and the two FM bands, and FT8
+    /// keeps its own row.
     #[test]
-    fn the_ham_group_has_one_voice_screen() {
+    fn the_ham_group_has_the_voice_screen_and_the_fm_bands() {
         let tree = builtins();
         let ham = tree
             .radio
             .iter()
             .find(|n| n.title == "Ham bands")
             .expect("the ham group");
-        assert_eq!(ham.hint, Some("160 m to 70 cm · SSB"));
-        assert!(tree.locate("listen_ham").is_some());
-        for gone in ["listen_2m", "listen_70cm"] {
-            assert!(tree.locate(gone).is_none(), "{gone}");
+        assert_eq!(ham.hint, Some("SSB · 2 m, 70 cm FM"));
+        for preset in ["listen_ham", "listen_2m", "listen_70cm"] {
+            let (_, path) = tree.locate(preset).expect(preset);
+            assert_eq!(tree.section_at(Tile::Radio, &path), Some("listen_ham"));
         }
         assert!(tree.radio.iter().any(|n| n.title == "Digital modes"));
     }

@@ -126,10 +126,14 @@ fn section_group(m: &crate::ui::View<'_>) -> Group {
                 }
                 continue;
             }
-            let Footer::Section(sections, label) = row.footer else {
-                continue;
+            let (label, here) = match row.footer {
+                Footer::Section(sections, label) => {
+                    (label, sections.contains(&m.ui.section.as_str()))
+                }
+                Footer::Ham(label) => (label, m.ui.ham_band.is_some()),
+                _ => continue,
             };
-            if !sections.contains(&m.ui.section.as_str()) {
+            if !here {
                 continue;
             }
             let net = crate::signal::net::is_net(&m.ui.section);
@@ -1283,6 +1287,20 @@ mod tests {
                 .any(|i| i.starts_with("[\u{2191}\u{2193}]")),
             "{groups:?}"
         );
+        // 2 m FM is in the same section and is a Listen screen.
+        let ui = crate::ui::UiState {
+            active_preset: "listen_2m".to_string(),
+            ham_band: None,
+            listen_screen: true,
+            ..ui
+        };
+        let groups = normal_groups(&crate::ui::View::new(&m, &ui), 200);
+        for not_here in ["sideband", "loupe", "scan", "voice"] {
+            assert!(
+                !groups.iter().flatten().any(|i| i.contains(not_here)),
+                "{not_here}: {groups:?}"
+            );
+        }
     }
 
     /// **The airband footer names its keys**, and the gain gives up the

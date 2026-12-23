@@ -32,8 +32,6 @@ pub use waterfall::HamWaterfallPanel;
 use crate::engine::view::ham::Ham;
 use crate::engine::view::{Clock, Group};
 
-/// The menu section the ham voice screen is filed under.
-pub(crate) const SECTION: &str = "listen_ham";
 /// The screen width from which VOICES stands at the right.
 pub(crate) const VOICES_FROM: u16 = 120;
 /// The screen size from which BEACONS stands under VOICES: columns, rows.
@@ -312,13 +310,12 @@ pub(crate) mod sample {
     /// `preset`'s screen through the real layout, `w` by `h`, as lines.
     pub fn screen(m: &SdrMetrics, w: u16, h: u16) -> String {
         use std::collections::HashMap;
-        let (mut engine, _) =
-            crate::app::App::build_ui(super::SECTION, &HashMap::new(), None, true);
-        engine.set_preset(super::SECTION);
+        let (mut engine, _) = crate::app::App::build_ui("listen_ham", &HashMap::new(), None, true);
+        engine.set_preset("listen_ham");
         let theme = crate::Theme::sdr();
         let ui = crate::ui::UiState {
-            active_preset: super::SECTION.into(),
-            section: super::SECTION.into(),
+            active_preset: "listen_ham".into(),
+            section: "listen_ham".into(),
             ..ui(w, h)
         };
         let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();

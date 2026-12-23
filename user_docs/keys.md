@@ -261,7 +261,17 @@ go channel by channel instead of by a step, a click lands on the nearest
 channel, and the readout and the dial name the channel the way the band's
 rulebook does: Marine ch 16, 2 m V40, or 118.035 for the 8.33 kHz airband
 channel that is really on 118.0333 MHz. Aviation has the most confusing
-channel names of any of these bands, and they were not my idea. LISTEN's
+channel names of any of these bands, and they were not my idea.
+
+2 m FM and 70 cm FM go by where you are, from the position in your settings.
+In Europe and Africa, or with no position set, you get the V and U channels
+and start on 145.500 or 433.500 MHz. In the Americas it is 146.520 or
+446.000, and the band goes in plain steps, because the plan there gives the
+channels no names. In Asia and Oceania the plan names neither a channel nor
+an FM calling frequency, so the steps start where Europe does. If your
+repeater sounds clipped, `b` makes the filter 25 kHz wide.
+
+LISTEN's
 frame names the band (`LISTEN · PMR446`), the dial's says how many channels
 it has and where they run, and the spectrum draws a dotted rule where the
 band starts and ends, so it is obvious when a signal is just outside it.

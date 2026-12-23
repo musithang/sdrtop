@@ -84,6 +84,9 @@ pub enum Footer {
     /// this short label. Not a section's: the walkie-talkie section holds
     /// Listen screens too, where these keys mean nothing.
     Watch(&'static str),
+    /// The ham voice screen's own group, under this short label. Not a
+    /// section's either: 2 m FM and 70 cm FM are Listen screens beside it.
+    Ham(&'static str),
 }
 
 /// A global key and what it does.
@@ -474,61 +477,61 @@ pub const GLOBAL: &[(&str, &[Binding])] = &[
                 "\u{2190} \u{2192}",
                 None,
                 "on the ham bands: the next voice down or up in VOICES; none that way, 1 kHz",
-                Footer::Section(&[crate::ui::panels::radio::ham::SECTION], "voice"),
+                Footer::Ham("voice"),
             ),
             f(
                 "\u{21e7}\u{2190} \u{2192}",
                 None,
                 "on the ham bands: 10 Hz down or up; the wheel the same, with Shift 1 kHz",
-                Footer::Section(&[crate::ui::panels::radio::ham::SECTION], "10 Hz"),
+                Footer::Ham("10 Hz"),
             ),
             f(
                 "\u{2191} \u{2193}",
                 None,
                 "on the ham bands: the next band up or down the radio can tune; with a gain stage picked (, .) the gain",
-                Footer::Section(&[crate::ui::panels::radio::ham::SECTION], "band"),
+                Footer::Ham("band"),
             ),
             f(
                 "U",
                 Some('u'),
                 "on the ham bands: LSB or USB, kept for the band",
-                Footer::Section(&[crate::ui::panels::radio::ham::SECTION], "sideband"),
+                Footer::Ham("sideband"),
             ),
             f(
                 "\u{21e7}W",
                 None,
                 "on the ham bands: the width, 2.4, 2.7 or 3.0 kHz",
-                Footer::Section(&[crate::ui::panels::radio::ham::SECTION], "width"),
+                Footer::Ham("width"),
             ),
             f(
                 "Z",
                 Some('z'),
                 "on the ham bands: the loupe, 5, 12 or 25 kHz either side",
-                Footer::Section(&[crate::ui::panels::radio::ham::SECTION], "loupe"),
+                Footer::Ham("loupe"),
             ),
             f(
                 "{ }",
                 None,
                 "on the ham bands: the waterfall's contrast, 10 to 50 dB over the floor",
-                Footer::Section(&[crate::ui::panels::radio::ham::SECTION], "contrast"),
+                Footer::Ham("contrast"),
             ),
             f(
                 "\u{21e7}R",
                 None,
                 "on the ham bands: play the last 15 s back, again 30 s; a plain R still resets",
-                Footer::Section(&[crate::ui::panels::radio::ham::SECTION], "play back"),
+                Footer::Ham("play back"),
             ),
             f(
                 "\u{21e7}B",
                 None,
                 "on the ham bands: scan the band from voice to voice, the sound along",
-                Footer::Section(&[crate::ui::panels::radio::ham::SECTION], "scan"),
+                Footer::Ham("scan"),
             ),
             f(
                 "Esc",
                 None,
                 "on the ham bands, playing back or scanning: back to live (Space too, playing back); otherwise the menu as ever",
-                Footer::Section(&[crate::ui::panels::radio::ham::SECTION], "live"),
+                Footer::Ham("live"),
             ),
         ],
     ),
@@ -940,19 +943,24 @@ mod tests {
     /// only its own.
     #[test]
     fn no_key_is_documented_twice() {
+        // The sections a row's key is on screen in. A watched band is only
+        // ever on a walkie-talkie screen, the ham voice screen in its own
+        // section.
+        fn on(footer: &Footer) -> Option<&'static [&'static str]> {
+            match footer {
+                Footer::Section(sections, _) => Some(*sections),
+                Footer::Watch(_) => Some(&[WATCH_SECTION]),
+                Footer::Ham(_) => Some(&["listen_ham"]),
+                _ => None,
+            }
+        }
         let mut seen: Vec<(char, &Footer)> = Vec::new();
         for (_, bindings) in GLOBAL {
             for binding in *bindings {
                 let Some(c) = binding.ch else { continue };
                 for (other, footer) in seen.iter().filter(|(o, _)| *o == c) {
-                    let apart = match (*footer, &binding.footer) {
-                        (Footer::Section(a, _), Footer::Section(b, _)) => {
-                            !a.iter().any(|s| b.contains(s))
-                        }
-                        // A watched band is only ever on a walkie-talkie
-                        // screen.
-                        (Footer::Section(a, _), Footer::Watch(_))
-                        | (Footer::Watch(_), Footer::Section(a, _)) => !a.contains(&WATCH_SECTION),
+                    let apart = match (on(footer), on(&binding.footer)) {
+                        (Some(a), Some(b)) => !a.iter().any(|s| b.contains(s)),
                         _ => false,
                     };
                     assert!(apart, "[{other}] is documented twice");

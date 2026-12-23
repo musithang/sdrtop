@@ -25,7 +25,7 @@ name as a built-in (`command_rail`, `spectrum`, `waterfall`,
 `net_piconet`, `net_bench`, `net_connection`, `net_coded`, `wifi_survey`,
 `wifi_frames`, `wifi_airtime`, `wifi_paths`, `radio_pocsag`, `radio_adsb`, `radio_ft8`, `listen`, `listen_fm`,
 `listen_air`, `listen_marine`, `listen_sw`, `listen_pmr446`, `listen_lpd433`, `listen_cb`,
-`listen_ham`, `lab_ft8_signal`, `lab_ft8_band`, `lab_ft8_receiver`, `observer`) and your version replaces it, so the number key that
+`listen_ham`, `listen_2m`, `listen_70cm`, `lab_ft8_signal`, `lab_ft8_band`, `lab_ft8_receiver`, `observer`) and your version replaces it, so the number key that
 opens it now opens your layout. Those names are the whole list; a name that isn't
 on it is a new preset, which appears in the menu automatically rather than taking
 over a key.
@@ -68,7 +68,7 @@ panels  = [ ... ]   # exactly as above
 | `blurb` | The half-line under the title. Optional, and worth writing: it is what tells you which of two similar layouts you want |
 | `about` | A sentence or two for the menu's card: what you will see on this layout. Optional; without it the card leaves that paragraph out |
 | `mouse` | `true` to have sdrtop take the mouse while this layout is on screen, so a click on the spectrum or the waterfall tunes there and the wheel steps. Off unless you ask, because a screen that takes the mouse is one where your terminal can't select text without `Ctrl+O` ([the mouse](keys.md#the-mouse)) |
-| `band` | On a layout with the `listen` panel, the band it opens on: `fm_broadcast`, `aviation`, `marine`, `pmr446`, `lpd433`, or `cb`. The layout starts on the band's own channel in its mode, unless you were already listening somewhere on the band, and the arrows, the wheel and a click go by its channels. Leave it out to listen anywhere |
+| `band` | On a layout with the `listen` panel, the band it opens on: `fm_broadcast`, `aviation`, `marine`, `pmr446`, `lpd433`, `cb`, `ham_2m`, or `ham_70cm` (these two by the band plan of your Region). The layout starts on the band's own channel in its mode, unless you were already listening somewhere on the band, and the arrows, the wheel and a click go by its channels. Leave it out to listen anywhere |
 
 A few things follow from how these are read:
 

@@ -1,0 +1,19 @@
+# 2 m: the amateur FM channels, by the band plan of the listener's Region.
+
+section = "listen_ham"
+slot    = 2
+title   = "2 m FM"
+blurb   = "simplex and repeaters at 145 MHz"
+about   = "The radio amateurs' 2 m band in FM, by the IARU band plan of your Region. In Region 1 the channels V00 to V64, repeater outputs with an R, opening on 145.500 MHz; in the Americas the band in 5 kHz steps, opening on 146.520 MHz. Your Region comes from your position in the settings."
+mouse   = true
+band    = "ham_2m"
+
+panels = [
+    { name = "header_slim",  position = "top", height = 4 },
+    { name = "listen",       position = "top" },
+    { name = "listen_dial",  position = "body" },
+    { name = "spectrum",     position = "body" },
+    { name = "waterfall",    position = "body" },
+    { name = "listen_sound", position = "right", width_pct = 24 },
+    { name = "footer",       position = "bottom" },
+]
