@@ -21,6 +21,12 @@
 //! the band's visit and the listened carrier's last minute, and once, when
 //! the watch began, puts the listener on the band's best station.
 //!
+//! **A band that never stops is stations to compare.** Nothing on it is an
+//! over, so there is no log and nobody to follow. Its levels are averaged
+//! second by second and kept for an hour; a second the stream broke in is
+//! left out, a hole in the times. The listener is put on the strongest
+//! channel once a station is heard.
+//!
 //! **An amateur band is voices.** It is watched over its voice segment for
 //! the station's Region (every Region's with no position) and its beacon
 //! frequency, at a bin fine enough to see a voice's edge. Each level is a
@@ -54,8 +60,8 @@ use crate::sked::ncdxf;
 use crate::sked::Broadcast;
 use crate::state::overs::OverStore;
 use crate::state::watch::{
-    keep_last, keep_minute, BandHistory, BeaconHeard, Carrier, Visit, CARRIER_HEARD_DB, HISTORY_S,
-    LIT_AT_DB, TWO_MINUTES_S,
+    keep_last, keep_minute, BandHistory, BeaconHeard, Carrier, Second, Seconds, Visit,
+    CARRIER_HEARD_DB, HISTORY_S, HOUR_S, LIT_AT_DB, TWO_MINUTES_S,
 };
 use crate::state::SdrMetrics;
 
@@ -124,6 +130,20 @@ struct Session {
     /// The levels summed so far for the history's next row, and how many,
     /// on a band whose rows each average several.
     averaging: Option<(Vec<f64>, usize)>,
+    /// A band that never stops, second by second, and the second being
+    /// summed.
+    hour: Seconds,
+    second: Option<SecondSum>,
+}
+
+/// A second of a band that never stops as it adds up, in linear power.
+struct SecondSum {
+    /// When it began, seconds of the stream.
+    from_s: f64,
+    levels: usize,
+    /// Each channel's power over the floor's.
+    over: Vec<Option<f64>>,
+    spectrum: Vec<f64>,
 }
 
 /// The most the band's history holds, bytes.
@@ -329,6 +349,8 @@ impl Session {
             spec_mid_hz: 0.0,
             ssb: None,
             averaging: None,
+            hour: Seconds::default(),
+            second: None,
         }
     }
 
@@ -406,6 +428,8 @@ impl Session {
             self.clock_s = 0.0;
             self.history = BandHistory::default();
             self.ssb = None;
+            self.hour = Seconds::default();
+            self.second = None;
         }
         let key = (asked.band.id, b.centre_hz, b.rate_hz.to_bits(), hz_of.len());
         if self.band.as_ref().map(|(k, _)| *k) != Some(key) {
@@ -426,6 +450,7 @@ impl Session {
             let watch = BandWatch::new(spec, b.centre_hz as f64, b.rate_hz);
             self.lanes = asked.desk.as_ref().map(|_| Lanes::new(&watch, width_hz));
             self.band = Some((key, watch));
+            self.second = None;
             self.broken = self.broken || started;
         } else if started && (!plan.contiguous || lost > 0) {
             if let Some((_, w)) = &mut self.band {
@@ -465,7 +490,10 @@ impl Session {
             return;
         };
         let gap = std::mem::take(&mut self.broken);
-        tracker.push(&levels, at_s, gap, asked.open_db);
+        let never_stops = asked.band.never_stops();
+        if !never_stops {
+            tracker.push(&levels, at_s, gap, asked.open_db);
+        }
         if let (Some(lanes), Some(desk)) = (&mut self.lanes, &asked.desk) {
             lanes.level(
                 tracker,
@@ -500,7 +528,9 @@ impl Session {
             }
             None => (asked.skipped.clone(), Vec::new()),
         };
-        let next = next_channel(tracker, listened, asked.follow, &never, &weights, at_s);
+        let next = (!never_stops)
+            .then(|| next_channel(tracker, listened, asked.follow, &never, &weights, at_s))
+            .flatten();
         let open_now = listened.is_some_and(|l| tracker.open().iter().any(|o| o.0 == l));
         let hold_left_s = listened
             .filter(|_| !open_now)
@@ -521,6 +551,12 @@ impl Session {
         );
         self.keep(&levels.spectrum_dbfs, row_s);
         let history = self.history.clone();
+        let strongest = if never_stops && self.keep_second(&levels, at_s, row_s, gap) {
+            self.hour.back().and_then(|s| strongest(&s.snr_db))
+        } else {
+            None
+        };
+        let hour = Seconds::clone(&self.hour);
 
         let mut m = state.lock().unwrap_or_else(|e| e.into_inner());
         // The watch may have gone, or begun again, while the level was
@@ -531,6 +567,13 @@ impl Session {
         m.watch.levels = Some((Instant::now(), levels));
         m.watch.tracker = Some(published);
         m.watch.history = Some(history);
+        m.watch.hour = hour;
+        if let Some(ch) = strongest.filter(|_| asked.land && m.watch.land) {
+            m.watch.land = false;
+            if m.listen.tuning.map(|t| t.hz) == asked.listened_hz {
+                let _ = crate::engine::command::retune_within_span(&mut m, channels[ch].hz);
+            }
+        }
         m.watch.open_db = asked.open_db;
         m.watch.lit_at_default = asked.lit_at_default;
         m.watch.hold_left_s = hold_left_s;
@@ -639,6 +682,51 @@ impl Session {
             minute: self.minute.clone(),
             land: land.flatten(),
         }
+    }
+
+    /// Add a level, `row_s` of the stream long and ending at `at_s`, to the
+    /// second it is in; true when that completes the second and it is kept.
+    /// After a `gap` the second begins again: half of one is not a second.
+    fn keep_second(&mut self, levels: &super::Levels, at_s: f64, row_s: f64, gap: bool) -> bool {
+        if gap {
+            self.second = None;
+        }
+        let sum = self.second.get_or_insert_with(|| SecondSum {
+            from_s: at_s - row_s,
+            levels: 0,
+            over: vec![None; levels.channels.len()],
+            spectrum: vec![0.0; levels.spectrum_dbfs.len()],
+        });
+        sum.levels += 1;
+        for (s, c) in sum.over.iter_mut().zip(&levels.channels) {
+            if let Some(c) = c {
+                *s.get_or_insert(0.0) += 10f64.powf(c.snr_db / 10.0);
+            }
+        }
+        for (s, &v) in sum.spectrum.iter_mut().zip(&levels.spectrum_dbfs) {
+            *s += 10f64.powf(f64::from(v) / 10.0);
+        }
+        if at_s - sum.from_s < 1.0 - row_s / 2.0 {
+            return false;
+        }
+        let Some(sum) = self.second.take() else {
+            return false;
+        };
+        let n = sum.levels as f64;
+        let db = |p: f64| 10.0 * (p / n).max(1e-20).log10();
+        let kept = Second {
+            at_s,
+            snr_db: sum.over.iter().map(|o| o.map(db)).collect(),
+            spectrum_dbfs: sum.spectrum.iter().map(|&p| db(p) as f32).collect(),
+        };
+        // A copy only while the state still holds the last one, and then of
+        // the pointers alone.
+        let hour = Arc::make_mut(&mut self.hour);
+        hour.push_back(Arc::new(kept));
+        while hour.front().is_some_and(|s| at_s - s.at_s > HOUR_S) {
+            hour.pop_front();
+        }
+        true
     }
 
     /// Keep a level's spectrum, `row_s` of the stream long, in the
@@ -921,6 +1009,15 @@ impl BeaconTrack {
             self.heard.clock_off_s = Some(sorted[sorted.len() / 2]);
         }
     }
+}
+
+/// The strongest channel a station is heard on; None with none heard.
+fn strongest(snr: &[Option<f64>]) -> Option<usize> {
+    snr.iter()
+        .enumerate()
+        .filter_map(|(i, s)| s.filter(|&s| s >= CARRIER_HEARD_DB).map(|s| (i, s)))
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(i, _)| i)
 }
 
 /// Where a shortwave watch puts the listener: on the strongest carrier
@@ -1959,6 +2056,107 @@ mod tests {
         assert!(!m.watch.land, "landed once");
         assert_eq!(m.watch.visits.get("sw_41").map(|v| v.heard), Some(2));
         assert!(!m.watch.listened_minute.is_empty());
+    }
+
+    /// NOAA Weather Radio watched, the listener on its first channel.
+    fn on_noaa() -> (SdrMetrics, u64) {
+        let band = crate::signal::listen::bands::band("noaa").unwrap();
+        let centre = centre_for_band(band, RATE).unwrap().round() as u64;
+        let mut m = SdrMetrics::fixture();
+        m.radio.frequency = centre;
+        m.radio.config_sample_rate = RATE;
+        m.watch.watch(Some(band));
+        m.watch.follow = FollowMode::Lock;
+        m.watch.land = true;
+        m.listen.tuning = Some(ListenTuning {
+            mode: ListenMode::Nfm,
+            hz: band.start_hz,
+            bandwidth_hz: band.bandwidth_hz,
+            deemphasis: Deemphasis::Us50,
+        });
+        (m, centre)
+    }
+
+    #[test]
+    fn a_band_that_never_stops_is_kept_second_by_second_and_opens_on_its_strongest() {
+        let (m, centre) = on_noaa();
+        let iq = air_of(
+            centre,
+            &[
+                (162_475_000.0, 0.0, 9.0, 0.02),
+                (162_525_000.0, 0.0, 9.0, 0.005),
+            ],
+            2.6,
+        );
+        let m = run(m, &blocks(&iq, centre));
+        assert_eq!(m.listen.tuning.unwrap().hz, 162_475_000);
+        assert!(!m.watch.land, "landed once");
+        assert_eq!(m.watch.hour.len(), 2);
+        let last = m.watch.hour.back().unwrap();
+        assert!((1.9..2.4).contains(&last.at_s), "{}", last.at_s);
+        let db = |i: usize| last.snr_db[i].expect("held");
+        assert_eq!(last.snr_db.len(), 7);
+        assert!((db(3) - db(5) - 12.0).abs() < 0.5, "{} {}", db(3), db(5));
+        assert!(db(0) < 0.0, "nothing on it: {}", db(0));
+        assert!(!last.spectrum_dbfs.is_empty());
+    }
+
+    /// Every channel busy all the time, as they never are on a band of
+    /// conversations: the floor is still found between them.
+    #[test]
+    fn seven_busy_channels_are_each_measured_right() {
+        let (m, centre) = on_noaa();
+        let given = [22.0, 14.0, 28.0, 40.0, 12.0, 33.0, 18.0];
+        let mut iq = air_of(centre, &[], 1.5);
+        for (ch, &db) in given.iter().enumerate() {
+            // The noise in 16 kHz, and the FM signal `db` over it: voice
+            // tones at 5 kHz of deviation together.
+            let a = (1e-6 * 16_000.0 / RATE * 10f64.powf(db / 10.0)).sqrt() as f32;
+            let off = 162_400_000.0 + 25_000.0 * ch as f64 - centre as f64;
+            for (i, z) in iq.iter_mut().enumerate() {
+                let t = i as f64 / RATE + ch as f64 * 0.37;
+                let fm: f64 = [(410.0, 2_000.0), (970.0, 2_000.0), (2_300.0, 1_000.0)]
+                    .iter()
+                    .map(|&(f, dev)| dev / f * (TAU * f * t).sin())
+                    .sum();
+                *z += Complex::from_polar(a, ((TAU * off * t) + fm).rem_euclid(TAU) as f32);
+            }
+        }
+        let m = run(m, &blocks(&iq, centre));
+        let last = m.watch.hour.back().expect("a second");
+        for (ch, &db) in given.iter().enumerate() {
+            let got = last.snr_db[ch].expect("held");
+            assert!((got - db).abs() < 1.0, "channel {}: {got} for {db}", ch + 1);
+        }
+    }
+
+    /// An aerial plugged in later still opens on the strongest.
+    #[test]
+    fn with_no_station_heard_the_listener_waits_where_it_is() {
+        let (m, centre) = on_noaa();
+        let m = run(m, &blocks(&air_of(centre, &[], 1.5), centre));
+        assert_eq!(m.listen.tuning.unwrap().hz, 162_400_000);
+        assert!(m.watch.land);
+    }
+
+    /// A second the stream broke in is not kept as a whole one.
+    #[test]
+    fn a_broken_second_is_a_hole_not_a_short_average() {
+        let (m, centre) = on_noaa();
+        let mut bs = blocks(&air_of(centre, &[], 3.3), centre);
+        // Half a second lost, one and a half in.
+        bs.drain(30..40);
+        let m = run(m, &bs);
+        let at: Vec<f64> = m.watch.hour.iter().map(|s| s.at_s).collect();
+        assert_eq!(at.len(), 2, "{at:?}");
+        assert!(at[1] >= 3.0 - 0.1 && at[1] - at[0] > 1.5, "{at:?}");
+    }
+
+    #[test]
+    fn a_band_of_conversations_keeps_no_hour() {
+        let centre = 445_600_000;
+        let m = run(watching(centre), &blocks(&air_of(centre, &[], 1.5), centre));
+        assert!(m.watch.levels.is_some() && m.watch.hour.is_empty());
     }
 
     #[test]

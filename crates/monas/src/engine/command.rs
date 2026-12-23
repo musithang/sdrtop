@@ -295,6 +295,24 @@ fn apply_watch(
             m.listen.tuning = Some(decided.tuning);
         }
         m.watch.land = ssb.lands;
+    } else if decided.band.never_stops() {
+        // Its stations never stop, so there is nobody to follow; a listener
+        // already on one of its channels stays, any other goes to the
+        // strongest once one is heard. The band asked for again while still
+        // waiting for that waits on.
+        m.watch.follow = crate::signal::watch::FollowMode::Lock;
+        let on_channel = m.listen.tuning.is_some_and(|t| {
+            t.mode == decided.tuning.mode
+                && decided
+                    .band
+                    .channels()
+                    .iter()
+                    .any(|c| c.hz.abs_diff(t.hz) <= 2)
+        });
+        if !on_channel {
+            m.listen.tuning = Some(decided.tuning);
+        }
+        m.watch.land |= !on_channel;
     } else if crate::signal::listen::bands::pieces(decided.band).is_empty() {
         m.listen.tuning = Some(decided.tuning);
     } else {
@@ -1469,6 +1487,9 @@ impl Engine {
                     squelch = "; the tone squelch goes off: it opens only on NFM";
                 }
                 m.listen.tuning = Some(decided.tuning);
+                // Chosen by hand: a watch still waiting to land does not
+                // take the listener off it.
+                m.watch.land = false;
                 Reply::Applied {
                     detail: format!(
                         "listening to {}{moved}{squelch}",
@@ -1591,7 +1612,20 @@ impl Engine {
                 }
             }
             Command::Follow { mode } => {
-                self.lock().watch.follow = mode;
+                let mut m = self.lock();
+                if let Some(b) = m
+                    .watch
+                    .band
+                    .filter(|b| b.never_stops() && mode == crate::signal::watch::FollowMode::Follow)
+                {
+                    return Reply::Refused {
+                        reason: format!(
+                            "{}'s stations never stop: there is nobody to follow",
+                            b.title
+                        ),
+                    };
+                }
+                m.watch.follow = mode;
                 Reply::Applied {
                     detail: match mode {
                         crate::signal::watch::FollowMode::Follow => "following whoever talks",
@@ -2340,6 +2374,35 @@ mod tests {
         assert_eq!(t.mode, crate::signal::listen::ListenMode::Nfm);
         assert_eq!(t.hz, 446_006_250);
         assert_eq!(t.bandwidth_hz, 12_500.0);
+    }
+
+    #[test]
+    fn weather_radio_opens_to_land_and_a_channel_picked_by_hand_stays() {
+        let (engine, _) = on_2m();
+        engine.apply(watch(Some("noaa")));
+        let m = engine.snapshot();
+        assert_eq!(m.watch.follow, crate::signal::watch::FollowMode::Lock);
+        assert!(m.watch.land);
+        assert_eq!(m.listen.tuning.unwrap().bandwidth_hz, 16_000.0);
+        // Asked for again before it landed, it still means to.
+        engine.apply(watch(Some("noaa")));
+        assert!(engine.snapshot().watch.land);
+        let follow = Command::Follow {
+            mode: crate::signal::watch::FollowMode::Follow,
+        };
+        let Reply::Refused { reason } = engine.apply(follow) else {
+            panic!("applied")
+        };
+        assert!(reason.contains("never stop"), "{reason}");
+        engine.apply(listen("nfm", 162_550_000));
+        let m = engine.snapshot();
+        assert!(!m.watch.land, "the listener chose");
+        assert_eq!(m.listen.tuning.unwrap().hz, 162_550_000);
+        // The band asked for again leaves the listener where it is.
+        engine.apply(watch(Some("noaa")));
+        let m = engine.snapshot();
+        assert!(!m.watch.land);
+        assert_eq!(m.listen.tuning.unwrap().hz, 162_550_000);
     }
 
     #[test]

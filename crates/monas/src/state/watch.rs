@@ -24,6 +24,8 @@ pub const CARRIER_HEARD_DB: f64 = 10.0;
 pub const MINUTE_S: f64 = 60.0;
 /// The listened channel's level kept on an amateur band, seconds.
 pub const TWO_MINUTES_S: f64 = 120.0;
+/// How long each second of a band that never stops is kept, seconds.
+pub const HOUR_S: f64 = 3600.0;
 /// How long a band scan watches each band, seconds.
 pub const SCAN_HOLD_S: f64 = 6.0;
 
@@ -102,6 +104,24 @@ pub struct BandHistory {
     pub rows: Arc<VecDeque<Vec<f32>>>,
 }
 
+/// One second of a band whose stations never stop: what each channel held
+/// and the band's spectrum, both averaged over it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Second {
+    /// When it ended, seconds of the stream.
+    pub at_s: f64,
+    /// Each channel's level over the band's floor, dB; None where the radio
+    /// did not hold it.
+    pub snr_db: Vec<Option<f64>>,
+    /// From the band's low edge to its high, dB under full scale. Another
+    /// rate gives another number of bins across the same band.
+    pub spectrum_dbfs: Vec<f32>,
+}
+
+/// The seconds kept, oldest first. A break in the stream is a hole in their
+/// times.
+pub type Seconds = Arc<VecDeque<Arc<Second>>>;
+
 #[derive(Clone, Debug)]
 pub struct WatchState {
     /// The band watched; None while nothing is, and the feed is off.
@@ -123,6 +143,9 @@ pub struct WatchState {
     pub tracker: Option<Arc<Tracker>>,
     /// The band's spectrum over the last [`HISTORY_S`].
     pub history: Option<BandHistory>,
+    /// The last [`HOUR_S`], second by second, on a band that never stops;
+    /// empty on any other.
+    pub hour: Seconds,
     /// The margin a channel opens at, dB, and whether it is
     /// [`LIT_AT_DB`] because the squelch gave none.
     pub open_db: f64,
@@ -179,6 +202,7 @@ impl Default for WatchState {
             levels: None,
             tracker: None,
             history: None,
+            hour: Arc::default(),
             open_db: LIT_AT_DB,
             lit_at_default: true,
             hold_left_s: None,

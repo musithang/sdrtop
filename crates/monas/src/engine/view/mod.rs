@@ -29,6 +29,7 @@ pub mod ham;
 pub mod iq;
 pub mod listen;
 pub mod net;
+pub mod noaa;
 pub mod pager;
 pub mod record;
 pub mod shortwave;

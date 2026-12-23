@@ -391,6 +391,12 @@ impl Band {
         )
     }
 
+    /// Whether what is on its channels never stops: stations to compare, not
+    /// conversations to follow.
+    pub fn never_stops(&self) -> bool {
+        self.id == "noaa"
+    }
+
     /// Its channels, lowest first.
     pub fn channels(&self) -> &'static [Channel] {
         let i = BANDS
