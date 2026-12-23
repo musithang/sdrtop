@@ -197,14 +197,14 @@ fn start_line(
     sample_rate: f64,
     caps: &crate::hardware::DeviceCapabilities,
 ) -> String {
-    let (start, stop) = (config.start_hz as f64 / 1e6, config.stop_hz as f64 / 1e6);
+    let range = crate::state::mhz_range(config.start_hz, config.stop_hz);
     if config.tuned_positions(sample_rate, caps).is_empty() {
         format!(
-            "Sweep refused: {start:.1}\u{2013}{stop:.1} MHz is outside what this radio tunes ({}); set START and STOP",
+            "Sweep refused: {range} is outside what this radio tunes ({}); set START and STOP",
             caps.bands_text()
         )
     } else {
-        format!("Sweep started: {start:.1}\u{2013}{stop:.1} MHz")
+        format!("Sweep started: {range}")
     }
 }
 
@@ -272,9 +272,8 @@ impl DirectSweepController {
             metrics.sweep.current_frame = None;
             metrics.sweep.generation = metrics.sweep.generation.wrapping_add(1);
             metrics.push_log(format!(
-                "Sweep started: {:.1}\u{2013}{:.1} MHz",
-                config.start_hz as f64 / 1e6,
-                config.stop_hz as f64 / 1e6
+                "Sweep started: {}",
+                crate::state::mhz_range(config.start_hz, config.stop_hz)
             ));
         }
 
@@ -487,7 +486,7 @@ mod direct_tests {
         let far = crate::state::SweepConfig::default();
         assert_eq!(
             start_line(&far, 768e3, &hf),
-            "Sweep refused: 400.0\u{2013}500.0 MHz is outside what this radio tunes \
+            "Sweep refused: 400\u{2013}500 MHz is outside what this radio tunes \
              (9 kHz to 31 MHz, 60 to 260 MHz); set START and STOP"
         );
         let near = crate::state::SweepConfig {
@@ -497,7 +496,7 @@ mod direct_tests {
         };
         assert_eq!(
             start_line(&near, 768e3, &hf),
-            "Sweep started: 25.0\u{2013}70.0 MHz"
+            "Sweep started: 25\u{2013}70 MHz"
         );
     }
 

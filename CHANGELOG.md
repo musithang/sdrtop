@@ -17,6 +17,10 @@ field falls back to a default rather than refusing to start.
 - Lab › Wi-Fi › 2.4 GHz › Room › Paths: the radio path from one router to your antenna, read from its 802.11b beacons: whether it is changing now, the last minute of it, and how far each tone is from a picture kept earlier. `n` follows the next router, `k` keeps a new picture, `o` writes it to a file. A router that beacons in OFDM is not read yet.
 - monasd: `GET /v1/net/wifi/paths` and `--mode wifi_paths`, with the router chosen by command.
 
+### Fixed
+
+- A narrow sweep's scale has the decimals it needs: 89.6 to 90.5 MHz read 90, 90, 90 and now reads 89.60, 90.05, 90.50. The sweep line, the panel's title, the compact view and the log follow the same rule (#31).
+
 ## [0.8.5] - 2026-12-22
 
 Aircraft: an ADS-B receiver of sdrtop's own at 1090 MHz, and a screen that draws the sky as you see it from where you stand, every aircraft where to look for it. It was tried on live traffic, and checked against dump1090 on a public recording and in simulation. Config files carry over unchanged.

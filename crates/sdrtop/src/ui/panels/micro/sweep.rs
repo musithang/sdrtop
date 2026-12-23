@@ -75,11 +75,7 @@ impl Panel for MicroSweepPanel {
                 ),
                 Span::raw("  "),
                 Span::styled(
-                    format!(
-                        "{:.0}–{:.0} MHz",
-                        sw.config.start_hz as f64 / 1e6,
-                        sw.config.stop_hz as f64 / 1e6
-                    ),
+                    crate::state::mhz_range(sw.config.start_hz, sw.config.stop_hz),
                     Style::default().fg(theme.value_hi),
                 ),
                 Span::raw("   "),
@@ -178,6 +174,20 @@ mod tests {
     use super::*;
     use crate::state::SdrMetrics;
     use crate::ui::fixture::draw;
+
+    /// A megahertz of band is not named by one number twice.
+    #[test]
+    fn a_narrow_band_is_named_by_its_two_ends() {
+        let m = SdrMetrics::fixture()
+            .streaming()
+            .with_sweep(89_500_000, 90_500_000);
+        for out in [
+            draw(MicroSweepPanel, 80, 14, &m).join("\n"),
+            draw(crate::ui::SweepStripPanel, 120, 3, &m).join("\n"),
+        ] {
+            assert!(out.contains("89.5\u{2013}90.5 MHz"), "{out}");
+        }
+    }
 
     #[test]
     fn power_sweep_peaks_use_dbm() {

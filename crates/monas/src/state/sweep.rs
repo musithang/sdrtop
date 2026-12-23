@@ -19,6 +19,29 @@ pub const SWEEP_OVERLAP_FACTOR: f64 = 0.9;
 pub const SWEEP_SETTLING_MS: u64 = 25;
 pub const DEFAULT_SWEEP_DWELL_MS: u64 = 200;
 
+/// The decimals `marks` are written with in MHz on a scale `span_hz` wide: the
+/// fewest that put each within half a hundredth of the scale of where it is,
+/// so a mark never names a frequency its column is not at, and two marks never
+/// read the same.
+pub fn mhz_decimals(marks: &[u64], span_hz: u64) -> usize {
+    (0..6)
+        .find(|&n| {
+            let unit = 10u64.pow(6 - n);
+            marks.iter().all(|&hz| {
+                let below = hz % unit;
+                below.min(unit - below).saturating_mul(200) <= span_hz
+            })
+        })
+        .unwrap_or(6) as usize
+}
+
+/// A stretch of the spectrum in words, `89.5\u{2013}90.5 MHz`.
+pub fn mhz_range(start_hz: u64, stop_hz: u64) -> String {
+    let n = mhz_decimals(&[start_hz, stop_hz], stop_hz.saturating_sub(start_hz));
+    let mhz = |hz: u64| hz as f64 / 1e6;
+    format!("{:.n$}\u{2013}{:.n$} MHz", mhz(start_hz), mhz(stop_hz))
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct SweepConfig {
     pub start_hz: u64,
@@ -268,6 +291,23 @@ impl SweepState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// As few decimals as the width needs, the same on every mark.
+    #[test]
+    fn a_range_is_written_as_finely_as_it_is_wide() {
+        for (start, stop, said) in [
+            (88_000_000, 108_000_000, "88\u{2013}108 MHz"),
+            (89_500_000, 90_500_000, "89.5\u{2013}90.5 MHz"),
+            (89_400_000, 90_500_000, "89.4\u{2013}90.5 MHz"),
+            (90_050_000, 90_120_000, "90.05\u{2013}90.12 MHz"),
+            (87_500_000, 108_000_000, "87.5\u{2013}108.0 MHz"),
+            (90_000_001, 90_000_002, "90.000001\u{2013}90.000002 MHz"),
+        ] {
+            assert_eq!(mhz_range(start, stop), said);
+        }
+        // Nothing to be fine about, and no panic.
+        assert_eq!(mhz_range(90_000_000, 90_000_000), "90\u{2013}90 MHz");
+    }
 
     #[test]
     fn effective_step_uses_sample_rate_when_unset() {

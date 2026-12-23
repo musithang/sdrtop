@@ -76,11 +76,10 @@ pub(super) fn sweep_panel(key: KeyEvent, ctx: &mut InputCtx<'_>) -> KeyAction {
                     .map(|(f, v)| format!("top {:.3} MHz {v:.1} {unit}", f as f64 / 1e6))
                     .unwrap_or_else(|| "no data".into());
                 format!(
-                    "Sweep snapshot — {}{} · {:.1}–{:.1} MHz ({:.1}s/cycle)",
+                    "Sweep snapshot — {}{} · {} ({:.1}s/cycle)",
                     cursor_str,
                     top,
-                    frame.start_hz as f64 / 1e6,
-                    frame.stop_hz as f64 / 1e6,
+                    crate::state::mhz_range(frame.start_hz, frame.stop_hz),
                     frame.cycle_duration_ms as f64 / 1000.0,
                 )
             } else {

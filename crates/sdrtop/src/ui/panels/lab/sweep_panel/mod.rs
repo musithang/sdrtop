@@ -82,9 +82,8 @@ impl Panel for SweepPanel {
         };
         let step_mhz = step_hz as f64 / 1e6;
         PanelChrome::new("Sweep").suffix(format!(
-            "  {:.1}\u{2013}{:.1} MHz \u{00b7} step {:.1} MHz \u{00b7} dwell {} ms \u{00b7} cycle #{}",
-            sw.config.start_hz as f64 / 1e6,
-            sw.config.stop_hz as f64 / 1e6,
+            "  {} \u{00b7} step {:.1} MHz \u{00b7} dwell {} ms \u{00b7} cycle #{}",
+            crate::state::mhz_range(sw.config.start_hz, sw.config.stop_hz),
             step_mhz,
             sw.config.dwell_ms,
             sw.cycle_count,
@@ -198,8 +197,7 @@ mod tests {
     #[test]
     fn the_nameplate_states_the_band_being_scanned() {
         let out = draw(SweepPanel, 90, 14, &swept()).join("\n");
-        assert!(out.contains("88.0"), "start MHz missing:\n{out}");
-        assert!(out.contains("108.0"), "stop MHz missing:\n{out}");
+        assert!(out.contains("88\u{2013}108 MHz"), "band missing:\n{out}");
         assert!(out.contains("cycle #3"), "cycle number missing:\n{out}");
     }
 

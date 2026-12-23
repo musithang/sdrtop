@@ -60,11 +60,7 @@ impl Panel for SweepStripPanel {
             ),
             Span::raw("  "),
             Span::styled(
-                format!(
-                    "{:.0}–{:.0} MHz",
-                    sw.config.start_hz as f64 / 1e6,
-                    sw.config.stop_hz as f64 / 1e6
-                ),
+                crate::state::mhz_range(sw.config.start_hz, sw.config.stop_hz),
                 Style::default().fg(theme.value),
             ),
             sep(),

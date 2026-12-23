@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Ideas are welcome. Two things are worth knowing before you write one up: sdrtop decodes signals with its own code, and it doesn't do audio, transmit or mouse input. Both are in [CONTRIBUTING.md](https://github.com/musithang/sdrtop/blob/main/CONTRIBUTING.md).
+        Ideas are welcome. Two things are worth knowing before you write one up: sdrtop decodes signals with its own code, and it doesn't transmit yet. Both are in [CONTRIBUTING.md](https://github.com/musithang/sdrtop/blob/main/CONTRIBUTING.md).
 
         If you'd like to build it yourself, describe how here first, and let's agree on it before you start.
 
@@ -49,5 +49,5 @@ body:
       options:
         - label: "I've read that sdrtop does its own signal processing and decoding ([rule 1](https://github.com/musithang/sdrtop/blob/main/CONTRIBUTING.md#1-sdrtop-decodes-signals-itself)): no crate does it beyond `rustfft` and `num-complex`."
           required: true
-        - label: "I've read that audio, transmit and mouse input are out of scope ([rule 6](https://github.com/musithang/sdrtop/blob/main/CONTRIBUTING.md#6-what-sdrtop-does-not-do))."
+        - label: "I've read that sdrtop doesn't transmit yet ([rule 6](https://github.com/musithang/sdrtop/blob/main/CONTRIBUTING.md#6-what-sdrtop-does-not-do))."
           required: true

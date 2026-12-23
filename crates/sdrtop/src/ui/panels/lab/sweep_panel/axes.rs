@@ -16,6 +16,7 @@ use ratatui::{
 };
 
 use super::scale::AXIS_W;
+use crate::state::mhz_decimals;
 
 /// Below this many rows there is no room for a middle label without it crowding
 /// the top or bottom one.
@@ -39,19 +40,39 @@ pub(super) fn gutter_labels(plot_h: usize, y_min: f32, y_max: f32) -> Vec<String
 }
 
 /// `start … mid … stop MHz`, left-padded past the gutter so the labels sit under
-/// the plot rather than under the dBFS column.
+/// the plot rather than under the dBFS column. As fine as the sweep is narrow
+/// ([`mhz_decimals`]). Without the room for three, the ends alone, and without
+/// that for two, none.
 pub(super) fn frequency_row(start_hz: u64, stop_hz: u64, plot_w: usize) -> String {
-    let third = plot_w / 3;
-    format!(
-        "{}{:<width$}{:^midw$}{:>endw$}",
-        " ".repeat(AXIS_W as usize),
-        format!("{:.0}", start_hz as f64 / 1e6),
-        format!("{:.0}", (start_hz + stop_hz) as f64 / 2e6),
-        format!("{:.0} MHz", stop_hz as f64 / 1e6),
-        width = third,
-        midw = third,
-        endw = plot_w - 2 * third,
-    )
+    let span = stop_hz.saturating_sub(start_hz);
+    let written = |marks: &[u64]| -> Vec<String> {
+        let n = mhz_decimals(marks, span);
+        let mhz = |hz: &u64| format!("{:.n$}", *hz as f64 / 1e6);
+        marks.iter().map(mhz).collect()
+    };
+    let three = written(&[start_hz, start_hz + span / 2, stop_hz]);
+    let two = written(&[start_hz, stop_hz]);
+    let unit = " MHz";
+    let mut row = " ".repeat(AXIS_W as usize);
+    let used: usize = three.iter().map(String::len).sum::<usize>() + unit.len();
+    // The middle mark stands in the middle of the plot, two columns clear of
+    // the ends.
+    let at = plot_w.saturating_sub(three[1].len()) / 2;
+    let after = plot_w.saturating_sub(at + three[1].len());
+    if at >= three[0].len() + 2 && after >= three[2].len() + unit.len() + 2 {
+        let left = at - three[0].len();
+        let right = plot_w - used - left;
+        row += &format!(
+            "{}{:left$}{}{:right$}{}{unit}",
+            three[0], "", three[1], "", three[2]
+        );
+        return row;
+    }
+    match plot_w.checked_sub(two[0].len() + two[1].len() + unit.len()) {
+        Some(gap) if gap >= 2 => row += &format!("{}{:gap$}{}{unit}", two[0], "", two[1]),
+        _ => row += &" ".repeat(plot_w),
+    }
+    row
 }
 
 pub(super) fn draw_gutter(
@@ -146,16 +167,45 @@ mod tests {
         );
     }
 
-    /// A very narrow plot still produces a row of the right width rather than one
-    /// that overflows and wraps.
+    /// A sweep a megahertz wide has three different marks, each the frequency
+    /// it stands at.
+    #[test]
+    fn a_narrow_sweep_has_no_mark_twice() {
+        let marks = |start, stop| {
+            let row = frequency_row(start, stop, 60);
+            assert_eq!(row.chars().count(), AXIS_W as usize + 60, "{row:?}");
+            row.split_whitespace()
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            marks(89_600_000, 90_500_000),
+            ["89.60", "90.05", "90.50", "MHz"]
+        );
+        assert_eq!(
+            marks(89_500_000, 90_500_000),
+            ["89.5", "90.0", "90.5", "MHz"]
+        );
+        assert_eq!(
+            marks(89_400_000, 90_500_000),
+            ["89.40", "89.95", "90.50", "MHz"]
+        );
+        assert_eq!(marks(88_000_000, 108_000_000), ["88", "98", "108", "MHz"]);
+    }
+
+    /// A plot too narrow for all its marks gives up the middle one, then the
+    /// ends: never a row wider than the plot, never two marks run together.
     #[test]
     fn a_narrow_frequency_row_still_fits_its_width() {
-        for w in [1usize, 2, 3, 7, 12] {
-            let row = frequency_row(88_000_000, 108_000_000, w);
-            assert!(
-                row.chars().count() >= AXIS_W as usize + w,
-                "w={w}: {row:?} is shorter than the plot"
-            );
+        for w in 0usize..40 {
+            for (start, stop) in [(88_000_000, 108_000_000), (89_600_000, 90_500_000)] {
+                let row = frequency_row(start, stop, w);
+                assert_eq!(row.chars().count(), AXIS_W as usize + w, "w={w}: {row:?}");
+                let marks = row.split_whitespace().count();
+                assert!([0, 3, 4].contains(&marks), "w={w}: {row:?}");
+            }
         }
+        let row = frequency_row(89_600_000, 90_500_000, 16);
+        assert_eq!(row.trim_start(), "89.6    90.5 MHz", "{row:?}");
     }
 }

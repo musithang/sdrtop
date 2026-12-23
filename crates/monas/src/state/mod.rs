@@ -81,7 +81,7 @@ pub use signal::{
     WFM_MAX_BW_HZ,
 };
 pub use spectrum::{SpectrumMarker, SpectrumState, SpectrumStyle};
-pub use sweep::{SweepConfig, SweepFrame, SweepState, SWEEP_SETTLING_MS};
+pub use sweep::{mhz_decimals, mhz_range, SweepConfig, SweepFrame, SweepState, SWEEP_SETTLING_MS};
 pub use system::SystemState;
 pub use timing::{
     TimingCause, TimingQuality, TimingState, HACKRF_SAMPLES_PER_TRANSFER, RELAYED_CLOCK_FLOOR_PPM,
