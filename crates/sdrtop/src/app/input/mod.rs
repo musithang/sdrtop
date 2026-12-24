@@ -194,6 +194,7 @@ pub fn handle_mouse(
     if noaa::on_noaa(state) {
         match (hit, wheel) {
             (Some((_, Target::WatchChannel(i))), None) => noaa::listen_on(state, core, i),
+            (Some((_, Target::Alert(id))), None) => noaa::play(state, core, Some(id)),
             _ => return false,
         }
         return true;

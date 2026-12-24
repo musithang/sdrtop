@@ -10,6 +10,8 @@
 //!   waterfall under it.
 //! - `map` (AROUND YOU): where the transmitters stand, on a screen wide
 //!   enough for it beside the channels.
+//! - `alerts` (ALERTS): what was heard warned of, on any of the seven; a
+//!   warning in force takes `now`'s place (`warning`) until put aside.
 //!
 //! Every figure is the engine's (`engine::view::noaa`); what is here is only
 //! how it is drawn. A level is measured, a transmitter's name is only the
@@ -17,17 +19,20 @@
 //! colour serves the numbers, the spectrum and the waterfall, so a colour is
 //! the same level wherever it is.
 
+pub mod alerts;
 pub mod channels;
 pub mod map;
 pub mod now;
+mod warning;
 
+pub use alerts::NoaaAlertsPanel;
 pub use channels::NoaaChannelsPanel;
 pub use map::NoaaMapPanel;
 pub use now::NoaaNowPanel;
 
 use ratatui::style::Color;
 
-use crate::engine::view::noaa::Noaa;
+use crate::engine::view::noaa::{Alert, Noaa};
 use crate::engine::view::{Clock, Group};
 use crate::palette::{magnitude_to_color_themed, ColorDepth};
 
@@ -47,6 +52,52 @@ pub(crate) const TOP_DB: f32 = 45.0;
 /// The engine's weather radio readings, now.
 pub(crate) fn readings(state: &crate::ui::View<'_>) -> Group<Noaa> {
     crate::engine::view::noaa::noaa(state, Clock::now())
+}
+
+/// Now, Unix milliseconds by the host's clock.
+pub(crate) fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
+/// The warnings and emergencies whose message still holds, newest first.
+pub(crate) fn in_force(r: &Noaa, now: i64) -> Vec<&Alert> {
+    r.alerts
+        .iter()
+        .filter(|a| a.holds(now))
+        .filter(|a| {
+            let kind = a.header.value().and_then(|h| h.kind.value().copied());
+            matches!(kind, Some("warning" | "emergency"))
+        })
+        .collect()
+}
+
+/// The one of `force` that takes the top panel: the newest, unless all of
+/// them were put aside.
+pub(crate) fn shown<'a>(force: &[&'a Alert], put_by_ms: i64) -> Option<&'a Alert> {
+    force
+        .first()
+        .copied()
+        .filter(|a| a.heard_unix_ms > put_by_ms)
+}
+
+/// As many whole names as `room` columns hold, and how many more there are:
+/// a name cut short could be another place's.
+fn whole<S: AsRef<str>>(names: &[S], room: usize, noun: &str) -> String {
+    let joined = |n: usize| {
+        let some: Vec<&str> = names[..n].iter().map(AsRef::as_ref).collect();
+        some.join(" · ")
+    };
+    let all = joined(names.len());
+    if all.chars().count() <= room {
+        return all;
+    }
+    (1..names.len())
+        .rev()
+        .map(|n| format!("{}  +{} more", joined(n), names.len() - n))
+        .find(|words| words.chars().count() <= room)
+        .unwrap_or_else(|| format!("{} {noun}", names.len()))
 }
 
 /// Whether the band was measured and the radio is off all of it.
@@ -196,6 +247,86 @@ pub(crate) mod sample {
         m
     }
 
+    /// A header `ago_s` old, for `places`, that holds `hold` (`HHMM`).
+    fn header(event: &str, places: &[&str], hold: &str, ago_s: i64) -> String {
+        let t = super::now_ms() / 1000 - ago_s;
+        let (mut days, mut year) = (t / 86_400, 1970);
+        loop {
+            let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+            let len = if leap { 366 } else { 365 };
+            if days < len {
+                break;
+            }
+            (days, year) = (days - len, year + 1);
+        }
+        format!(
+            "ZCZC-WXR-{event}-{}+{hold}-{:03}{:02}{:02}-KILX/NWS-",
+            places.join("-"),
+            days + 1,
+            t % 86_400 / 3600,
+            t % 3600 / 60
+        )
+    }
+
+    /// An alert heard on channel `index` `ago_s` ago, its message `sound_s`
+    /// long.
+    fn hear(m: &SdrMetrics, index: usize, text: &str, ago_s: i64, sound_s: f64) {
+        use crate::signal::same::receive::{Copies, Message};
+        let message = Message {
+            header: crate::signal::same::header::read(text.as_bytes())
+                .unwrap()
+                .0,
+            text: text.to_string(),
+            copies: Copies {
+                heard: 2,
+                agreed: 2,
+            },
+            decision_db: NOW_DB[index],
+            clock_ppm: 0,
+            from: 0,
+            to: 0,
+        };
+        let id = m.alerts.begin(
+            index,
+            162_400_000 + 25_000 * index as u64,
+            (super::now_ms() / 1000 - ago_s) as f64,
+            Some(message),
+            2,
+        );
+        m.alerts
+            .append(id, &vec![0.1; (sound_s * 8_000.0) as usize]);
+        m.alerts.end(id, crate::state::alerts::AlertEnd::Heard, 0);
+    }
+
+    const NINE: [&str; 9] = [
+        "017057", "017095", "017123", "017125", "017113", "017143", "017175", "017179", "017203",
+    ];
+
+    /// A quiet day: the weekly test off two transmitters, and a warning
+    /// whose time is up.
+    pub fn alerted() -> SdrMetrics {
+        let m = tuned();
+        let old = header("SVR", &["017143", "017179"], "0045", 9_000);
+        hear(&m, 3, &old, 8_990, 48.0);
+        let test = header("RWT", &NINE, "0100", 4_000);
+        hear(&m, 3, &test, 3_990, 31.0);
+        m
+    }
+
+    /// The same day later: a watch, then two warnings, the last just read
+    /// and heard on two channels.
+    pub fn warned() -> SdrMetrics {
+        let m = alerted();
+        hear(&m, 3, &header("TOA", &NINE, "0600", 2_400), 2_390, 65.0);
+        let one = header("SVR", &["017143", "017179"], "0100", 1_300);
+        hear(&m, 3, &one, 1_290, 52.0);
+        let four = ["017123", "017143", "017179", "017203"];
+        let tornado = header("TOR", &four, "0045", 400);
+        hear(&m, 5, &tornado, 389, 70.0);
+        hear(&m, 3, &tornado, 390, 74.0);
+        m
+    }
+
     pub fn ui(cols: u16, rows: u16) -> crate::ui::UiState {
         crate::ui::UiState {
             screen_cols: cols,
@@ -217,7 +348,7 @@ mod tests {
     #[test]
     fn the_screen_draws_at_every_size() {
         use std::collections::HashMap;
-        let m = sample::tuned();
+        let m = sample::alerted();
         let (mut engine, _) = crate::app::App::build_ui("listen_noaa", &HashMap::new(), None, true);
         engine.set_preset("listen_noaa");
         let theme = crate::Theme::sdr();
@@ -235,6 +366,8 @@ mod tests {
             let l = draw(w, h);
             let t = l.join("\n");
             assert_eq!(t.contains("AROUND YOU"), w >= MAP_FROM, "{w}x{h}:\n{t}");
+            assert!(t.contains("ALERTS"), "{w}x{h}:\n{t}");
+            assert!(t.contains("Required Weekly Test"), "{w}x{h}:\n{t}");
             for word in [
                 "NOAA WEATHER RADIO",
                 "SEVEN CHANNELS",
@@ -250,6 +383,14 @@ mod tests {
         draw(80, 24);
         draw(40, 12);
         draw(12, 6);
+    }
+
+    #[test]
+    fn a_name_is_whole_or_counted() {
+        let names = ["Peoria", "Tazewell", "Woodford"];
+        assert_eq!(whole(&names, 40, "places"), "Peoria · Tazewell · Woodford");
+        assert_eq!(whole(&names, 26, "places"), "Peoria · Tazewell  +1 more");
+        assert_eq!(whole(&names, 9, "places"), "3 places");
     }
 
     #[test]

@@ -1295,14 +1295,15 @@ mod tests {
                 "[1-7] channel",
                 "[\u{2190} \u{2192}] next",
                 "[\u{21e7}S] strongest",
-                "[\u{21e7}W] waterfall=10 min"
+                "[\u{21e7}W] waterfall=10 min",
+                "[P] last alert"
             ]
         );
         assert!(!groups.iter().flatten().any(|i| i.starts_with("[1]")));
         // The map's key only where there is a map.
         ui.screen_cols = 191;
         let groups = normal_groups(&crate::ui::View::new(&m, &ui), 200);
-        assert_eq!(groups[1].last().unwrap(), "[Z] map=fit");
+        assert!(groups[1].contains(&"[Z] map=fit".to_string()));
     }
 
     /// **The ham footer names its keys**, with the loupe's reach beside

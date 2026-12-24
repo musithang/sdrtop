@@ -432,6 +432,18 @@ pub const GLOBAL: &[(&str, &[Binding])] = &[
                 "on weather radio: how far the map reaches, from the likely transmitters to 400 km",
                 Footer::Section(&[crate::ui::panels::radio::noaa::SECTION], "map"),
             ),
+            f(
+                "P",
+                None,
+                "on weather radio: play the message after the last alert; again, back to live",
+                Footer::Section(&[crate::ui::panels::radio::noaa::SECTION], "last alert"),
+            ),
+            f(
+                "Bksp",
+                None,
+                "on weather radio: put the warning on the top panel aside, or show it again",
+                Footer::No,
+            ),
         ],
     ),
     (

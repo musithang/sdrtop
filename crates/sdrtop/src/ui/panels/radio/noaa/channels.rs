@@ -17,6 +17,7 @@ use ratatui::{
     Frame,
 };
 
+use super::alerts;
 use super::{heat, ink, outside, readings, span_words, TOP_DB};
 use crate::engine::view::noaa::{Likely, Noaa, NoaaChannel, MINUTES};
 use crate::palette::ColorDepth;
@@ -342,10 +343,15 @@ impl Panel for NoaaChannelsPanel {
         area: Rect,
         _bond: Bond,
         column: u16,
-        _row: u16,
-        _state: &crate::ui::View<'_>,
+        row: u16,
+        state: &crate::ui::View<'_>,
         _focused: bool,
     ) -> Option<Target> {
+        let (area, line) = alerts::with_line(area, state);
+        if line.is_some_and(|l| row >= l.y) {
+            let r = readings(state).readings;
+            return r.alerts.first()?.on.first().map(|c| Target::Alert(c.id));
+        }
         Columns::of(area)?.at(column).map(Target::WatchChannel)
     }
 
@@ -370,6 +376,10 @@ impl Panel for NoaaChannelsPanel {
         let depth = ColorDepth::detect();
         let r = readings(state).readings;
         let buf = f.buffer_mut();
+        let (area, line) = alerts::with_line(area, state);
+        if let Some(line) = line {
+            alerts::line(buf, line, &r, state, theme);
+        }
         let Some(cols) = Columns::of(area).filter(|_| !r.channels.is_empty()) else {
             put(buf, area, area.x + 1, area.y, "Nothing is measured.", label);
             return;

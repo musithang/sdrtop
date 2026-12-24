@@ -34,9 +34,11 @@ pub struct NoaaMapPanel;
 
 /// The panel's columns, its frame in them.
 const WIDTH: u16 = 53;
-/// The foot's rows, the empty one over them too.
-const FOOT: u16 = 3;
-/// The glow's radius in dots: at no level, and for each dB over it.
+/// The foot's rows.
+const FOOT: u16 = 2;
+/// The glow's radius in dots: at no level, and for each dB over it, on a map
+/// this many rows tall. A lower one has smaller glows, or they run together.
+const GLOW_ROWS: f64 = 20.0;
 const GLOW: (f64, f64) = (4.0, 0.28);
 /// The dots' ranks: a line over a dot over a ring.
 const P_LISTED: u8 = 2;
@@ -159,6 +161,7 @@ fn drawable(inner: Rect) -> bool {
 /// The levels' glow, two to a cell: the strongest where they meet.
 fn glow(buf: &mut Buffer, field: Rect, map: &Map, r: &Noaa, theme: &crate::Theme) {
     let depth = ColorDepth::detect();
+    let scale = (f64::from(field.height) / GLOW_ROWS).clamp(0.4, 1.0);
     let lights: Vec<((f64, f64), f64, f64)> = r
         .channels
         .iter()
@@ -169,7 +172,7 @@ fn glow(buf: &mut Buffer, field: Rect, map: &Map, r: &Noaa, theme: &crate::Theme
             Some((
                 map.dot(east_north(l.km, l.bearing_deg)),
                 db,
-                GLOW.0 + GLOW.1 * db,
+                scale * (GLOW.0 + GLOW.1 * db),
             ))
         })
         .collect();
@@ -347,17 +350,28 @@ impl Panel for NoaaMapPanel {
         }
         dots.render(buf, field);
 
-        // The rings' distances first: anything else is worth more.
+        // The rings' distances, where nothing worth more stands: half of
+        // one under a name reads as another number.
         let (hx, hy) = map.cell((0.0, 0.0));
+        let places = places(&map, field, &r);
+        let covered = |x: i32, y: i32, w: i32| {
+            let meets = |at: i32, row: i32, len: i32| row == y && at <= x + w && x <= at + len;
+            places.iter().any(|p| {
+                meets(p.at.0, p.at.1, 1)
+                    || p.name.as_ref().is_some_and(|(nx, ny, words)| {
+                        meets(*nx, *ny, words.chars().count() as i32)
+                    })
+            })
+        };
         let mut km = step;
         while km <= map.range_km() {
             let (x, y) = map.cell((0.0, km));
-            if map.inside(x, y) {
-                over(buf, field, (x - 2, y), &format!("{km:.0} km"), label);
+            let words = format!("{km:.0} km");
+            if map.inside(x, y) && !covered(x - 2, y, words.chars().count() as i32) {
+                over(buf, field, (x - 2, y), &words, label);
             }
             km += step;
         }
-        let places = places(&map, field, &r);
         for p in &places {
             let on = listened.is_some_and(|c| usize::from(c.number) == p.index + 1);
             let style = if on { lead } else { value };
@@ -420,6 +434,25 @@ mod tests {
         }
         assert_eq!(t.matches('●').count(), 7 + 1, "the foot's one too:\n{t}");
         assert!(t.contains("125 km to the edge"), "{t}");
+    }
+
+    /// With the alerts under it the map is low: a ring's distance is whole or
+    /// not there.
+    #[test]
+    fn a_rings_distance_is_never_half_covered() {
+        for h in 12..28 {
+            let v = ui(191, 41);
+            let l = draw_view(NoaaMapPanel, WIDTH, h, &View::new(&tuned(), &v));
+            for row in &l[1..] {
+                for (at, _) in row.match_indices(" km") {
+                    let before: Vec<char> = row[..at].chars().rev().collect();
+                    let digits = before.iter().take_while(|c| c.is_ascii_digit()).count();
+                    let km: String = before[..digits].iter().rev().collect();
+                    assert!(["25", "50", "100"].contains(&km.as_str()), "{h}: {row}");
+                }
+                assert!(!row.contains("●0"), "{h}: {row}");
+            }
+        }
     }
 
     #[test]

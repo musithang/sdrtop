@@ -152,6 +152,17 @@ pub struct Alert {
     pub on: Vec<AlertCopy>,
 }
 
+impl Alert {
+    /// Whether its message still holds at `now_unix_ms`. One not read, or
+    /// whose day could not be placed, is not known to.
+    pub fn holds(&self, now_unix_ms: i64) -> bool {
+        self.header
+            .value()
+            .and_then(|h| h.holds_until_unix_ms.value())
+            .is_some_and(|&until| now_unix_ms < until)
+    }
+}
+
 /// The seven channels.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Noaa {

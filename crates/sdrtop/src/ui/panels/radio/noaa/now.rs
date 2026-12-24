@@ -4,7 +4,8 @@
 //! NOAA WEATHER RADIO: the channel listened to. The frequency is the big
 //! number; beside it the transmitter it likely is and which way to turn the
 //! aerial, how strong it is, the counties it serves and the hour's range; at
-//! the right the sound and the radio's gain.
+//! the right the sound and the radio's gain. A warning in force takes all of
+//! it but the last two (see `warning`).
 
 use ratatui::{
     buffer::Buffer,
@@ -13,10 +14,10 @@ use ratatui::{
     Frame,
 };
 
-use super::{ink, readings, TOP_DB};
+use super::{in_force, ink, now_ms, readings, shown, warning, whole, TOP_DB};
 use crate::engine::view::noaa::{Likely, NoaaChannel};
 use crate::palette::ColorDepth;
-use crate::ui::panel::{Panel, PanelChrome, Staleness, Tag};
+use crate::ui::panel::{FrameTone, Panel, PanelChrome, Staleness, Tag};
 use crate::ui::panels::radio::listen::hero::{fit, radio_column, sink_line, slider};
 use crate::ui::panels::radio::listen::{mhz, put};
 use crate::ui::widgets::bigdigits;
@@ -47,24 +48,9 @@ fn way(deg: f64) -> (char, &'static str) {
     )
 }
 
-/// As many whole counties as `room` columns hold, and how many more there
-/// are: a name cut short could be another county's.
+/// As many whole counties as `room` columns hold.
 fn counties(l: &Likely, room: usize) -> String {
-    let all = l.counties.join(" · ");
-    if all.chars().count() <= room {
-        return all;
-    }
-    for n in (1..l.counties.len()).rev() {
-        let words = format!(
-            "{}  +{} more",
-            l.counties[..n].join(" · "),
-            l.counties.len() - n
-        );
-        if words.chars().count() <= room {
-            return words;
-        }
-    }
-    format!("{} counties", l.counties.len())
+    whole(&l.counties, room, "counties")
 }
 
 /// The hour's range, and over how long when it is not an hour yet.
@@ -131,6 +117,14 @@ impl Panel for NoaaNowPanel {
 
     fn chrome(&self, state: &crate::ui::View<'_>) -> PanelChrome {
         let r = readings(state).readings;
+        let force = in_force(&r, now_ms());
+        if let Some(a) = shown(&force, state.ui.noaa_put_by_ms) {
+            return PanelChrome::deck("WARNING")
+                .tone(FrameTone::Alarm)
+                .stale_when(Staleness::NotStreaming)
+                .tag_if(state.listen.muted, Tag::Muted)
+                .suffix(warning::suffix(a, force.len() - 1));
+        }
         let chrome = PanelChrome::deck("NOAA WEATHER RADIO")
             .stale_when(Staleness::NotStreaming)
             .tag_if(state.listen.muted, Tag::Muted);
@@ -163,23 +157,38 @@ impl Panel for NoaaNowPanel {
         let r = readings(state).readings;
         let buf = f.buffer_mut();
         let full = area.height >= FULL_ROWS - 2 && area.width + 2 >= FULL.0;
-        // The frequency listened to, on one of the seven or not.
-        let Some(hz) = state.listen.tuning.map(|t| t.hz) else {
+        let now = now_ms();
+        let force = in_force(&r, now);
+        let warned =
+            shown(&force, state.ui.noaa_put_by_ms).and_then(|a| a.header.value().map(|h| (a, h)));
+        // The time a warning still holds, or the frequency listened to, on
+        // one of the seven or not.
+        let (number, unit, style) = if let Some((_, h)) = warned {
+            let (number, unit) = warning::left(h, now);
+            let crit = Style::default().fg(theme.status_crit);
+            (number, unit, crit.add_modifier(Modifier::BOLD))
+        } else if let Some(t) = state.listen.tuning {
+            (mhz(t.hz), "MHz", lead)
+        } else {
             let words = "Nothing is listened to. 1 to 7 picks a channel.";
             put(buf, area, area.x + 2, area.y + 1, words, value);
             return;
         };
         let top = area.y + u16::from(full);
         let mut x = area.x + 2;
-        for ch in mhz(hz).chars() {
+        for ch in number.chars() {
             if full {
                 for (i, line) in bigdigits::glyph5(ch).iter().enumerate() {
-                    put(buf, area, x, top + i as u16, line, lead);
+                    put(buf, area, x, top + i as u16, line, style);
                 }
-                x += if ch == '.' { 2 } else { 5 };
+                x += match ch {
+                    '.' => 2,
+                    ':' => 3,
+                    _ => 5,
+                };
             } else {
                 for (i, line) in bigdigits::glyph(ch).iter().enumerate() {
-                    put(buf, area, x, top + i as u16, line, lead);
+                    put(buf, area, x, top + i as u16, line, style);
                 }
                 x += 4;
             }
@@ -189,10 +198,12 @@ impl Panel for NoaaNowPanel {
             area,
             x + 1,
             top + if full { 4 } else { 2 },
-            "MHz",
+            unit,
             label,
         );
-        let tx = x + 8;
+        // Everything else stands where the frequency leaves it, whatever the
+        // number is.
+        let tx = area.x + if full { 42 } else { 38 };
 
         // The sound and the radio, each behind a rule of its own.
         let dim = Style::default().fg(theme.border_dim);
@@ -213,6 +224,15 @@ impl Panel for NoaaNowPanel {
         }
         let edge = if sx > tx + 20 { sx - 5 } else { area.right() };
         let room = |x: u16| edge.saturating_sub(x) as usize;
+
+        if let Some(warned) = warned {
+            let at = Rect {
+                width: edge.saturating_sub(area.x),
+                ..area
+            };
+            warning::face(buf, at, (tx, top), full, warned, now, theme);
+            return;
+        }
 
         let Some(c) = r
             .listened

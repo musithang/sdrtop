@@ -165,6 +165,7 @@ impl App {
         registry.register(ui::NoaaNowPanel);
         registry.register(ui::NoaaChannelsPanel);
         registry.register(ui::NoaaMapPanel);
+        registry.register(ui::NoaaAlertsPanel);
         registry.register(ui::HamBandsPanel);
         registry.register(ui::HamNowPanel);
         registry.register(ui::HamWaterfallPanel);
@@ -2026,7 +2027,8 @@ mod tests {
     }
 
     /// The NOAA Weather Radio screen the same way, on an hour of made-up
-    /// levels in central Illinois, to the path in `NOAA_HTML`.
+    /// levels in central Illinois, to the path in `NOAA_HTML`, and with a
+    /// warning in force beside it (`.warned.html`).
     #[test]
     #[ignore]
     fn render_the_noaa_screen() {
@@ -2035,8 +2037,13 @@ mod tests {
         };
         render_html(
             "listen_noaa",
-            crate::ui::panels::radio::noaa::sample::tuned(),
+            crate::ui::panels::radio::noaa::sample::alerted(),
             &path,
+        );
+        render_html(
+            "listen_noaa",
+            crate::ui::panels::radio::noaa::sample::warned(),
+            &format!("{path}.warned.html"),
         );
     }
 
@@ -2166,11 +2173,13 @@ mod tests {
                         Color::Rgb(r, g, b) => format!("#{r:02x}{g:02x}{b:02x}"),
                         _ => d.to_string(),
                     };
+                    let (mut fg, mut bg) = (col(c.fg, "#c3d2dc"), col(c.bg, "#000000"));
+                    if c.modifier.contains(ratatui::style::Modifier::REVERSED) {
+                        std::mem::swap(&mut fg, &mut bg);
+                    }
                     let sym = c.symbol().replace('&', "&amp;").replace('<', "&lt;");
                     out.push_str(&format!(
-                        "<i style=\"color:{};background:{}\">{sym}</i>",
-                        col(c.fg, "#c3d2dc"),
-                        col(c.bg, "#000000")
+                        "<i style=\"color:{fg};background:{bg}\">{sym}</i>"
                     ));
                     text.push_str(c.symbol());
                 }

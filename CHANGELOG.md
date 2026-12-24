@@ -18,7 +18,7 @@ field falls back to a default rather than refusing to start.
 - monasd: `GET /v1/net/wifi/paths` and `--mode wifi_paths`, with the router chosen by command.
 - Radio › Ham bands: 2 m FM and 70 cm FM are back beside the SSB screen. They open on your IARU Region's frequency, from your position: 145.500 and 433.500 MHz in Region 1, 146.520 and 446.000 MHz in the Americas (#34).
 - Radio › Weather radio: NOAA Weather Radio's seven channels measured at once, each with its level, its change in ten minutes, its last hour and a waterfall of 30 seconds, 10 minutes or an hour. It opens on the strongest channel and names the nearest transmitter on NOAA's list as the likely one. On a terminal of 180 columns or more a map shows them round you. Tested on made-up signals only, not yet on the air (#35).
-- NOAA Weather Radio's alert headers are read on all seven channels at once, and the message after each is kept in memory to play again. Tried on made-up signals and on NOAA's own sample, not on air yet (#35).
+- Radio › Weather radio: alerts are read on all seven channels at once and listed, each with the message after it kept in memory to play again (`p`, or a click). A warning in force takes the top panel with the time it still holds; `Backspace` puts it aside. Tried on made-up signals and on NOAA's own sample, not on air yet (#35).
 - monasd: `GET /v1/listen/noaa` and the `play_alert` command.
 
 ### Fixed

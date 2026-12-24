@@ -213,6 +213,8 @@ pub enum FrameTone {
     Warn,
     /// Observer mode, where the radio belongs to another process.
     Observer,
+    /// A warning received and still in force.
+    Alarm,
 }
 
 impl FrameTone {
@@ -223,6 +225,7 @@ impl FrameTone {
             FrameTone::Dim => theme.border_dim,
             FrameTone::Focused => theme.border_focused,
             FrameTone::Warn => theme.status_warn,
+            FrameTone::Alarm => theme.status_crit,
             FrameTone::Observer => theme.observer,
         }
     }
@@ -437,6 +440,9 @@ pub enum Target {
     Lane(usize),
     /// An over kept this session, by its id: clicking plays it back.
     Over(u64),
+    /// An alert of NOAA Weather Radio, by its id: clicking plays the message
+    /// kept after it.
+    Alert(u64),
     /// An aircraft, by its ICAO address: clicking chooses it.
     Aircraft(u32),
     /// A moment of the listened frequency's last two minutes, seconds

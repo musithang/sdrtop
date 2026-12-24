@@ -11,7 +11,8 @@ use crate::engine::command::Command;
 use crate::engine::view::noaa::Noaa;
 use crate::engine::view::Clock;
 use crate::signal::listen::bands::band;
-use crate::ui::panels::radio::noaa::{MAP_FROM, RANGES_KM, SPANS_S};
+use crate::state::listen::PlayKind;
+use crate::ui::panels::radio::noaa::{in_force, now_ms, shown, MAP_FROM, RANGES_KM, SPANS_S};
 
 /// Whether the weather radio is the screen on show.
 pub(super) fn on_noaa(state: &crate::ui::Screen) -> bool {
@@ -31,6 +32,17 @@ pub(super) fn listen_on(state: &crate::ui::Screen, core: &crate::engine::Engine,
     if let Some(c) = b.channels().get(index) {
         listen::listen_at(state, core, c.hz, Some(b.mode), Some(b.bandwidth_hz));
     }
+}
+
+/// Play the message after alert `id`, or with none after the newest.
+pub(super) fn play(state: &crate::ui::Screen, core: &crate::engine::Engine, id: Option<u64>) {
+    watch::apply(state, core, Command::PlayAlert { id });
+}
+
+/// Whether an alert's message is playing.
+fn playing(state: &crate::ui::Screen) -> bool {
+    let playback = metrics(state).listen.playback;
+    playback.is_some_and(|p| p.kind == PlayKind::Alert)
 }
 
 /// The screen's own keys, claimed only while it is on show; anything else
@@ -72,6 +84,30 @@ pub(super) fn handle(key: KeyEvent, ctx: &mut InputCtx<'_>) -> bool {
             let mut m = metrics(state);
             let at = RANGES_KM.iter().position(|r| *r == m.ui.noaa_range_km);
             m.ui.noaa_range_km = RANGES_KM[at.map_or(0, |i| (i + 1) % RANGES_KM.len())];
+        }
+        // The warning on show, else the newest alert; again, back to live.
+        KeyCode::Char('p') if playing(state) => watch::apply(state, core, Command::Live),
+        KeyCode::Char('p') => {
+            let put_by = metrics(state).ui.noaa_put_by_ms;
+            let r = readings(state);
+            let on_show = shown(&in_force(&r, now_ms()), put_by);
+            let id = on_show.or(r.alerts.first()).and_then(|a| a.on.first());
+            play(state, core, id.map(|c| c.id));
+        }
+        KeyCode::Esc if playing(state) => watch::apply(state, core, Command::Live),
+        // The warnings in force put aside, or shown again.
+        KeyCode::Backspace => {
+            let r = readings(state);
+            let newest = in_force(&r, now_ms()).first().map(|a| a.heard_unix_ms);
+            let Some(newest) = newest else {
+                return false;
+            };
+            let mut m = metrics(state);
+            m.ui.noaa_put_by_ms = if m.ui.noaa_put_by_ms >= newest {
+                0
+            } else {
+                newest
+            };
         }
         KeyCode::Char('<' | '>' | 'x') => listen::squelch(state, core, key.code),
         KeyCode::Char('+' | '=' | '-' | '0') => listen::volume(state, core, key.code),
@@ -117,7 +153,10 @@ mod tests {
 
     /// The screen on channel 6, channel 4 the strongest.
     fn desk() -> Desk {
-        let mut m = crate::ui::panels::radio::noaa::sample::tuned();
+        desk_of(crate::ui::panels::radio::noaa::sample::tuned())
+    }
+
+    fn desk_of(mut m: crate::state::SdrMetrics) -> Desk {
         m.listen.tuning.as_mut().unwrap().hz = 162_525_000;
         let state = Arc::new(Mutex::new(m));
         let core = crate::engine::Engine::new(
@@ -203,6 +242,43 @@ mod tests {
         metrics(&d.screen).ui.screen_cols = 120;
         key(&mut d, KeyCode::Char('z'), KeyModifiers::NONE);
         assert_eq!(metrics(&d.screen).ui.noaa_range_km, 0);
+    }
+
+    #[test]
+    fn p_plays_the_warning_on_show_and_again_goes_live() {
+        let mut d = desk_of(crate::ui::panels::radio::noaa::sample::warned());
+        let clearest = {
+            let m = metrics(&d.screen);
+            let clock = crate::engine::view::Clock::now();
+            crate::engine::view::noaa::noaa(&m, clock).readings.alerts[0].on[0].id
+        };
+        key(&mut d, KeyCode::Char('p'), KeyModifiers::NONE);
+        assert_eq!(
+            metrics(&d.screen).listen.playback.map(|p| p.id),
+            Some(clearest)
+        );
+        key(&mut d, KeyCode::Char('p'), KeyModifiers::NONE);
+        assert_eq!(metrics(&d.screen).listen.playback, None);
+        key(&mut d, KeyCode::Char('p'), KeyModifiers::NONE);
+        key(&mut d, KeyCode::Esc, KeyModifiers::NONE);
+        assert_eq!(metrics(&d.screen).listen.playback, None);
+    }
+
+    #[test]
+    fn with_no_alert_p_plays_nothing_and_keeps_the_layout() {
+        let mut d = desk();
+        key(&mut d, KeyCode::Char('p'), KeyModifiers::NONE);
+        assert_eq!(metrics(&d.screen).listen.playback, None);
+        assert!(d.layout.lists_panel("noaa_now"));
+    }
+
+    #[test]
+    fn backspace_puts_a_warning_aside_and_back() {
+        let mut d = desk_of(crate::ui::panels::radio::noaa::sample::warned());
+        key(&mut d, KeyCode::Backspace, KeyModifiers::NONE);
+        assert!(metrics(&d.screen).ui.noaa_put_by_ms > 0);
+        key(&mut d, KeyCode::Backspace, KeyModifiers::NONE);
+        assert_eq!(metrics(&d.screen).ui.noaa_put_by_ms, 0);
     }
 
     #[test]

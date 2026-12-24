@@ -339,6 +339,8 @@ pub struct UiState {
     pub noaa_span_s: u32,
     /// How far its map reaches, km to the edge; 0 fits the transmitters.
     pub noaa_range_km: u32,
+    /// Warnings heard up to this moment were put aside, Unix ms; 0 for none.
+    pub noaa_put_by_ms: i64,
     /// The airport the listener chose with the arrows or a click, by its
     /// ident; `None` is the nearest. Kept in `[airband] airport`.
     pub airband_choice: Option<&'static str>,
@@ -585,6 +587,7 @@ impl Default for UiState {
             airband_screen: false,
             noaa_screen: false,
             noaa_range_km: 0,
+            noaa_put_by_ms: 0,
             noaa_span_s: crate::ui::panels::radio::noaa::SPANS_S[0],
             airband_choice: None,
             airband_span_s: 120,

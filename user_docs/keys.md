@@ -426,6 +426,8 @@ are ahead of me.
 | `Shift+S` | The strongest channel right now |
 | `Shift+W` | How far back the waterfall goes: 30 seconds, 10 minutes or an hour |
 | `z` | How far the map reaches: fitted to the likely transmitters, then 50, 100, 200 or 400 km to the edge |
+| `p` | Play the message after the warning on show, or after the last alert; again, or `Esc`, and you are back to live |
+| `Backspace` | Put the warning on the top panel aside, or show it again |
 | `<` `>` | The squelch, a decibel at a time |
 | `x` | The squelch on or off |
 | `+` `-` | Volume |
@@ -458,8 +460,24 @@ the list. A click on a name listens there. Your coordinates are nowhere on
 the screen, so a screenshot only gives you away to people who know where
 Peoria is.
 
-This is a radio on a desk, not a warning device. For the warnings that
-matter, keep a certified weather receiver too.
+Alerts begin with a burst of data, the noise that makes people jump, saying
+what it is, which counties it is for and how long it holds. All seven channels
+are listened to for it, whichever one you hear, and the message read out after
+it is kept, in memory only, until you quit. ALERTS lists them, newest first,
+and a click plays one. Under 180 columns the last one is a line under the
+waterfall instead. The same alert off two transmitters is one row with two
+channel numbers.
+
+A warning still in force takes the top panel: the big number is how long the
+message holds, not how long the storm does. Nothing changes what you are
+listening to; `p` plays the message, and `Backspace` gives you the frequency
+back until a newer warning comes. Watches, statements and the weekly test stay
+in the list. A burst I could not read is listed as that, with its message,
+since your ears may do better than my decoder.
+
+I have tried this on alerts I made up and on NOAA's own sample, and never on
+the air. This is a radio on a desk, not a warning device. For the warnings
+that matter, keep a certified weather receiver too.
 
 ### Airband: the tower and its neighbours
 
