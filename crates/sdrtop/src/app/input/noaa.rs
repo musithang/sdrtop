@@ -88,7 +88,7 @@ pub(super) fn handle(key: KeyEvent, ctx: &mut InputCtx<'_>) -> bool {
         // The warning on show, else the newest alert; again, back to live.
         KeyCode::Char('p') if playing(state) => watch::apply(state, core, Command::Live),
         KeyCode::Char('p') => {
-            let put_by = metrics(state).ui.noaa_put_by_ms;
+            let put_by = metrics(state).ui.noaa_put_by;
             let r = readings(state);
             let on_show = shown(&in_force(&r, now_ms()), put_by);
             let id = on_show.or(r.alerts.first()).and_then(|a| a.on.first());
@@ -98,16 +98,13 @@ pub(super) fn handle(key: KeyEvent, ctx: &mut InputCtx<'_>) -> bool {
         // The warnings in force put aside, or shown again.
         KeyCode::Backspace => {
             let r = readings(state);
-            let newest = in_force(&r, now_ms()).first().map(|a| a.heard_unix_ms);
-            let Some(newest) = newest else {
+            let force = in_force(&r, now_ms());
+            if force.is_empty() {
                 return false;
-            };
+            }
             let mut m = metrics(state);
-            m.ui.noaa_put_by_ms = if m.ui.noaa_put_by_ms >= newest {
-                0
-            } else {
-                newest
-            };
+            m.ui.noaa_put_by = shown(&force, m.ui.noaa_put_by)
+                .and_then(|_| force.iter().filter_map(|a| a.first_id()).max());
         }
         KeyCode::Char('<' | '>' | 'x') => listen::squelch(state, core, key.code),
         KeyCode::Char('+' | '=' | '-' | '0') => listen::volume(state, core, key.code),
@@ -276,9 +273,9 @@ mod tests {
     fn backspace_puts_a_warning_aside_and_back() {
         let mut d = desk_of(crate::ui::panels::radio::noaa::sample::warned());
         key(&mut d, KeyCode::Backspace, KeyModifiers::NONE);
-        assert!(metrics(&d.screen).ui.noaa_put_by_ms > 0);
+        assert!(metrics(&d.screen).ui.noaa_put_by.is_some());
         key(&mut d, KeyCode::Backspace, KeyModifiers::NONE);
-        assert_eq!(metrics(&d.screen).ui.noaa_put_by_ms, 0);
+        assert_eq!(metrics(&d.screen).ui.noaa_put_by, None);
     }
 
     #[test]

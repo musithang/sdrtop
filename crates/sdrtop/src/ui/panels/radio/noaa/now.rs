@@ -118,7 +118,7 @@ impl Panel for NoaaNowPanel {
     fn chrome(&self, state: &crate::ui::View<'_>) -> PanelChrome {
         let r = readings(state).readings;
         let force = in_force(&r, now_ms());
-        if let Some(a) = shown(&force, state.ui.noaa_put_by_ms) {
+        if let Some(a) = shown(&force, state.ui.noaa_put_by) {
             return PanelChrome::deck("WARNING")
                 .tone(FrameTone::Alarm)
                 .stale_when(Staleness::NotStreaming)
@@ -160,7 +160,7 @@ impl Panel for NoaaNowPanel {
         let now = now_ms();
         let force = in_force(&r, now);
         let warned =
-            shown(&force, state.ui.noaa_put_by_ms).and_then(|a| a.header.value().map(|h| (a, h)));
+            shown(&force, state.ui.noaa_put_by).and_then(|a| a.header.value().map(|h| (a, h)));
         // The time a warning still holds, or the frequency listened to, on
         // one of the seven or not.
         let (number, unit, style) = if let Some((_, h)) = warned {

@@ -201,9 +201,15 @@ mod tests {
     fn put_aside_it_stays_so_until_a_newer_one() {
         let m = warned();
         let mut u = ui(191, 41);
-        u.noaa_put_by_ms = super::super::now_ms();
+        let newest = m.alerts.list()[0].id;
+        u.noaa_put_by = Some(newest);
         assert!(screen(&m, &u, 9).contains("WXJ71"));
-        u.noaa_put_by_ms -= 600_000;
+        // The host's clock went back in between: newer is newer all the same.
+        let mut again = m.alerts.list()[0].clone();
+        let read = again.message.as_mut().unwrap();
+        read.text = read.text.replace("KILX", "KLOT");
+        m.alerts
+            .begin(3, 162_475_000, again.heard_s - 600.0, again.message, 2);
         assert!(screen(&m, &u, 9).contains("TORNADO WARNING"));
     }
 }

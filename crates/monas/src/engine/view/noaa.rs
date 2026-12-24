@@ -148,11 +148,17 @@ pub struct Alert {
     pub heard_unix_ms: i64,
     /// What it said; absent for a header that began and was not read.
     pub header: Reading<AlertHeader>,
-    /// The channels it was heard on, the clearest first.
+    /// The channels it was heard on: those that kept the message whole
+    /// first, then the clearest.
     pub on: Vec<AlertCopy>,
 }
 
 impl Alert {
+    /// The order it was first heard in, whatever the host's clock did since.
+    pub fn first_id(&self) -> Option<u64> {
+        self.on.iter().map(|c| c.id).min()
+    }
+
     /// Whether its message still holds at `now_unix_ms`. One not read, or
     /// whose day could not be placed, is not known to.
     pub fn holds(&self, now_unix_ms: i64) -> bool {
@@ -337,7 +343,12 @@ fn alerts(m: &SdrMetrics) -> Vec<Alert> {
     }
     for a in &mut out {
         let clear = |c: &AlertCopy| c.decision_db.value().copied().unwrap_or(f64::MIN);
-        a.on.sort_by(|x, y| clear(y).total_cmp(&clear(x)));
+        let cut = |c: &AlertCopy| c.gap || c.end == "channel left";
+        a.on.sort_by(|x, y| {
+            cut(x)
+                .cmp(&cut(y))
+                .then_with(|| clear(y).total_cmp(&clear(x)))
+        });
     }
     out.sort_by_key(|a| std::cmp::Reverse(a.heard_unix_ms));
     out
@@ -571,6 +582,21 @@ mod tests {
     }
 
     /// What was heard is still there to play when the band is left.
+    #[test]
+    fn a_whole_message_goes_before_a_clearer_one_cut_short() {
+        let m = SdrMetrics::fixture().rtlsdr().streaming();
+        let whole = m
+            .alerts
+            .begin(3, 162_475_000, HEARD_S, Some(message(TORNADO, 20.0)), 2);
+        m.alerts.end(whole, AlertEnd::Heard, 0);
+        let cut = m
+            .alerts
+            .begin(5, 162_525_000, HEARD_S, Some(message(TORNADO, 30.0)), 2);
+        m.alerts.end(cut, AlertEnd::Left, 0);
+        let r = noaa(&m, Clock::now()).readings;
+        assert_eq!(r.alerts[0].on[0].id, whole);
+    }
+
     #[test]
     fn the_alerts_outlast_the_watch() {
         let mut m = watched(1, |_, _| Some(20.0));

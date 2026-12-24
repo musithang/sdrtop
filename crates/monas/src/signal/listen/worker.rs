@@ -222,6 +222,10 @@ struct Playing {
     key: PlayKey,
     audio: Arc<[i16]>,
     at: usize,
+    /// The samples played before `audio`'s first.
+    before: usize,
+    /// More of it may come: past its end is a wait, not the end.
+    growing: bool,
     flushed: bool,
     rate: RateConverter,
     /// What stays inside full scale at the kept sound's samples can pass it
@@ -239,6 +243,8 @@ impl Playing {
             key,
             audio,
             at: 0,
+            before: 0,
+            growing: false,
             flushed: false,
             rate: RateConverter::new(LANE_AUDIO_HZ, RATE_HZ).ok()?,
             limiter: Limiter::new(RATE_HZ),
@@ -247,6 +253,28 @@ impl Playing {
             right: Vec::new(),
             pending: std::collections::VecDeque::new(),
         })
+    }
+
+    /// An alert's sound goes on coming while it is played: take what has
+    /// come once little is left. How long it is by now, seconds.
+    fn follow(&mut self, alerts: &AlertStore) -> Option<f64> {
+        let PlayKey::Alert(id) = self.key else {
+            return None;
+        };
+        let Some((length_s, growing)) = alerts.length(id) else {
+            self.growing = false;
+            return None;
+        };
+        // The last of it may have come since it was last looked at.
+        let left = self.audio.len() - self.at;
+        if (growing || self.growing) && (left < LANE_AUDIO_HZ as usize / 2 || !growing) {
+            let at = self.before + self.at;
+            if let Some(rest) = alerts.audio_from(id, at) {
+                (self.audio, self.at, self.before) = (rest, 0, at);
+            }
+        }
+        self.growing = growing;
+        Some(length_s)
     }
 
     /// The next `left.len()` frames of the over, written over `left` and
@@ -262,6 +290,8 @@ impl Playing {
                 self.input
                     .extend(self.audio[self.at..to].iter().map(|&v| v as f32 / 32767.0));
                 self.at = to;
+            } else if self.growing {
+                break;
             } else {
                 // What the converter still holds of the end.
                 self.input.extend(std::iter::repeat_n(0.0, 64));
@@ -283,7 +313,7 @@ impl Playing {
     /// How much of the over has been played, seconds.
     fn played_s(&self) -> f64 {
         let held = self.pending.len() as f64 / RATE_HZ;
-        (self.at as f64 / LANE_AUDIO_HZ - held).max(0.0)
+        ((self.before + self.at) as f64 / LANE_AUDIO_HZ - held).max(0.0)
     }
 }
 
@@ -578,6 +608,7 @@ impl Session {
             Some(super::SquelchState::Open(_))
         );
         let mut played = None;
+        let mut length_s = None;
         match playback {
             Some(p) => {
                 let key = play_key(p.id, p.kind);
@@ -587,7 +618,10 @@ impl Session {
                     self.fade.gain = 0.0;
                 }
                 let ended = match &mut self.playing {
-                    Some(q) => q.fill(&mut self.left, &mut self.right),
+                    Some(q) => {
+                        length_s = q.follow(&alerts);
+                        q.fill(&mut self.left, &mut self.right)
+                    }
                     None => true,
                 };
                 self.fade.apply(&mut self.left, &mut self.right);
@@ -679,6 +713,7 @@ impl Session {
                     None => l.playback = None,
                     Some(s) => {
                         if let Some(p) = &mut l.playback {
+                            p.length_s = length_s.unwrap_or(p.length_s);
                             p.played_s = s.min(p.length_s);
                             if live_open {
                                 p.missed_s += block_s;
@@ -938,6 +973,50 @@ mod tests {
         assert!((played - 500.0).abs() < 20.0, "{played} Hz played back");
         let live = crossings_hz(&heard[s * 6 / 10..]);
         assert!((live - 1_000.0).abs() < 20.0, "{live} Hz live after");
+    }
+
+    /// An alert asked for while it is still read out is played to its end,
+    /// not to where it was when asked.
+    #[test]
+    fn an_alert_still_coming_is_played_to_its_end() {
+        let mut m = listening(CENTRE - 50_000);
+        let tone = |from: usize, n: usize| -> Vec<f32> {
+            (from..from + n)
+                .map(|i| 0.5 * (std::f64::consts::TAU * 500.0 * i as f64 / 8_000.0).sin() as f32)
+                .collect()
+        };
+        let id = m.alerts.begin(3, 162_475_000, 0.0, None, 1);
+        m.alerts.append(id, &tone(0, 800));
+        m.listen.playback = Some(crate::state::listen::Playback {
+            id,
+            kind: PlayKind::Alert,
+            played_s: 0.0,
+            length_s: 0.1,
+            back: 0,
+            missed_s: 0.0,
+        });
+        let alerts = m.alerts.clone();
+        let (state, ring) = (Mutex::new(m), SoundRing::new());
+        let mut session = Session::new(geometry());
+        let (mut fed, mut heard_s, mut ended_s) = (800usize, 0.0, None);
+        for b in &blocks(&nfm(-50_000.0, 1.5)) {
+            session.block(b, &state, &ring);
+            heard_s += PAIRS as f64 / b.rate_hz;
+            let more = ((heard_s * 8_000.0) as usize + 800).min(6_400) - fed;
+            alerts.append(id, &tone(fed, more));
+            fed += more;
+            if fed == 6_400 {
+                alerts.end(id, crate::state::alerts::AlertEnd::Heard, 0);
+            }
+            match state.lock().unwrap().listen.playback {
+                Some(p) => assert!(p.played_s <= p.length_s, "{p:?}"),
+                None => {
+                    ended_s.get_or_insert(heard_s);
+                }
+            }
+        }
+        let ended = ended_s.expect("it ends");
+        assert!((ended - 0.8).abs() < 0.15, "ended at {ended} s");
     }
 
     /// A clip and an over of the same id are not the same sound.

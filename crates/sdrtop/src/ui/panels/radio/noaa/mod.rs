@@ -73,13 +73,9 @@ pub(crate) fn in_force(r: &Noaa, now: i64) -> Vec<&Alert> {
         .collect()
 }
 
-/// The one of `force` that takes the top panel: the newest, unless all of
-/// them were put aside.
-pub(crate) fn shown<'a>(force: &[&'a Alert], put_by_ms: i64) -> Option<&'a Alert> {
-    force
-        .first()
-        .copied()
-        .filter(|a| a.heard_unix_ms > put_by_ms)
+/// The one of `force` that takes the top panel: the newest not put aside.
+pub(crate) fn shown<'a>(force: &[&'a Alert], put_by: Option<u64>) -> Option<&'a Alert> {
+    force.iter().copied().find(|a| a.first_id() > put_by)
 }
 
 /// As many whole names as `room` columns hold, and how many more there are:

@@ -11,7 +11,7 @@
 
 use ratatui::{buffer::Buffer, layout::Rect, style::Style, Frame};
 
-use super::{in_force, now_ms, readings, MAP_FROM};
+use super::{in_force, now_ms, readings, shown, MAP_FROM};
 use crate::engine::view::noaa::{Alert, Noaa};
 use crate::state::listen::PlayKind;
 use crate::ui::panel::{Bond, Panel, PanelChrome, Staleness, Target};
@@ -26,9 +26,11 @@ pub struct NoaaAlertsPanel;
 const AT: (u16, u16, u16) = (1, 9, 13);
 const DAY_MS: i64 = 86_400_000;
 
-/// A moment as the clock on the wall says it, or how many days ago.
+/// A moment as the clock on the wall says it; a day off or more, how far.
 pub(super) fn at_words(ms: i64, now: i64) -> String {
     match (now - ms) / DAY_MS {
+        ..0 => format!("in {} h", (ms - now) / 3_600_000),
+        10.. => format!("{} d", (now - ms) / DAY_MS),
         0 => fmt_clock((ms / 1000).max(0) as u64)[..5].to_string(),
         days => format!("{days} d ago"),
     }
@@ -57,11 +59,17 @@ fn places(a: &Alert) -> String {
 /// The channels it was heard on, in three cells: the clearest, and the other
 /// or how many more.
 fn channels(a: &Alert) -> String {
-    match &a.on[..] {
+    let mut on: Vec<u8> = Vec::new();
+    for c in &a.on {
+        if !on.contains(&c.number) {
+            on.push(c.number);
+        }
+    }
+    match &on[..] {
         [] => String::new(),
-        [one] => one.number.to_string(),
-        [one, two] => format!("{},{}", one.number, two.number),
-        [one, rest @ ..] => format!("{}+{}", one.number, rest.len()),
+        [one] => one.to_string(),
+        [one, two] => format!("{one},{two}"),
+        [one, rest @ ..] => format!("{one}+{}", rest.len()),
     }
 }
 
@@ -94,13 +102,19 @@ fn standing(
         return (words, lamp(theme.value_hi));
     }
     let force = in_force(r, now);
-    if let Some(a) = force.first() {
-        let words = if a.heard_unix_ms <= state.ui.noaa_put_by_ms {
-            format!("● {} in force   [Bksp] show it", name(a))
-        } else {
-            format!("● {} in force", name(a))
+    if let Some(newest) = force.first() {
+        let words = match shown(&force, state.ui.noaa_put_by) {
+            Some(a) => format!("● {} in force", name(a)),
+            None => format!("● {} in force   [Bksp] show it", name(newest)),
         };
         return (words, lamp(theme.status_crit));
+    }
+    // The levels of the last hour outlive a stop.
+    if !state.radio.hw_streaming {
+        return (
+            "○ the radio is stopped, not listening".to_string(),
+            lamp(theme.label),
+        );
     }
     let held = r
         .channels
@@ -257,6 +271,11 @@ impl Panel for NoaaAlertsPanel {
                 "None heard yet. Every channel is listened to,",
                 "and the message after an alert is kept to play.",
             ];
+            let lines = if state.radio.hw_streaming {
+                &lines[..]
+            } else {
+                &["None heard yet."]
+            };
             for (k, words) in lines.iter().enumerate() {
                 let words = fit(words, usize::from(inner.width).saturating_sub(2));
                 put(buf, inner, inner.x + 1, inner.y + k as u16, &words, label);
@@ -331,6 +350,36 @@ mod tests {
         assert!(t.contains("None heard yet"), "{t}");
         assert!(t.contains("listening on all seven"), "{t}");
         assert!(screen(&alerted()).contains("no warning in force"));
+    }
+
+    #[test]
+    fn a_moment_more_than_a_day_off_says_how_far() {
+        let (now, hour) = (1_800_000_000_000, 3_600_000);
+        assert_eq!(at_words(now + 47 * hour, now), "in 47 h");
+        assert_eq!(at_words(now - 47 * hour, now), "1 d ago");
+        assert_eq!(at_words(now + 2 * hour, now).len(), 5);
+    }
+
+    /// An hour of levels outlives the radio's stop; the listening does not.
+    #[test]
+    fn a_stopped_radio_is_not_listening() {
+        let mut m = tuned();
+        m.radio.hw_streaming = false;
+        let t = screen(&m);
+        assert!(
+            t.contains("not listening") && !t.contains("on all seven"),
+            "{t}"
+        );
+    }
+
+    #[test]
+    fn a_channel_that_heard_it_twice_is_named_once() {
+        let m = warned();
+        let again = m.alerts.list()[0].clone();
+        m.alerts
+            .begin(3, 162_475_000, again.heard_s, again.message, 1);
+        let t = screen(&m);
+        assert!(t.contains("4,6") && !t.contains("+2"), "{t}");
     }
 
     #[test]

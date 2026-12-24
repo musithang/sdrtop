@@ -158,9 +158,22 @@ impl AlertStore {
 
     /// An alert's sound so far, at the lanes' rate; None for one not kept.
     pub fn audio(&self, id: u64) -> Option<Arc<[i16]>> {
+        self.audio_from(id, 0)
+    }
+
+    /// The same from sample `at` on, for whoever has played that far.
+    pub fn audio_from(&self, id: u64, at: usize) -> Option<Arc<[i16]>> {
         let i = self.lock();
         let (_, sound) = i.kept.iter().find(|(m, _)| m.id == id)?;
-        Some(Arc::from(sound.as_slice()))
+        Some(Arc::from(sound.get(at..).unwrap_or_default()))
+    }
+
+    /// How long an alert's sound is so far, seconds, and whether more of it
+    /// is coming; None for one not kept.
+    pub fn length(&self, id: u64) -> Option<(f64, bool)> {
+        let i = self.lock();
+        let (m, _) = i.kept.iter().find(|(m, _)| m.id == id)?;
+        Some((m.sound_s, m.end.is_none()))
     }
 }
 

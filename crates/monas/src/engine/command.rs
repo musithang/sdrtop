@@ -130,7 +130,8 @@ pub enum Command {
     /// Play back the over before the one last played, or the newest.
     PlayBack,
     /// Play the message kept after an alert of NOAA Weather Radio, in place
-    /// of live, by its id; left out, the newest.
+    /// of live, by its id; left out, the newest. One still read out is played
+    /// on to its end.
     PlayAlert {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         id: Option<u64>,
@@ -284,6 +285,13 @@ fn alert_plan(
             .ok_or("that alert is no longer remembered")?,
         None => list.first().ok_or("no alert has been heard yet")?,
     };
+    // What plays is fed by the radio's own blocks, through the listener.
+    if !m.radio.hw_streaming {
+        return Err("the radio is stopped: nothing plays until it runs".to_string());
+    }
+    if m.listen.tuning.is_none() {
+        return Err("nothing is listened to: pick a channel first".to_string());
+    }
     let what = match &a.message {
         Some(m) => crate::signal::same::event::name(&m.header.event)
             .unwrap_or(&m.header.event)
@@ -2577,6 +2585,20 @@ mod tests {
     #[test]
     fn an_alert_is_played_by_its_id_or_the_newest() {
         let (engine, _) = on_airband();
+        {
+            let mut m = engine.lock();
+            m.radio.hw_streaming = true;
+            m.listen.tuning = Some(
+                crate::signal::listen::settings::ListenSetting {
+                    mode: crate::signal::listen::ListenMode::Nfm.into(),
+                    hz: 100_100_000,
+                    bandwidth_hz: None,
+                    deemphasis_us: None,
+                }
+                .resolve(10_000_000.0)
+                .unwrap(),
+            );
+        }
         let reason = |id| match engine.apply(Command::PlayAlert { id }) {
             Reply::Refused { reason } => reason,
             other => panic!("{other:?}"),
@@ -2603,6 +2625,13 @@ mod tests {
             assert!((p.length_s - 0.1).abs() < 1e-9);
         }
         assert_eq!(reason(Some(99)), "that alert is no longer remembered");
+        engine.lock().listen.playback = None;
+        engine.lock().radio.hw_streaming = false;
+        assert_eq!(
+            reason(None),
+            "the radio is stopped: nothing plays until it runs"
+        );
+        assert_eq!(engine.snapshot().listen.playback, None);
     }
 
     #[test]
