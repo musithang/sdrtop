@@ -341,6 +341,11 @@ pub struct UiState {
     pub noaa_range_km: u32,
     /// The last alert, by its id, heard when the warnings were put aside.
     pub noaa_put_by: Option<u64>,
+    /// What the plots that can be are drawn with, `[display] graphics`.
+    pub graphics: crate::config::Graphics,
+    /// Why this terminal gets no pictures, whatever `graphics` asks for;
+    /// `None` where it can have them.
+    pub graphics_refused: Option<crate::ui::picture::Refused>,
     /// The airport the listener chose with the arrows or a click, by its
     /// ident; `None` is the nearest. Kept in `[airband] airport`.
     pub airband_choice: Option<&'static str>,
@@ -588,6 +593,8 @@ impl Default for UiState {
             noaa_screen: false,
             noaa_range_km: 0,
             noaa_put_by: None,
+            graphics: crate::config::Graphics::Off,
+            graphics_refused: None,
             noaa_span_s: crate::ui::panels::radio::noaa::SPANS_S[0],
             airband_choice: None,
             airband_span_s: 120,

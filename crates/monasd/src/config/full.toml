@@ -9,6 +9,7 @@ dsp = false
 
 [display]
 active_preset = "net_survey"
+graphics = "sixel"
 spectrum_style = "fill"
 waterfall_max_rows = 512
 waterfall_palette = "amber"

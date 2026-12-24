@@ -83,10 +83,39 @@ pub struct HamBandConfig {
     pub width: f64,
 }
 
+/// `[display] graphics`: what the plots that can be are drawn with. Sixel is
+/// pixels, on the terminals that draw it; off is characters, which every
+/// terminal has.
+#[derive(Deserialize, Serialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Graphics {
+    #[default]
+    Off,
+    Sixel,
+}
+
+impl Graphics {
+    pub fn other(self) -> Self {
+        match self {
+            Self::Off => Self::Sixel,
+            Self::Sixel => Self::Off,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Sixel => "sixel",
+        }
+    }
+}
+
 #[derive(Deserialize, Serialize, Clone, Debug)]
 pub struct DisplayConfig {
     #[serde(default = "default_active_preset")]
     pub active_preset: String,
+    #[serde(default)]
+    pub graphics: Graphics,
     #[serde(default = "default_waterfall_max_rows")]
     pub waterfall_max_rows: usize,
     #[serde(default)]
@@ -113,6 +142,7 @@ impl Default for DisplayConfig {
     fn default() -> Self {
         Self {
             active_preset: "command_rail".into(),
+            graphics: Graphics::Off,
             waterfall_max_rows: 64,
             waterfall_palette: WaterfallPalette::Classic,
             spectrum_style: SpectrumStyle::Braille,
@@ -933,6 +963,23 @@ panels = [
         );
         let restored: TuiConfig = toml::from_str(&serialized).unwrap();
         assert_eq!(restored.display.spectrum_style, SpectrumStyle::Scatter);
+    }
+
+    #[test]
+    fn graphics_are_off_until_asked_for_and_kept_once_they_are() {
+        let mut cfg = TuiConfig::default();
+        assert_eq!(cfg.display.graphics, Graphics::Off);
+        assert!(toml::to_string(&cfg)
+            .unwrap()
+            .contains("graphics = \"off\""));
+        cfg.display.graphics = cfg.display.graphics.other();
+        let kept = toml::to_string(&cfg).unwrap();
+        assert!(kept.contains("graphics = \"sixel\""), "{kept}");
+        let back: TuiConfig = toml::from_str(&kept).unwrap();
+        assert_eq!(back.display.graphics, Graphics::Sixel);
+        // A config from before the setting.
+        let old: DisplayConfig = toml::from_str("waterfall_max_rows = 64").unwrap();
+        assert_eq!(old.graphics, Graphics::Off);
     }
 
     #[test]

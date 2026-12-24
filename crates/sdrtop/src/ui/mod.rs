@@ -37,7 +37,7 @@ pub mod panels;
     not(test),
     expect(dead_code, reason = "no panel asks for a picture yet")
 )]
-mod picture;
+pub mod picture;
 pub mod registry;
 pub mod screen;
 pub mod widgets;

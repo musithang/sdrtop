@@ -201,6 +201,8 @@ async fn main() -> Result<()> {
     enable_raw_mode()?;
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen)?;
+    // Before anything reads the keys: the answers come in where they do.
+    let said = ui::picture::ask();
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
 
@@ -251,6 +253,7 @@ async fn main() -> Result<()> {
         }
     };
 
+    app.terminal_said(said);
     if let Some(why) = log_problem {
         app.note(why);
     }

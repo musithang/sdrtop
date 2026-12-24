@@ -14,7 +14,7 @@
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 use crate::event::{DeviceOptionCompletion, DeviceOptionRequest};
-use crate::ui::menu::{self, keys, tree};
+use crate::ui::menu::{self, keys, options, tree};
 use crate::ui::{DeviceOptionUpdate, InputMode, MenuFocus, MenuState, MenuTile};
 
 use super::{global, metrics, InputCtx, KeyAction};
@@ -238,9 +238,9 @@ fn tree_key(code: KeyCode, ctx: &mut InputCtx<'_>, state: MenuState) -> KeyActio
     KeyAction::Continue
 }
 
-/// The Options pane: up and down the settings (the radio's, then yours),
-/// left and right through a radio setting's values, Enter for a number or
-/// to type one of yours. Up from the first setting goes back to the tiles;
+/// The Options pane: up and down the settings (the radio's, yours, then the
+/// screen's), left and right through a setting's values, Enter for a number
+/// or to type one of yours. Up from the first setting goes back to the tiles;
 /// so does left where there is no value to step.
 fn options_key(
     code: KeyCode,
@@ -249,18 +249,24 @@ fn options_key(
     has_options: bool,
 ) -> KeyAction {
     let radio = metrics(ctx.state).device_options.len();
-    let rows = radio + crate::state::StationField::ALL.len();
-    let station = state
-        .scroll
-        .checked_sub(radio)
-        .and_then(|i| crate::state::StationField::ALL.get(i).copied());
+    let rows = options::rows(radio);
+    let at = options::row(radio, state.scroll);
+    let on_radio = matches!(at, options::Row::Radio(_));
+    // Where the terminal cannot, there is nothing to switch and the row is
+    // like one of yours: left goes back, Enter does nothing.
+    let can_switch = metrics(ctx.state).ui.graphics_refused.is_none();
     match code {
-        KeyCode::Right if has_options && station.is_none() => {
-            return request_option_change(ctx, state, 1)
+        KeyCode::Right if has_options && on_radio => return request_option_change(ctx, state, 1),
+        KeyCode::Left if has_options && on_radio => return request_option_change(ctx, state, -1),
+        KeyCode::Right | KeyCode::Left | KeyCode::Enter
+            if at == options::Row::Pictures && can_switch =>
+        {
+            let mut m = metrics(ctx.state);
+            m.ui.graphics = m.ui.graphics.other();
+            let now = m.ui.graphics.label();
+            m.push_log(format!("Pictures: {now}"));
         }
-        KeyCode::Left if has_options && station.is_none() => {
-            return request_option_change(ctx, state, -1)
-        }
+        KeyCode::Enter if at == options::Row::Pictures => {}
         KeyCode::Left => set(
             ctx,
             MenuState {
@@ -292,13 +298,13 @@ fn options_key(
                 ..state
             },
         ),
-        KeyCode::Enter if station.is_some() => {
-            let mut m = metrics(ctx.state);
-            let field = station.expect("a station row");
-            m.ui.input_mode = InputMode::StationInput { field, error: None };
-            m.ui.input_buf = m.home.shown(field).unwrap_or_default();
-        }
         KeyCode::Enter => {
+            if let options::Row::Station(field) = at {
+                let mut m = metrics(ctx.state);
+                m.ui.input_mode = InputMode::StationInput { field, error: None };
+                m.ui.input_buf = m.home.shown(field).unwrap_or_default();
+                return KeyAction::Continue;
+            }
             let mut m = metrics(ctx.state);
             if m.ui.device_option_update.is_pending() {
                 return KeyAction::Continue;
@@ -1226,12 +1232,13 @@ mod tests {
 
         h.key(KeyCode::Down);
         assert_eq!(h.menu().scroll, 1);
-        // On past the radio's settings to the station's three, and no further.
-        for _ in 0..6 {
+        // On past the radio's settings to the station's three and the
+        // screen's one, and no further.
+        for _ in 0..7 {
             h.key(KeyCode::Down);
         }
-        assert_eq!(h.menu().scroll, 4, "stops at the last");
-        for _ in 0..4 {
+        assert_eq!(h.menu().scroll, 5, "stops at the last");
+        for _ in 0..5 {
             h.key(KeyCode::Up);
         }
         assert_eq!(h.menu().scroll, 0);
@@ -1536,9 +1543,51 @@ mod tests {
         h.type_number("ha5zzt");
         h.key(KeyCode::Enter);
         assert_eq!(metrics(&h.state).home.callsign.as_deref(), Some("HA5ZZT"));
-        // The list stops at its end.
+        // The screen's own row after it, where the list stops.
         h.key(KeyCode::Down);
-        assert_eq!(h.menu().scroll, 3);
+        h.key(KeyCode::Down);
+        assert_eq!(h.menu().scroll, 4);
+    }
+
+    #[test]
+    fn the_pictures_row_switches_them_on_and_off() {
+        use crate::config::Graphics;
+        let mut h = Harness::new();
+        h.show_options(Vec::new());
+        for _ in 0..3 {
+            h.key(KeyCode::Down);
+        }
+        for (key, then) in [
+            (KeyCode::Enter, Graphics::Sixel),
+            (KeyCode::Enter, Graphics::Off),
+            (KeyCode::Right, Graphics::Sixel),
+            (KeyCode::Left, Graphics::Off),
+        ] {
+            h.key(key);
+            assert_eq!(metrics(&h.state).ui.graphics, then);
+        }
+        assert!(matches!(metrics(&h.state).ui.input_mode, InputMode::Normal));
+    }
+
+    #[test]
+    fn a_terminal_that_cannot_leaves_the_setting_as_the_config_has_it() {
+        use crate::config::Graphics;
+        let mut h = Harness::new();
+        h.show_options(Vec::new());
+        {
+            let mut m = metrics(&h.state);
+            m.ui.graphics = Graphics::Sixel;
+            m.ui.graphics_refused = Some(crate::ui::picture::Refused::NoSixel);
+        }
+        for _ in 0..3 {
+            h.key(KeyCode::Down);
+        }
+        h.key(KeyCode::Enter);
+        h.key(KeyCode::Right);
+        assert_eq!(metrics(&h.state).ui.graphics, Graphics::Sixel);
+        h.key(KeyCode::Left);
+        assert_eq!(h.menu().focus, MenuFocus::Tiles);
+        assert_eq!(metrics(&h.state).ui.graphics, Graphics::Sixel);
     }
 
     #[test]

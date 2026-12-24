@@ -322,7 +322,7 @@ fn below_pane(
     theme: &crate::Theme,
 ) {
     let (title, hint) = match state.tile {
-        MenuTile::Options => ("Options", "this radio, and where you listen from"),
+        MenuTile::Options => ("Options", "this radio, your station, the screen"),
         MenuTile::Keys => ("Keys", "every key, the deck's own first"),
         _ => ("Quit", ""),
     };
@@ -454,6 +454,22 @@ fn footer(
                 ("Tab", "tiles"),
                 ("\u{2191}\u{2193}", "option"),
             ]
+        } else if state.tile == MenuTile::Options
+            && options::row(m.device_options.len(), state.scroll) == options::Row::Pictures
+        {
+            match m.ui.graphics_refused {
+                None => &[
+                    ("\u{2191}\u{2193}", "setting"),
+                    ("\u{2190}\u{2192} Enter", "switch"),
+                    ("Tab", "tiles"),
+                    ("Esc", "close"),
+                ],
+                Some(_) => &[
+                    ("\u{2191}\u{2193}", "setting"),
+                    ("Tab", "tiles"),
+                    ("Esc", "close"),
+                ],
+            }
         } else if state.tile == MenuTile::Options && state.scroll >= m.device_options.len() {
             &[
                 ("\u{2191}\u{2193}", "setting"),

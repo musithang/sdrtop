@@ -2,7 +2,8 @@
 // Copyright (C) 2026 MusiThang <viktor.laszlo92@protonmail.com>
 
 //! The menu's right column under Options: the settings the active radio
-//! exposes, then yours (`[station]`), which follow you to every radio.
+//! exposes, then yours (`[station]`), which follow you to every radio, then
+//! what the screen is drawn with.
 
 use ratatui::{
     layout::Rect,
@@ -17,10 +18,34 @@ use crate::{
     ui::{chrome, DeviceOptionUpdate, InputMode},
 };
 
+/// A row the cursor stops on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Row {
+    /// One of the radio's settings, by its place in the list.
+    Radio(usize),
+    Station(StationField),
+    /// `[display] graphics`.
+    Pictures,
+}
+
+/// How many rows there are, for a radio with `radio` settings.
+pub fn rows(radio: usize) -> usize {
+    radio + StationField::ALL.len() + 1
+}
+
+/// The row at `at` from the top; past the last, the last.
+pub fn row(radio: usize, at: usize) -> Row {
+    match at.checked_sub(radio) {
+        None => Row::Radio(at),
+        Some(i) => StationField::ALL
+            .get(i)
+            .map_or(Row::Pictures, |&field| Row::Station(field)),
+    }
+}
+
 /// The pane as lines, for an inner width of `iw` and a height of `height`:
-/// the radio's own settings, then yours (`[station]`), the selected row kept
-/// in view. `selected` counts the radio's options first, then
-/// [`StationField::ALL`].
+/// the radio's own settings, then yours (`[station]`), then the screen's, the
+/// selected row kept in view. `selected` counts the rows as [`row`] does.
 fn lines(
     m: &crate::ui::View<'_>,
     selected: usize,
@@ -38,7 +63,7 @@ fn lines(
         return Vec::new();
     }
     let n = m.device_options.len();
-    let selected = selected.min(n + StationField::ALL.len() - 1);
+    let selected = selected.min(rows(n) - 1);
     let mut out: Vec<Line<'static>> = Vec::new();
     let mut at = 0;
 
@@ -84,6 +109,24 @@ fn lines(
             out.push(locator_line(m, iw, theme));
         }
     }
+
+    out.push(Line::from(""));
+    out.push(heading("  Display", iw, theme));
+    let about = match m.ui.graphics_refused {
+        None => "The waterfall in pixels, by sixel, instead of characters.",
+        Some(refused) => refused.why(),
+    };
+    for row in chrome::wrap(about, iw.saturating_sub(2), 3) {
+        out.push(Line::from(Span::styled(
+            fit_text(&format!("  {row}"), iw),
+            Style::default().fg(theme.border_dim),
+        )));
+    }
+    let active = row(n, selected) == Row::Pictures;
+    if active {
+        at = out.len();
+    }
+    out.push(pictures_line(&m.ui, active, iw, theme));
 
     // Keep the selected row in view: as much above it as fits, then below.
     let first = at
@@ -140,6 +183,48 @@ fn station_line(
         ),
         Span::raw(" "),
         Span::styled(fit_text(&value, value_width), style),
+    ])
+}
+
+/// `[display] graphics`. Where the terminal cannot, the setting is still the
+/// config's, and shown as something there is no switching.
+fn pictures_line(
+    ui: &crate::ui::UiState,
+    active: bool,
+    iw: usize,
+    theme: &crate::Theme,
+) -> Line<'static> {
+    let marker = if active { "\u{25b8} " } else { "  " };
+    if iw < 7 {
+        return Line::from(Span::styled(
+            fit_text(marker, iw),
+            Style::default().fg(theme.border_accent),
+        ));
+    }
+    let content = iw - 2;
+    let label_width = content.min(12).min(content / 2);
+    let value = ui.graphics.label();
+    let (value, style) = match ui.graphics_refused {
+        Some(_) => (value.to_string(), Style::default().fg(theme.border_dim)),
+        None => (
+            format!("\u{25c0} {value} \u{25b6}"),
+            Style::default()
+                .fg(if active { theme.value_hi } else { theme.value })
+                .add_modifier(if active {
+                    Modifier::BOLD
+                } else {
+                    Modifier::empty()
+                }),
+        ),
+    };
+    Line::from(vec![
+        Span::styled(marker, Style::default().fg(theme.border_accent)),
+        Span::styled(
+            fit_cell("Pictures", label_width),
+            Style::default().fg(theme.label),
+        ),
+        Span::raw(" "),
+        Span::styled(fit_text(&value, content - label_width - 1), style),
     ])
 }
 
@@ -402,12 +487,50 @@ mod tests {
     }
 
     #[test]
+    fn the_rows_are_the_radios_then_the_stations_then_the_screens() {
+        assert_eq!(row(2, 1), Row::Radio(1));
+        assert_eq!(row(2, 2), Row::Station(StationField::Latitude));
+        assert_eq!(row(2, 4), Row::Station(StationField::Callsign));
+        assert_eq!(row(2, rows(2) - 1), Row::Pictures);
+        assert_eq!(row(0, 0), Row::Station(StationField::Latitude));
+    }
+
+    #[test]
+    fn pictures_show_their_choice_or_why_there_is_none() {
+        use crate::{config::Graphics, ui::picture::Refused};
+        let m = SdrMetrics::fixture();
+        let mut ui = crate::ui::UiState::default();
+        let last = rows(0) - 1;
+        let t = text(&crate::ui::View::new(&m, &ui), last, 60, 20);
+        assert!(t.contains("\u{25b8} Pictures"), "{t}");
+        assert!(t.contains("\u{25c0} off \u{25b6}"), "{t}");
+        ui.graphics = Graphics::Sixel;
+        let t = text(&crate::ui::View::new(&m, &ui), last, 60, 20);
+        assert!(t.contains("\u{25c0} sixel \u{25b6}"), "{t}");
+        // What the config asks for stays, with no arrows to change it by.
+        for refused in [
+            Refused::Silent,
+            Refused::NoSixel,
+            Refused::Tmux,
+            Refused::NoCell,
+        ] {
+            ui.graphics_refused = Some(refused);
+            let t = text(&crate::ui::View::new(&m, &ui), last, 60, 20);
+            assert!(t.contains(refused.why()), "{t}");
+            assert!(t.contains("sixel") && !t.contains('\u{25c0}'), "{t}");
+        }
+        // In view on a short pane too.
+        let t = text(&crate::ui::View::new(&m, &ui), last, 60, 4);
+        assert!(t.contains("\u{25b8} Pictures"), "{t}");
+    }
+
+    #[test]
     fn every_row_fits_the_pane() {
         let mut m = SdrMetrics::fixture();
         m.home.latitude = Some(-33.868);
         m.home.longitude = Some(151.209);
         for iw in [1, 4, 7, 12, 28, 40, 60, 100] {
-            for line in lines(&crate::ui::View::of(&m), 1, iw, 20, &crate::Theme::sdr()) {
+            for line in lines(&crate::ui::View::of(&m), 1, iw, 40, &crate::Theme::sdr()) {
                 assert!(line.width() <= iw, "{iw}: {line:?}");
             }
         }

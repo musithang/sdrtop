@@ -199,6 +199,7 @@ impl App {
             if !m.observer.active {
                 ui.recall = crate::ui::recall_from_hz(cfg.engine.radio.recall_hz);
             }
+            ui.graphics = cfg.tui.display.graphics;
             // The airport last chosen, when OurAirports still has it.
             ui.airband_choice = cfg
                 .tui
@@ -245,6 +246,7 @@ impl App {
             show_footer: true,
             unsaved: None,
             mouse: crate::app::MouseCapture::new(),
+            canvas: crate::ui::picture::Canvas::new(Default::default()),
             deck_shown: false,
             engine,
             theme,

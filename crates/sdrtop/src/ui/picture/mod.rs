@@ -4,9 +4,16 @@
 //! Pictures drawn in pixels, for the terminals that can show them.
 //!
 //! A [`Picture`] says what is to be seen and nothing about how a terminal is
-//! told: [`sixel`] turns one into the bytes that draw it.
+//! told: [`sixel`] turns one into the bytes that draw it. [`ask()`] finds out
+//! whether the terminal can, and [`Canvas`] puts pictures and text on one
+//! screen.
 
+mod ask;
+mod canvas;
 mod sixel;
+
+pub use ask::{ask, Refused, Said};
+pub use canvas::Canvas;
 
 /// The most colours a picture may have: what a pixel's index can name, and
 /// what the terminals that draw sixel keep.

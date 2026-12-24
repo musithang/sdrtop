@@ -107,6 +107,8 @@ pub struct App {
     pub(super) unsaved: Option<String>,
     /// Whether the terminal captures the mouse now.
     pub(super) mouse: MouseCapture,
+    /// Where the panels leave pictures, on a terminal that draws them.
+    pub(super) canvas: ui::picture::Canvas,
 }
 
 /// The terminal's mouse capture: on while the layout on screen asks for it
@@ -192,6 +194,11 @@ impl App {
                 Self::new_observer(cfg, config_path, sysinfo, profile)
             }
         }
+    }
+
+    /// What the terminal answered about pictures, before the first frame.
+    pub fn terminal_said(&mut self, said: ui::picture::Said) {
+        self.canvas = ui::picture::Canvas::new(said);
     }
 
     pub fn run<B: Backend>(&mut self, terminal: &mut Terminal<B>) -> io::Result<()>
@@ -798,6 +805,15 @@ impl App {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis())
             .unwrap_or(0);
+        // The terminal is asked for its size in pixels only where somebody
+        // wants to know: a picture, or the menu's row about them.
+        let sixel = ui.graphics == crate::config::Graphics::Sixel;
+        if sixel || ui.menu.is_some() {
+            let window = terminal.backend_mut().window_size().ok();
+            ui.graphics_refused = self.canvas.begin(sixel, window);
+        } else {
+            self.canvas.begin(false, None);
+        }
         let ui = ui;
         // The Frames capture is as long as the river's lanes on this screen,
         // and the NET worker takes it: written on the shared side, and only
@@ -827,6 +843,7 @@ impl App {
             self.theme.clone()
         };
         let view = crate::ui::View::new(&m, &ui);
+        let mut pictures = Ok(false);
         let drawn = terminal.draw(|f| {
             self.engine.draw(f, &view, &frame_theme);
             // The rail's full-log overlay only floats while the rail is focused.
@@ -880,8 +897,14 @@ impl App {
                     area,
                 );
             }
+            // Last, when all that lies over a picture is known, and still
+            // before the text is written.
+            pictures = self.canvas.send(f.buffer_mut());
         });
         drawn.map_err(backend_error)?;
+        if pictures? {
+            self.canvas.end()?;
+        }
         // The deck is behind the menu from the moment it has been drawn once
         // without one in front of it.
         let menu_up = ui.menu.is_some();
@@ -1014,6 +1037,7 @@ impl App {
         let tui = TuiConfig {
             display: DisplayConfig {
                 active_preset: self.engine.saved_active_preset().to_string(),
+                graphics: self.screen.ui.borrow().graphics,
                 waterfall_max_rows: wf_rows,
                 waterfall_palette: wf_palette,
                 spectrum_style: spec_style,
