@@ -20,6 +20,7 @@ use crate::state::{MicroView, SdrMetrics};
 pub struct View<'a> {
     m: &'a SdrMetrics,
     pub ui: std::borrow::Cow<'a, UiState>,
+    canvas: Option<&'a crate::ui::picture::Canvas>,
 }
 
 impl<'a> View<'a> {
@@ -27,7 +28,22 @@ impl<'a> View<'a> {
         Self {
             m,
             ui: std::borrow::Cow::Borrowed(ui),
+            canvas: None,
         }
+    }
+
+    /// The same, with somewhere to leave pictures.
+    pub fn with_canvas(self, canvas: &'a crate::ui::picture::Canvas) -> Self {
+        Self {
+            canvas: Some(canvas),
+            ..self
+        }
+    }
+
+    /// Where a panel leaves a picture; `None` where there is nothing but
+    /// characters.
+    pub fn canvas(&self) -> Option<&'a crate::ui::picture::Canvas> {
+        self.canvas
     }
 }
 
@@ -46,6 +62,7 @@ impl View<'static> {
                 active_preset: m.mode.view.clone(),
                 ..UiState::default()
             }),
+            canvas: None,
         }
     }
 }

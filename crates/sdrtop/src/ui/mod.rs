@@ -33,10 +33,6 @@ pub mod menu;
 pub mod overlay;
 pub mod panel;
 pub mod panels;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "no panel asks for a picture yet")
-)]
 pub mod picture;
 pub mod registry;
 pub mod screen;

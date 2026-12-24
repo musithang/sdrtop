@@ -20,6 +20,7 @@ field falls back to a default rather than refusing to start.
 - Radio › Weather radio: NOAA Weather Radio's seven channels measured at once, each with its level, its change in ten minutes, its last hour and a waterfall of 30 seconds, 10 minutes or an hour. It opens on the strongest channel and names the nearest transmitter on NOAA's list as the likely one. On a terminal of 180 columns or more a map shows them round you. Tested on made-up signals only, not yet on the air (#35).
 - Radio › Weather radio: alerts are read on all seven channels at once and listed, each with the message after it kept in memory to play again (`p`, or a click). A warning in force takes the top panel with the time it still holds; `Backspace` puts it aside. Tried on made-up signals and on NOAA's own sample, not on air yet (#35).
 - monasd: `GET /v1/listen/noaa` and the `play_alert` command.
+- The waterfall in pixels, on terminals that draw sixel: finer columns and twice the history on the same height. Off by default, under Options › Display › Pictures. Tried on foot; not inside tmux yet (#32).
 
 ### Fixed
 

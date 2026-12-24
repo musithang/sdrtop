@@ -24,14 +24,10 @@ use ratatui::layout::Rect;
 use super::{Picture, Refused, Said};
 
 /// The least time from one picture to the next.
-const APART: Duration = Duration::from_millis(66);
+const APART: Duration = Duration::from_millis(30);
 /// The same over ssh: what the line has not carried yet waits in buffers no
 /// one here sees, and a key's answer waits behind it.
 const APART_OVER_SSH: Duration = Duration::from_millis(250);
-/// The time between two pictures is at least this many times what the last
-/// one took to draw and send, so a slow line gets fewer pictures rather than
-/// slower keys.
-const REST: u32 = 4;
 
 /// A picture on the screen.
 struct Shown {
@@ -83,6 +79,32 @@ impl Canvas {
         Self::onto(said, out, if ssh { APART_OVER_SSH } else { APART })
     }
 
+    /// A canvas on a terminal that draws pictures, with nobody looking.
+    #[cfg(test)]
+    pub(crate) fn drawing(columns_rows: ratatui::layout::Size) -> Self {
+        let canvas = Self::onto(Said::yes(), Box::new(io::sink()), Duration::ZERO);
+        let pixels = ratatui::layout::Size::new(columns_rows.width * 7, columns_rows.height * 17);
+        canvas.begin(
+            true,
+            Some(WindowSize {
+                columns_rows,
+                pixels,
+            }),
+        );
+        canvas
+    }
+
+    /// Where this frame's pictures are.
+    #[cfg(test)]
+    pub(crate) fn places(&self) -> Vec<Rect> {
+        self.pictures
+            .borrow()
+            .placed
+            .iter()
+            .map(|p| p.area)
+            .collect()
+    }
+
     fn onto(said: Said, out: Box<dyn Write>, apart: Duration) -> Self {
         Self {
             said,
@@ -115,6 +137,17 @@ impl Canvas {
         cell.err()
     }
 
+    /// The size of a cell in pixels where a picture over `area` of a screen
+    /// of `screen` would be drawn, `None` where characters are.
+    pub fn offers(&self, area: Rect, screen: Rect) -> Option<(u16, u16)> {
+        // On the screen's last row some terminals scroll it to make room for
+        // what comes after the picture.
+        let fits = !area.is_empty()
+            && area.intersection(screen) == area
+            && area.bottom() < screen.bottom();
+        self.cell.get().filter(|_| fits)
+    }
+
     /// Take `area` for a picture. `version` stands for what is to be seen: the
     /// same number, the same picture. `draw` is given the size in pixels, and
     /// is not called while the picture on the screen still serves.
@@ -127,17 +160,9 @@ impl Canvas {
         version: u64,
         draw: impl FnOnce(usize, usize) -> Option<Picture>,
     ) -> bool {
-        let Some((wide, high)) = self.cell.get() else {
+        let Some((wide, high)) = self.offers(area, buf.area) else {
             return false;
         };
-        // On the screen's last row some terminals scroll it to make room for
-        // what comes after the picture.
-        if area.is_empty()
-            || area.intersection(buf.area) != area
-            || area.bottom() == buf.area.bottom()
-        {
-            return false;
-        }
         let p = &mut *self.pictures.borrow_mut();
         let began = Instant::now();
         let kept = p.shown.iter().find(|s| s.area == area && !s.torn);
@@ -228,9 +253,11 @@ impl Canvas {
     }
 }
 
-/// How long after a picture the next one waits.
+/// How long after a picture the next one waits: from one to the next no
+/// less than `apart`, and at least as long as the last one took to draw and
+/// send. Half the time is then left for the keys, however slow the line.
 fn rest(apart: Duration, spent: Duration) -> Duration {
-    apart.max(spent * REST)
+    apart.saturating_sub(spent).max(spent)
 }
 
 /// A cell the picture shows through. Text drawn on it, a blank in a colour
@@ -543,8 +570,9 @@ mod tests {
     #[test]
     fn a_picture_slow_to_send_is_followed_by_a_longer_rest() {
         let ms = Duration::from_millis;
-        assert_eq!(rest(ms(66), ms(5)), ms(66));
-        assert_eq!(rest(ms(66), ms(100)), ms(400));
+        assert_eq!(rest(ms(30), ms(5)), ms(25));
+        assert_eq!(rest(ms(30), ms(15)), ms(15));
+        assert_eq!(rest(ms(30), ms(100)), ms(100));
     }
 
     #[test]

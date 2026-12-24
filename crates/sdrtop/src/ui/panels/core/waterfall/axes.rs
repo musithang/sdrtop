@@ -30,19 +30,20 @@ pub(super) const DB_COL: u16 = 6;
 
 /// The colour scale, painted as half-blocks like the grid it explains, with the
 /// top, middle and bottom values labelled. Tracks the live `db_min` floor.
+/// `depth` is the grid's, which a picture's is not the text's own.
 pub(super) fn db_legend(
     f: &mut Frame,
     area: Rect,
     db_min: f32,
     db_max: f32,
     palette: WaterfallPalette,
+    depth: ColorDepth,
     theme: &crate::Theme,
 ) {
     let h = area.height as usize;
     if h == 0 {
         return;
     }
-    let depth = ColorDepth::detect();
     let steps = (h * 2).max(2);
     let at = |t: f32| {
         magnitude_to_color_palette(

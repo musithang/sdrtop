@@ -842,7 +842,7 @@ impl App {
         } else {
             self.theme.clone()
         };
-        let view = crate::ui::View::new(&m, &ui);
+        let view = crate::ui::View::new(&m, &ui).with_canvas(&self.canvas);
         let mut pictures = Ok(false);
         let drawn = terminal.draw(|f| {
             self.engine.draw(f, &view, &frame_theme);

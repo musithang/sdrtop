@@ -48,6 +48,11 @@ impl Picture {
         self.pixels.chunks_exact_mut(self.width).nth(y)
     }
 
+    #[cfg(test)]
+    pub(crate) fn index_at(&self, x: usize, y: usize) -> u8 {
+        self.pixels[y * self.width + x]
+    }
+
     /// The bytes that draw it where the cursor stands, added to `out`.
     pub fn sixel(&self, out: &mut Vec<u8>) {
         sixel::encode(self, out);

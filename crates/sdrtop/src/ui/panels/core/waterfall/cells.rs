@@ -42,6 +42,7 @@ pub(super) fn band_max(row: &[f32], start: usize, end: usize) -> f32 {
 ///
 /// Zoom keeps the centre `1/zoom` of the row's bins - the same slice the bonded
 /// spectrum above narrows to, so `+`/`-` zoom both plots as one instrument.
+#[derive(PartialEq)]
 pub(super) struct Columns {
     pub window: BinWindow,
     cols: usize,

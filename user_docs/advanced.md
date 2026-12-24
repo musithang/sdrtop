@@ -244,6 +244,35 @@ and `TERM=xterm-256color` fixes most of it.
 
 ---
 
+## The waterfall in pixels
+
+sdrtop draws with characters, because every terminal has those. Some terminals
+can also draw pictures, with something called sixel that DEC came up with in the
+eighties and nobody managed to kill. If yours is one of them, the waterfall can
+use it: a column is a pixel instead of a whole character, and a row is a quarter
+of one, so two carriers that were one fat stripe become two thin ones, and the
+same height holds twice the history.
+
+It is **off by default**. Switch it on in the menu under **Options › Display ›
+Pictures**, and it stays on. It is the same measurement drawn finer: same rows,
+same levels, same colors, except that the scale is cut to 64 steps.
+
+sdrtop asks your terminal at the start whether it can. If the answer is no, or
+there is no answer, the row says so and you keep the characters. I tried it on
+**foot**. By [Are We Sixel Yet](https://www.arewesixelyet.com/) it should work in
+xterm, Konsole, WezTerm, iTerm2 and Windows Terminal too, and not in Apple's
+Terminal, Ghostty, kitty, Alacritty or GNOME Terminal. If you try one of the
+first group, tell me how it went.
+
+- **Not inside tmux yet.** tmux says yes for the terminal around it without
+  asking it, and drops the picture when text is written next to it.
+- It redraws at most 30 times a second, less if your terminal is slow to take
+  it, and 4 times a second over ssh, which I haven't tried.
+- Only this waterfall so far. The ones on the ham and the weather radio screens
+  are still characters.
+
+---
+
 ## What sdrtop deliberately doesn't do
 
 - **No recording.** sdrtop doesn't write IQ to disk. Use `hackrf_transfer` or

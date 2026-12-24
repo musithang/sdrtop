@@ -18,14 +18,6 @@ const EMPTY: u8 = b'?';
 /// The shortest run worth packing: `!4~` is a byte less than `~~~~`.
 const SHORTEST_RUN: usize = 4;
 
-/// The columns of one colour in the band being drawn.
-#[derive(Clone)]
-struct Pass {
-    bits: Vec<u8>,
-    /// The first and the last column with a pixel in it, `None` with none.
-    reach: Option<(usize, usize)>,
-}
-
 /// Add the bytes that draw `picture` to `out`.
 pub(super) fn encode(picture: &Picture, out: &mut Vec<u8>) {
     let width = picture.width;
@@ -46,42 +38,51 @@ pub(super) fn encode(picture: &Picture, out: &mut Vec<u8>) {
     }
 
     let last = picture.colours.len() - 1;
-    let mut passes = vec![
-        Pass {
-            bits: vec![0; width],
-            reach: None,
-        };
-        picture.colours.len()
-    ];
+    // What each colour has in the band: the columns, from the left, and the
+    // six bits of each. In noise a column has a colour or two of the scores
+    // there are, so only those are gone through.
+    let mut passes: Vec<Vec<(usize, u8)>> = vec![Vec::new(); picture.colours.len()];
+    let mut lines: Vec<(&[u8], u8)> = Vec::with_capacity(BAND);
     for (i, band) in picture.pixels.chunks(BAND * width).enumerate() {
         if i > 0 {
             out.push(b'-');
         }
+        // Lines the same as the one above are drawn with it.
+        lines.clear();
         for (k, line) in band.chunks_exact(width).enumerate() {
-            for (x, &colour) in line.iter().enumerate() {
-                let pass = &mut passes[usize::from(colour).min(last)];
-                pass.bits[x] |= 1 << k;
-                let (from, to) = pass.reach.unwrap_or((x, x));
-                pass.reach = Some((from.min(x), to.max(x)));
+            match lines.last_mut() {
+                Some((above, bits)) if *above == line => *bits |= 1 << k,
+                _ => lines.push((line, 1 << k)),
+            }
+        }
+        for x in 0..width {
+            for &(line, bits) in &lines {
+                let pass = &mut passes[usize::from(line[x]).min(last)];
+                match pass.last_mut() {
+                    Some((at, there)) if *at == x => *there |= bits,
+                    _ => pass.push((x, bits)),
+                }
             }
         }
         let mut first = true;
         for (colour, pass) in passes.iter_mut().enumerate() {
-            let Some((from, to)) = pass.reach.take() else {
+            if pass.is_empty() {
                 continue;
-            };
+            }
             if !first {
                 out.push(b'$');
             }
             first = false;
             out.push(b'#');
             number(colour, out);
-            run(EMPTY, from, out);
-            let drawn = &mut pass.bits[from..=to];
-            for same in drawn.chunk_by(|a, b| a == b) {
-                run(EMPTY + same[0], same.len(), out);
+            let mut at = 0;
+            for same in pass.chunk_by(|a, b| a.0 + 1 == b.0 && a.1 == b.1) {
+                let (x, bits) = same[0];
+                run(EMPTY, x - at, out);
+                run(EMPTY + bits, same.len(), out);
+                at = x + same.len();
             }
-            drawn.fill(0);
+            pass.clear();
         }
     }
     out.extend(b"\x1b\\");

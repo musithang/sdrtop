@@ -19,6 +19,7 @@ use ratatui::{
     Frame,
 };
 
+use super::pixels::Rows;
 use crate::ui::widgets::band_plan::BAND_PLAN;
 
 /// Band names along the top row, one per band overlapping the view, skipping any
@@ -72,6 +73,7 @@ pub(super) fn time_axis(
     area: Rect,
     rows: &VecDeque<crate::state::WaterfallRow>,
     skip_data: usize,
+    layout: Rows,
     theme: &crate::Theme,
 ) {
     if area.height < 6 || area.width <= 12 {
@@ -80,7 +82,7 @@ pub(super) fn time_axis(
     let h = area.height as usize;
     for k in 1..=4 {
         let r = (h - 1) * k / 4; // screen row, skipping the top "now" row
-        let data_idx = skip_data + r * 2; // the top sub-row of that character cell
+        let data_idx = skip_data + layout.at(r); // the row at the top of that cell
         let Some((ts, _, _)) = rows.get(data_idx) else {
             continue;
         };

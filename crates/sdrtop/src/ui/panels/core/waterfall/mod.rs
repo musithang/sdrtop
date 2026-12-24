@@ -7,6 +7,7 @@
 //!
 //! - [`cells`]: the half-block grid, and `Columns`, the bin-to-column mapping
 //!   the frequency zoom works through.
+//! - [`pixels`]: the same grid as a picture, where the terminal draws them.
 //! - [`bond`]: what replaces the nameplate when the panel is fused to the
 //!   spectrum above it, including the shared frequency ruler.
 //! - [`overlays`]: band names and elapsed-time ticks drawn over the grid.
@@ -19,6 +20,7 @@ mod axes;
 mod bond;
 mod cells;
 mod overlays;
+mod pixels;
 
 use ratatui::{
     layout::{Alignment, Constraint, Direction, Layout, Rect},
@@ -28,14 +30,17 @@ use ratatui::{
     Frame,
 };
 
+use crate::palette::ColorDepth;
 use crate::state::SdrMetrics;
 use crate::ui::chrome;
 use crate::ui::chrome::frame;
 use crate::ui::panel::{Bond, Bonding, FrameTone, Panel, PanelChrome, Staleness, Tag};
+use crate::ui::picture::Canvas;
 
 use axes::DB_COL;
 use bond::Window;
 use cells::Columns;
+use pixels::Rows;
 
 // ── Waterfall row-stride steps ────────────────────────────────────────────────
 
@@ -158,7 +163,8 @@ impl Panel for WaterfallPanel {
             return None;
         }
         let instrument = crate::ui::panels::radio::listen::instrument_window(state);
-        let window = top_columns(&state.waterfall, plot, instrument)?.window;
+        // The window is the newest frame's, however many rows a cell holds.
+        let window = top_columns(&state.waterfall, plot, instrument, Rows::HALVES)?.window;
         let frac = ((column - plot.x) as f64 + 0.5) / plot.width as f64;
         Some(crate::ui::panel::Target::Frequency(
             window.left_hz + frac * window.span_hz,
@@ -210,6 +216,7 @@ impl Panel for WaterfallPanel {
             area,
             border,
             instrument,
+            state.canvas(),
         );
     }
 }
@@ -244,7 +251,16 @@ fn render(
     chrome::corner_accents(f, area, border);
     let instrument = crate::ui::panels::radio::listen::instrument_window(state);
     contents(
-        f, inner, state, theme, focused, bond, area, border, instrument,
+        f,
+        inner,
+        state,
+        theme,
+        focused,
+        bond,
+        area,
+        border,
+        instrument,
+        state.canvas(),
     );
 }
 
@@ -263,6 +279,7 @@ fn contents(
     outer: Rect,
     border: Color,
     instrument: (usize, Option<f64>),
+    canvas: Option<&Canvas>,
 ) {
     let bonded = bond == Bond::Above;
     let wf = &state.waterfall;
@@ -278,20 +295,6 @@ fn contents(
         return;
     }
 
-    let stale = Staleness::FftAge.resolve(state);
-    // Clamp the reported scroll to what the buffer can actually give, so the
-    // bonded status cap never promises history that is not there. The content
-    // height is the panel minus its two borders and the focus indicator row.
-    let approx_content_h = outer.height.saturating_sub(3) as usize;
-    let status = Status {
-        paused: buf.paused,
-        stale,
-        stride: buf.row_stride,
-        scroll: wf
-            .scroll_offset
-            .min(buf.rows.len().saturating_sub(approx_content_h * 2) / 2),
-    };
-
     let Grid {
         content,
         indicator,
@@ -300,12 +303,27 @@ fn contents(
     if plot.width == 0 {
         return;
     }
+    // In pixels where the terminal draws them, in half-blocks elsewhere.
+    let screen = f.area();
+    let cell = canvas.and_then(|c| c.offers(plot, screen));
+    let layout = cell.map_or(Rows::HALVES, |(_, high)| Rows::pixels(high));
+
+    let stale = Staleness::FftAge.resolve(state);
+    // Clamp the reported scroll to what the buffer can actually give, so the
+    // bonded status cap never promises history that is not there.
+    let status = Status {
+        paused: buf.paused,
+        stale,
+        stride: buf.row_stride,
+        scroll: skip_data(wf, plot, layout) / 2,
+    };
+
     let cols = plot.width as usize;
-    let skip_data = skip_data(wf, plot);
+    let skip_data = skip_data(wf, plot, layout);
 
     let columns_for_row =
         |row: &crate::state::WaterfallRow| columns_for_row(wf, row, cols, instrument);
-    let columns = top_columns(wf, plot, instrument);
+    let columns = top_columns(wf, plot, instrument, layout);
     let window = columns
         .as_ref()
         .map(|columns| Window {
@@ -321,12 +339,12 @@ fn contents(
         bond::seam(f, outer, plot, window, &status, border, theme);
     }
 
-    let cursor_col = wf.cursor_freq.and_then(|cf| {
-        let frac = (cf as f64 - window.left_hz) / window.bw;
-        (0.0..=1.0)
-            .contains(&frac)
-            .then(|| ((frac * cols as f64) as usize).min(cols - 1))
-    });
+    let share = |hz: f64| {
+        let frac = (hz - window.left_hz) / window.bw;
+        (0.0..=1.0).contains(&frac).then_some(frac)
+    };
+    let cursor = wf.cursor_freq.and_then(|cf| share(cf as f64));
+    let cursor_col = cursor.map(|frac| ((frac * cols as f64) as usize).min(cols - 1));
 
     // On the Listen screen the colours run from the band's noise to its
     // strongest station, whatever the radio's gain put them at: there is
@@ -339,41 +357,76 @@ fn contents(
                 &buf.rows,
                 columns_for_row,
                 skip_data,
-                plot.height as usize * 2,
+                layout.over(plot.height),
                 cols,
             )
         })
         .unwrap_or((wf.db_min, wf.db_max));
 
-    cells::draw(
-        f,
-        plot,
-        &buf.rows,
-        columns_for_row,
-        cursor_col,
-        skip_data,
-        db_min,
-        db_max,
-        wf.palette,
-        theme,
-    );
-
     // On the Listen screen the passband's edges carry down the waterfall,
     // so a station drifting out of it shows.
-    if let (Some(_), Some(t)) = (instrument.1, state.listen.tuning) {
-        let col = |hz: f64| {
-            let frac = (hz - window.left_hz) / window.bw;
-            (0.0..=1.0)
-                .contains(&frac)
-                .then(|| plot.x + ((frac * cols as f64) as u16).min(plot.width - 1))
-        };
+    let edges = instrument.1.and(state.listen.tuning).map(|t| {
         let (low, high) = t.mode.passband_hz(t.bandwidth_hz);
+        [share(t.hz as f64 + low), share(t.hz as f64 + high)]
+    });
+
+    let pictured = canvas.zip(cell).is_some_and(|(canvas, _)| {
+        // As far down as there is history: what is under it is no floor
+        // anybody measured.
+        let filled = layout.cells(buf.rows.len() - skip_data);
+        let area = Rect {
+            height: plot.height.min(filled.min(u16::MAX as usize) as u16),
+            ..plot
+        };
+        let scale = pixels::Scale {
+            db_min,
+            db_max,
+            palette: wf.palette,
+            theme,
+        };
+        let marks = pixels::Marks {
+            cursor,
+            edges: edges.iter().flatten().flatten().copied().collect(),
+        };
+        let version = pixels::version(
+            layout.over(area.height),
+            &buf.rows,
+            (window.left_hz, window.bw),
+            skip_data,
+            &scale,
+            &marks,
+        );
+        canvas.take(f.buffer_mut(), area, version, |wide, high| {
+            let columns =
+                |row: &crate::state::WaterfallRow, n| self::columns_for_row(wf, row, n, instrument);
+            pixels::paint(
+                (wide, high),
+                layout,
+                &buf.rows,
+                columns,
+                skip_data,
+                &scale,
+                &marks,
+            )
+        })
+    });
+    if !pictured {
+        cells::draw(
+            f,
+            plot,
+            &buf.rows,
+            columns_for_row,
+            cursor_col,
+            skip_data,
+            db_min,
+            db_max,
+            wf.palette,
+            theme,
+        );
+        let col = |frac: f64| plot.x + ((frac * cols as f64) as u16).min(plot.width - 1);
         let buf = f.buffer_mut();
-        for (at, ch) in [
-            (col(t.hz as f64 + low), '▏'),
-            (col(t.hz as f64 + high), '▕'),
-        ] {
-            if let Some(x) = at {
+        for (at, ch) in edges.iter().flatten().zip(['▏', '▕']) {
+            if let Some(x) = at.map(col) {
                 for y in plot.top()..plot.bottom() {
                     buf[(x, y)].set_char(ch).set_fg(theme.border_focused);
                 }
@@ -385,7 +438,7 @@ fn contents(
     if !bonded {
         overlays::band_plan(f, plot, window.left_hz, window.bw, theme);
     }
-    overlays::time_axis(f, plot, &buf.rows, skip_data, theme);
+    overlays::time_axis(f, plot, &buf.rows, skip_data, layout, theme);
 
     axes::db_legend(
         f,
@@ -396,6 +449,12 @@ fn contents(
         db_min,
         db_max,
         wf.palette,
+        // A picture has all its colours on any terminal.
+        if pictured {
+            ColorDepth::TrueColor
+        } else {
+            ColorDepth::detect()
+        },
         theme,
     );
     if let Some(area) = indicator {
@@ -450,10 +509,10 @@ impl Grid {
     }
 }
 
-/// The data rows scrolled past at the top of `plot`: two data rows to a
-/// character row.
-fn skip_data(wf: &crate::state::WaterfallState, plot: Rect) -> usize {
-    let data_rows = plot.height as usize * 2;
+/// The data rows scrolled past at the top of `plot`: two to a step of the
+/// scroll, whatever a cell holds.
+fn skip_data(wf: &crate::state::WaterfallState, plot: Rect, layout: Rows) -> usize {
+    let data_rows = layout.over(plot.height);
     let max_scroll = wf.buffer.rows.len().saturating_sub(data_rows) / 2;
     wf.scroll_offset.min(max_scroll) * 2
 }
@@ -464,10 +523,11 @@ fn top_columns(
     wf: &crate::state::WaterfallState,
     plot: Rect,
     window: (usize, Option<f64>),
+    layout: Rows,
 ) -> Option<Columns> {
     wf.buffer
         .rows
-        .get(skip_data(wf, plot))
+        .get(skip_data(wf, plot, layout))
         .and_then(|row| columns_for_row(wf, row, plot.width as usize, window))
 }
 
@@ -721,6 +781,75 @@ mod tests {
         };
         assert!(gutter(false).contains("-120"), "{}", gutter(false));
         assert!(!gutter(true).contains("-120"), "{}", gutter(true));
+    }
+
+    /// A streaming radio with `rows` rows of history.
+    fn with_history(rows: usize) -> SdrMetrics {
+        let mut m = SdrMetrics::fixture().streaming().with_carrier(0.0, 40.0);
+        let row = m.waterfall.buffer.rows[0].clone();
+        m.waterfall.buffer.rows = std::iter::repeat_n(row, rows).collect();
+        m
+    }
+
+    /// The panel on a screen a row higher than itself, and where its picture
+    /// is, if it asked for one.
+    fn on_canvas(m: &SdrMetrics) -> (Vec<String>, Vec<Rect>) {
+        let screen = ratatui::layout::Size::new(80, 13);
+        let canvas = Canvas::drawing(screen);
+        let ui = crate::ui::UiState::default();
+        let view = crate::ui::View::new(m, &ui).with_canvas(&canvas);
+        let mut registry = crate::ui::PanelRegistry::new();
+        registry.register(WaterfallPanel);
+        let backend = ratatui::backend::TestBackend::new(screen.width, screen.height);
+        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        let mut places = Vec::new();
+        terminal
+            .draw(|f| {
+                let area = Rect::new(0, 0, 80, 12);
+                let theme = crate::Theme::sdr();
+                registry.render_panel("waterfall", f, area, &view, &theme, false);
+                places = canvas.places();
+                canvas.send(f.buffer_mut()).unwrap();
+            })
+            .unwrap();
+        let buf = terminal.backend().buffer();
+        let rows = (0..screen.height)
+            .map(|y| (0..screen.width).map(|x| buf[(x, y)].symbol()).collect())
+            .collect();
+        (rows, places)
+    }
+
+    #[test]
+    fn where_the_terminal_draws_pictures_the_grid_is_one() {
+        let (rows, places) = on_canvas(&with_history(200));
+        let plot = Rect::new(1 + DB_COL, 1, 78 - DB_COL, 10);
+        assert_eq!(places, [plot]);
+        // The gutter is still text, and the grid is none.
+        for row in &rows[1..11] {
+            let grid: String = row.chars().skip(plot.x as usize).collect();
+            assert!(!grid.contains('\u{2580}'), "{row}");
+            assert_eq!(row.chars().nth(1), Some('\u{2580}'), "{row}");
+        }
+        assert!(rows.iter().any(|r| r.contains("\u{2574}0s")), "{rows:#?}");
+    }
+
+    #[test]
+    fn a_picture_reaches_as_far_down_as_there_is_history() {
+        // Four pixels to a row, seventeen to a cell.
+        for (rows, cells) in [(1, 1), (4, 1), (5, 2), (17, 4), (43, 10), (200, 10)] {
+            let (_, places) = on_canvas(&with_history(rows));
+            assert_eq!(places[0].height, cells, "{rows} rows");
+        }
+    }
+
+    #[test]
+    fn a_picture_can_be_scrolled_to_the_last_row_and_no_further() {
+        let mut m = with_history(100);
+        m.waterfall.scroll_offset = 1000;
+        let plot = Rect::new(7, 1, 72, 10);
+        // 43 rows fill ten cells of pixels, 20 fill them in halves.
+        assert_eq!(skip_data(&m.waterfall, plot, Rows::pixels(17)), 56);
+        assert_eq!(skip_data(&m.waterfall, plot, Rows::HALVES), 80);
     }
 
     #[test]
