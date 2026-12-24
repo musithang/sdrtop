@@ -85,10 +85,20 @@ pub(crate) fn on_canvas(
     height: u16,
     m: &crate::state::SdrMetrics,
 ) -> (ratatui::buffer::Buffer, Vec<ratatui::layout::Rect>) {
+    on_canvas_with(panel, width, height, m, &crate::ui::UiState::default())
+}
+
+/// The same with the screen's state given.
+pub(crate) fn on_canvas_with(
+    panel: impl crate::ui::panel::Panel + 'static,
+    width: u16,
+    height: u16,
+    m: &crate::state::SdrMetrics,
+    ui: &crate::ui::UiState,
+) -> (ratatui::buffer::Buffer, Vec<ratatui::layout::Rect>) {
     let screen = ratatui::layout::Size::new(width, height + 1);
     let canvas = crate::ui::picture::Canvas::drawing(screen);
-    let ui = crate::ui::UiState::default();
-    let view = crate::ui::View::new(m, &ui).with_canvas(&canvas);
+    let view = crate::ui::View::new(m, ui).with_canvas(&canvas);
     let name = panel.name();
     let mut registry = crate::ui::PanelRegistry::new();
     registry.register(panel);

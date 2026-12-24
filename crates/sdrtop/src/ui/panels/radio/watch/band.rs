@@ -21,7 +21,7 @@ use crate::palette::{magnitude_to_color_themed, ColorDepth};
 use crate::state::WaterfallPalette;
 use crate::ui::panel::{Panel, PanelChrome, Staleness};
 use crate::ui::panels::radio::listen::put;
-use crate::ui::picture::{Canvas, Picture, Rows, Scale};
+use crate::ui::picture::{picture_of, Canvas, Rows, Scale};
 use crate::ui::widgets::charts::braille_profile_in;
 
 pub struct WatchBandPanel;
@@ -319,17 +319,9 @@ fn pictured(
     }
     canvas
         .take(buf, area, version.finish(), |wide, high| {
-            let mut picture = Picture::new(wide, high, colours)?;
-            for (i, row) in newest_first().enumerate() {
-                let steps: Vec<u8> = resample(row, wide)
-                    .into_iter()
-                    .map(|v| scale.step(v))
-                    .collect();
-                for y in i * layout.row()..((i + 1) * layout.row()).min(high) {
-                    picture.line_mut(y)?.copy_from_slice(&steps);
-                }
-            }
-            Some(picture)
+            let steps = |row| resample(row, wide).into_iter().map(|v| scale.step(v));
+            let rows = newest_first().map(|row| steps(row).collect());
+            picture_of((wide, high), layout, colours, rows)
         })
         .then_some(layout)
 }

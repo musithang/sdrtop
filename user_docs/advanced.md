@@ -270,8 +270,10 @@ first group, tell me how it went.
   it, and 4 times a second over ssh, which I haven't tried.
 - The waterfall under **BAND**, on Shortwave and Walkie-talkies, does the same
   with four times the history, and **SOUND** shows up to twice as much of what
-  you just heard. The waterfalls on the ham and the weather radio screens are
-  still characters.
+  you just heard. On **Ham voice** the band and the loupe under it have twice
+  the history each, and the seven waterfalls of **NOAA Weather Radio** draw the
+  same stretch of time twice as finely. The maps and the spectrum are still
+  characters.
 
 ---
 

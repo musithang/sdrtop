@@ -9,6 +9,11 @@
 //! covers a fixed stretch of the stream, not the newest so many seconds, so
 //! an hour of it moves down a line at a time and does not shimmer. A line
 //! nothing was measured in stays black.
+//!
+//! Where the terminal draws pictures each channel's waterfall is one, with
+//! four lines to a row over the same time.
+
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use ratatui::{
     buffer::Buffer,
@@ -21,9 +26,11 @@ use super::alerts;
 use super::{heat, ink, outside, readings, span_words, TOP_DB};
 use crate::engine::view::noaa::{Likely, Noaa, NoaaChannel, MINUTES};
 use crate::palette::ColorDepth;
+use crate::state::WaterfallPalette;
 use crate::ui::panel::{Bond, Panel, PanelChrome, Staleness, Target};
 use crate::ui::panels::radio::listen::hero::fit;
 use crate::ui::panels::radio::listen::{mhz, put};
+use crate::ui::picture::{picture_of, Canvas, Rows, Scale, STEPS};
 use crate::ui::widgets::{bigdigits, charts::braille_profile_in};
 
 pub struct NoaaChannelsPanel;
@@ -156,6 +163,59 @@ fn fall(state: &crate::ui::View<'_>, r: &Noaa, span_s: f64, n: usize) -> Vec<Opt
             n,
         ),
     }
+}
+
+/// The channels' waterfalls as pictures, one in each of `places`, as far down
+/// as anything was measured. `false` where the terminal draws none.
+fn pictured(
+    buf: &mut Buffer,
+    places: &[Rect],
+    falls: &[Option<Vec<f32>>],
+    layout: Rows,
+    canvas: &Canvas,
+    theme: &crate::Theme,
+) -> bool {
+    let Some(last) = falls.iter().rposition(Option::is_some) else {
+        return false;
+    };
+    let scale = Scale {
+        db_min: 0.0,
+        db_max: TOP_DB,
+        palette: WaterfallPalette::Classic,
+        theme,
+    };
+    let mut colours = scale.colours();
+    // Where nothing was measured.
+    let nothing = STEPS as u8;
+    colours.push([0; 3]);
+    let mut version = DefaultHasher::new();
+    colours.hash(&mut version);
+    for line in falls {
+        line.is_some().hash(&mut version);
+        for v in line.iter().flatten() {
+            v.to_bits().hash(&mut version);
+        }
+    }
+    let version = version.finish();
+    let filled = layout.cells(last + 1) as u16;
+    let mut all = true;
+    for (i, place) in places.iter().enumerate() {
+        let area = Rect {
+            height: place.height.min(filled),
+            ..*place
+        };
+        all &= canvas.take(buf, area, version, |wide, high| {
+            let rows = (0..high.div_ceil(layout.row())).map(|k| {
+                let line = falls.get(k).and_then(Option::as_ref);
+                line.map_or_else(
+                    || vec![nothing; wide],
+                    |l| (0..wide).map(|x| scale.step(cell(l, i, x, wide))).collect(),
+                )
+            });
+            picture_of((wide, high), layout, colours.clone(), rows)
+        });
+    }
+    all
 }
 
 /// How the level moved, as the card says it: nothing until there are ten
@@ -440,10 +500,19 @@ impl Panel for NoaaChannelsPanel {
         }
         // The waterfall, to the foot.
         let rows = area.bottom().saturating_sub(y);
-        let n = rows as usize * 2;
         let span_s = f64::from(state.ui.noaa_span_s);
-        let falls = fall(state, &r, span_s, n);
-        for row in 0..rows {
+        let whole = Rect::new(cols.x0, y, cols.x(6) + w - cols.x0, rows);
+        let canvas = state.canvas();
+        let cell_size = canvas.and_then(|c| c.offers(whole, buf.area));
+        let layout = cell_size.map_or(Rows::HALVES, |(_, high)| Rows::pixels(high));
+        let falls = fall(state, &r, span_s, layout.over(rows));
+        let places: Vec<Rect> = (0..r.channels.len())
+            .map(|i| Rect::new(cols.x(i), y, w, rows))
+            .collect();
+        let pictured = canvas
+            .filter(|_| cell_size.is_some())
+            .is_some_and(|c| pictured(buf, &places, &falls, layout, c, theme));
+        for row in 0..if pictured { 0 } else { rows } {
             let (newer, older) = (
                 falls.get(2 * row as usize).and_then(Option::as_ref),
                 falls.get(2 * row as usize + 1).and_then(Option::as_ref),
@@ -487,7 +556,7 @@ impl Panel for NoaaChannelsPanel {
 mod tests {
     use super::super::sample::{tuned, ui};
     use super::*;
-    use crate::ui::fixture::draw_view;
+    use crate::ui::fixture::{draw_view, on_canvas_with};
     use crate::ui::View;
 
     fn screen(m: &crate::state::SdrMetrics, w: u16, h: u16) -> String {
@@ -567,6 +636,38 @@ mod tests {
             l.iter().map(Option::is_some).collect::<Vec<_>>(),
             [true, false, false, true]
         );
+    }
+
+    /// A picture to a channel, all as tall, the gaps between them left.
+    #[test]
+    fn where_the_terminal_draws_pictures_each_channel_has_one() {
+        let (buf, places) = on_canvas_with(NoaaChannelsPanel, 191, 25, &tuned(), &ui(191, 41));
+        assert_eq!(places.len(), 7);
+        for pair in places.windows(2) {
+            assert_eq!(pair[0].right() + 1, pair[1].x);
+            assert_eq!((pair[0].y, pair[0].height), (pair[1].y, pair[1].height));
+        }
+        assert_eq!(places[0].bottom(), 24);
+        // The cards over them have the same blocks in their figures.
+        let mut under = places.iter().flat_map(|p| p.positions());
+        assert!(under.all(|at| buf[at].symbol() != "▀"));
+    }
+
+    /// Every span has something measured in each of its lines, as thin as a
+    /// picture has them on a tall screen.
+    #[test]
+    fn a_picture_has_no_gaps_the_measurement_has_not() {
+        let m = tuned();
+        for span in crate::ui::panels::radio::noaa::SPANS_S {
+            let mut ui = ui(191, 80);
+            ui.noaa_span_s = span;
+            let v = View::new(&m, &ui);
+            let r = readings(&v).readings;
+            let falls = fall(&v, &r, f64::from(span), Rows::pixels(17).over(50));
+            let last = falls.iter().rposition(Option::is_some).unwrap();
+            let gaps = falls[..last].iter().filter(|l| l.is_none()).count();
+            assert_eq!(gaps, 0, "{span} s");
+        }
     }
 
     #[test]

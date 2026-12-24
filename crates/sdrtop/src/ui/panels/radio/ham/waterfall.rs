@@ -14,15 +14,23 @@
 //! A cell is the strongest bin it covers, over that bin's floor, coloured
 //! from the floor to 30 dB over it: a voice a fortieth of a cell wide still
 //! shows. A line is the power mean of the history's rows in its time.
+//!
+//! Where the terminal draws pictures both waterfalls are one: a pixel does as
+//! a cell does, there are four lines to a row, and the bracket is a hair on
+//! each side of the passband.
+
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use ratatui::{buffer::Buffer, layout::Rect, style::Style, Frame};
 
 use super::{readings, whole_khz};
 use crate::palette::{magnitude_to_color_themed, ColorDepth};
 use crate::state::watch::BandHistory;
+use crate::state::WaterfallPalette;
 use crate::ui::panel::{Panel, PanelChrome, Staleness, Target};
 use crate::ui::panels::radio::listen::hero::fit;
 use crate::ui::panels::radio::listen::put;
+use crate::ui::picture::{picture_of, rgb, Canvas, Rows as Layout, Scale, STEPS};
 
 pub struct HamWaterfallPanel;
 
@@ -107,6 +115,8 @@ struct Source<'a> {
     floor: &'a [f32],
     /// How far over the floor the top colour is reached, dB.
     top_db: f32,
+    /// The stream's clock at the newest row, seconds.
+    now_s: f64,
 }
 
 impl Source<'_> {
@@ -136,10 +146,15 @@ impl Source<'_> {
         a..b.min(self.bins())
     }
 
+    /// The history's rows in a line `line_s` long.
+    fn rows_in(&self, line_s: f64) -> usize {
+        ((line_s / self.history.row_s.max(1e-3)).round() as usize).max(1)
+    }
+
     /// Each line `line_s` long, newest first, `lines` of them: per bin, the
     /// power mean of the rows in its time, dB.
     fn lines(&self, line_s: f64, lines: usize) -> Vec<Vec<f32>> {
-        let per = ((line_s / self.history.row_s.max(1e-3)).round() as usize).max(1);
+        let per = self.rows_in(line_s);
         let rows: Vec<&Vec<f32>> = self.history.rows.iter().rev().collect();
         rows.chunks(per)
             .take(lines)
@@ -158,9 +173,12 @@ impl Source<'_> {
     /// The strongest of a line's bins from `lo` to `hi`, dB over each one's
     /// floor; None where no bin is.
     fn cell(&self, line: &[f32], lo: f64, hi: f64) -> Option<f32> {
-        let r = self.bins_of(lo, hi);
-        r.clone()
-            .map(|k| line[k] - self.floor.get(k).copied().unwrap_or_else(|| quiet(line)))
+        self.strongest(line, self.bins_of(lo, hi))
+    }
+
+    /// The strongest of a line's `bins`, dB over each one's floor.
+    fn strongest(&self, line: &[f32], bins: std::ops::Range<usize>) -> Option<f32> {
+        bins.map(|k| line[k] - self.floor.get(k).copied().unwrap_or_else(|| quiet(line)))
             .reduce(f32::max)
     }
 }
@@ -285,9 +303,150 @@ fn falls(
     line_s: f64,
     band: Option<(f64, f64)>,
     inside: bool,
+    canvas: Option<&Canvas>,
     theme: &crate::Theme,
 ) {
     let label = Style::default().fg(theme.label);
+    let pictured = canvas.and_then(|c| pictured(buf, src, axis, (y, rows), line_s, band, c, theme));
+    if pictured.is_none() {
+        in_characters(buf, area, src, axis, (y, rows), line_s, band, inside, theme);
+    }
+    if rows > 0 {
+        put(buf, area, area.x, y, "0 s", label);
+    }
+    if rows > 1 {
+        let lines = pictured.unwrap_or(Layout::HALVES).over(rows);
+        let age = (lines - 1) as f64 * line_s;
+        put(
+            buf,
+            area,
+            area.x,
+            y + rows - 1,
+            &format!("-{age:.0} s"),
+            label,
+        );
+    }
+}
+
+/// The waterfall as a picture over the cells the radio's window holds, as far
+/// down as there are lines, and how they lie; `None` where the terminal draws
+/// none.
+#[allow(clippy::too_many_arguments)]
+fn pictured(
+    buf: &mut Buffer,
+    src: &Source<'_>,
+    axis: &Axis,
+    (y, rows): (u16, u16),
+    line_s: f64,
+    band: Option<(f64, f64)>,
+    canvas: &Canvas,
+    theme: &crate::Theme,
+) -> Option<Layout> {
+    let whole = Rect::new(axis.x0, y, axis.cells, rows);
+    let (_, high) = canvas.offers(whole, buf.area)?;
+    let layout = Layout::pixels(high);
+    let hz = axis.hz_per_cell();
+    let edge = |k: u16| axis.lo_hz + f64::from(k) * hz;
+    let (have_lo, have_hi) = src.span();
+    let held = |k: &u16| edge(*k) + hz > have_lo && edge(*k) < have_hi;
+    let from = (0..axis.cells).find(held)?;
+    let to = (0..axis.cells).rfind(held)? + 1;
+    let lines = src.history.rows.len().div_ceil(src.rows_in(line_s));
+    let area = Rect {
+        x: axis.x0 + from,
+        y,
+        width: to - from,
+        height: rows.min(layout.cells(lines.min(layout.over(rows))) as u16),
+    };
+    let (lo, span) = (edge(from), f64::from(to - from) * hz);
+
+    // The rows only come in at the front, as the stream's clock moves on.
+    let mut version = DefaultHasher::new();
+    src.history.rows.len().hash(&mut version);
+    let edges = band.map_or([f64::NAN; 2], |(a, b)| [a, b]);
+    for n in [
+        src.now_s,
+        lo,
+        span,
+        f64::from(src.top_db),
+        edges[0],
+        edges[1],
+    ] {
+        n.to_bits().hash(&mut version);
+    }
+    let scale = |base: f32| Scale {
+        db_min: base,
+        db_max: base + src.top_db,
+        palette: WaterfallPalette::Classic,
+        theme,
+    };
+    let mut colours = scale(0.0).colours();
+    colours.push(rgb(theme.border_accent).unwrap_or([255; 3]));
+    colours.hash(&mut version);
+
+    let drawn = canvas.take(buf, area, version.finish(), |wide, high| {
+        let per = span / wide as f64;
+        let bins: Vec<_> = (0..wide)
+            .map(|x| {
+                let lo = lo + x as f64 * per;
+                src.bins_of(lo, lo + per)
+            })
+            .collect();
+        let values: Vec<Vec<f32>> = src
+            .lines(line_s, high.div_ceil(layout.row()))
+            .iter()
+            .map(|line| {
+                let of = |r: &std::ops::Range<usize>| src.strongest(line, r.clone());
+                bins.iter()
+                    .map(|r| of(r).unwrap_or(f32::NEG_INFINITY))
+                    .collect()
+            })
+            .collect();
+        // Where the noise stands as these pixels draw it: each is the
+        // strongest of fewer bins than a cell is.
+        let scale = scale(noise_top(values.iter().flatten().copied().collect()));
+        // The pixel before the passband and the one after it.
+        let column = |hz: f64| ((hz - lo) / per).floor();
+        let bracket: Vec<usize> = [column(edges[0]) - 1.0, column(edges[1])]
+            .into_iter()
+            .filter(|x| (0.0..wide as f64).contains(x))
+            .map(|x| x as usize)
+            .collect();
+        let rows = values.iter().map(|line| {
+            let mut steps: Vec<u8> = line.iter().map(|&v| scale.step(v)).collect();
+            for &x in &bracket {
+                steps[x] = STEPS as u8;
+            }
+            steps
+        });
+        picture_of((wide, high), layout, colours, rows)
+    });
+    if !drawn {
+        return None;
+    }
+    // Outside what the radio's window holds.
+    let dim = Style::default().fg(theme.stale);
+    for x in (0..from).chain(to..axis.cells) {
+        for y in y..y + rows {
+            put(buf, whole, axis.x0 + x, y, "░", dim);
+        }
+    }
+    Some(layout)
+}
+
+/// The waterfall in half blocks, and the bracket on it.
+#[allow(clippy::too_many_arguments)]
+fn in_characters(
+    buf: &mut Buffer,
+    area: Rect,
+    src: &Source<'_>,
+    axis: &Axis,
+    (y, rows): (u16, u16),
+    line_s: f64,
+    band: Option<(f64, f64)>,
+    inside: bool,
+    theme: &crate::Theme,
+) {
     let dim = Style::default().fg(theme.stale);
     let depth = ColorDepth::detect();
     let lines = src.lines(line_s, rows as usize * 2);
@@ -349,20 +508,6 @@ fn falls(
                 }
             }
         }
-    }
-    if rows > 0 {
-        put(buf, area, area.x, y, "0 s", label);
-    }
-    if rows > 1 {
-        let age = (f64::from(rows) * 2.0 - 1.0) * line_s;
-        put(
-            buf,
-            area,
-            area.x,
-            y + rows - 1,
-            &format!("-{age:.0} s"),
-            label,
-        );
     }
 }
 
@@ -451,6 +596,7 @@ impl Panel for HamWaterfallPanel {
                 bin_hz,
                 floor: &state.watch.floor,
                 top_db: state.ui.ham_contrast_db,
+                now_s: state.watch.now_s,
             },
             _ => {
                 say(buf, "not measured yet");
@@ -536,6 +682,7 @@ impl Panel for HamWaterfallPanel {
             OVERVIEW_LINE_S,
             band,
             false,
+            state.canvas(),
             theme,
         );
         scale(buf, area, &over, rows.scale, false, label);
@@ -569,6 +716,7 @@ impl Panel for HamWaterfallPanel {
             LOUPE_LINE_S,
             band,
             true,
+            state.canvas(),
             theme,
         );
         scale(buf, area, &loupe, rows.loupe_scale, true, label);
@@ -607,7 +755,7 @@ mod tests {
         assert!(with(2) < 2.0, "{}", with(2));
         assert_eq!(noise_top(vec![3.0; 8]), 0.0, "too few cells: the floor");
     }
-    use crate::ui::fixture::{draw_buffer_view, draw_view};
+    use crate::ui::fixture::{draw_buffer_view, draw_view, on_canvas_with};
     use crate::ui::panels::radio::ham::sample::{nowhere, twenty, ui, FLOOR_DBFS};
     use crate::ui::View;
 
@@ -734,6 +882,7 @@ mod tests {
             bin_hz: m.watch.grid.unwrap().1,
             floor: &m.watch.floor,
             top_db: CONTRAST_TOP_DB,
+            now_s: 0.0,
         };
         let newest = &src.lines(LOUPE_LINE_S, 1)[0];
         let lo = loupe.lo_hz + f64::from(quiet - loupe.x0) * loupe.hz_per_cell();
@@ -773,6 +922,40 @@ mod tests {
         assert!(first.contains('▀'), "{first}");
         let l = lines(&twenty());
         assert!(!l[rows.overview.0 as usize].contains('░'));
+    }
+
+    /// Both waterfalls are pictures, four lines to a row, and the foot's
+    /// time says how far back that goes.
+    #[test]
+    fn where_the_terminal_draws_pictures_both_waterfalls_are_one() {
+        let m = twenty();
+        let (buf, places) = on_canvas_with(HamWaterfallPanel, W, H, &m, &ui(191, 41));
+        let rows = Rows::of(inner()).unwrap();
+        let wide = W - 2 - GUTTER;
+        let of = |(y, h)| Rect::new(1 + GUTTER, y, wide, h);
+        assert_eq!(places, [of(rows.overview), of(rows.loupe)]);
+        assert!(buf.content.iter().all(|c| c.symbol() != "▀"));
+        let line = |y: u16| -> String { (0..W).map(|x| buf[(x, y)].symbol()).collect() };
+        let lines = Layout::pixels(17).over(rows.overview.1);
+        let age = (lines - 1) as f64 * OVERVIEW_LINE_S;
+        let foot = line(rows.overview.0 + rows.overview.1 - 1);
+        assert!(foot.contains(&format!("-{age:.0} s")), "{foot}");
+    }
+
+    /// The picture covers what the radio's window holds, and no more.
+    #[test]
+    fn outside_the_window_there_is_no_picture() {
+        let mut m = twenty();
+        let skip = 1_011;
+        let h = m.watch.history.as_mut().unwrap();
+        h.rows = std::sync::Arc::new(h.rows.iter().map(|r| r[skip..].to_vec()).collect());
+        m.watch.grid = Some((14_099_500.0 + skip as f64 * 50.0, 50.0));
+        m.watch.floor = std::sync::Arc::new(vec![FLOOR_DBFS; 5_011 - skip]);
+        let (buf, places) = on_canvas_with(HamWaterfallPanel, W, H, &m, &ui(191, 41));
+        let over = places[0];
+        assert!(over.x > 1 + GUTTER && over.right() == W - 1, "{over:?}");
+        assert_eq!(buf[(over.x - 1, over.y)].symbol(), "░");
+        assert_ne!(buf[(over.x, over.y)].symbol(), "░");
     }
 
     #[test]

@@ -6,6 +6,7 @@
 
 use ratatui::style::Color;
 
+use super::Picture;
 use crate::palette::{magnitude_to_color_palette, ColorDepth};
 use crate::state::WaterfallPalette;
 
@@ -101,6 +102,23 @@ impl Scale<'_> {
         };
         (0..STEPS).map(of).collect()
     }
+}
+
+/// A picture of `rows`, the newest first and from the top, each as many
+/// indexes into `colours` as the picture is wide.
+pub fn picture_of(
+    (wide, high): (usize, usize),
+    layout: Rows,
+    colours: Vec<[u8; 3]>,
+    rows: impl Iterator<Item = Vec<u8>>,
+) -> Option<Picture> {
+    let mut picture = Picture::new(wide, high, colours)?;
+    for (i, row) in rows.take(high.div_ceil(layout.row)).enumerate() {
+        for y in i * layout.row..((i + 1) * layout.row).min(high) {
+            picture.line_mut(y)?.copy_from_slice(&row);
+        }
+    }
+    Some(picture)
 }
 
 /// `None` for a colour only the terminal knows.
