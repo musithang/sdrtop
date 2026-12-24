@@ -63,7 +63,7 @@ there, and nothing to get wrong. They are saved with the rest of the config
 when you quit ([`[station]`](config.md#the-whole-file)).
 
 Under that is **Display**, with one row so far: **Pictures**, `off` or `sixel`,
-which draws the waterfall [in pixels](advanced.md#the-waterfall-in-pixels).
+which draws the waterfall and the sound [in pixels](advanced.md#the-waterfall-in-pixels).
 `Left`, `Right` and `Enter` switch it. Where your terminal can't, the row is dim
 and says why.
 

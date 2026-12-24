@@ -35,12 +35,11 @@ use crate::state::SdrMetrics;
 use crate::ui::chrome;
 use crate::ui::chrome::frame;
 use crate::ui::panel::{Bond, Bonding, FrameTone, Panel, PanelChrome, Staleness, Tag};
-use crate::ui::picture::Canvas;
+use crate::ui::picture::{Canvas, Rows, Scale};
 
 use axes::DB_COL;
 use bond::Window;
 use cells::Columns;
-use pixels::Rows;
 
 // ── Waterfall row-stride steps ────────────────────────────────────────────────
 
@@ -378,7 +377,7 @@ fn contents(
             height: plot.height.min(filled.min(u16::MAX as usize) as u16),
             ..plot
         };
-        let scale = pixels::Scale {
+        let scale = Scale {
             db_min,
             db_max,
             palette: wf.palette,
@@ -791,30 +790,12 @@ mod tests {
         m
     }
 
-    /// The panel on a screen a row higher than itself, and where its picture
-    /// is, if it asked for one.
+    /// The panel where pictures are drawn, as rows of text, and where its
+    /// picture is.
     fn on_canvas(m: &SdrMetrics) -> (Vec<String>, Vec<Rect>) {
-        let screen = ratatui::layout::Size::new(80, 13);
-        let canvas = Canvas::drawing(screen);
-        let ui = crate::ui::UiState::default();
-        let view = crate::ui::View::new(m, &ui).with_canvas(&canvas);
-        let mut registry = crate::ui::PanelRegistry::new();
-        registry.register(WaterfallPanel);
-        let backend = ratatui::backend::TestBackend::new(screen.width, screen.height);
-        let mut terminal = ratatui::Terminal::new(backend).unwrap();
-        let mut places = Vec::new();
-        terminal
-            .draw(|f| {
-                let area = Rect::new(0, 0, 80, 12);
-                let theme = crate::Theme::sdr();
-                registry.render_panel("waterfall", f, area, &view, &theme, false);
-                places = canvas.places();
-                canvas.send(f.buffer_mut()).unwrap();
-            })
-            .unwrap();
-        let buf = terminal.backend().buffer();
-        let rows = (0..screen.height)
-            .map(|y| (0..screen.width).map(|x| buf[(x, y)].symbol()).collect())
+        let (buf, places) = crate::ui::fixture::on_canvas(WaterfallPanel, 80, 12, m);
+        let rows = (0..13)
+            .map(|y| (0..80).map(|x| buf[(x, y)].symbol()).collect())
             .collect();
         (rows, places)
     }

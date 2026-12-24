@@ -76,6 +76,36 @@ pub(crate) fn draw_buffer_view(
     terminal.backend().buffer().clone()
 }
 
+/// `panel` on a terminal that draws pictures: what is on the screen once they
+/// are sent, and where they are. The screen is a row higher than the panel,
+/// as no picture goes on its last row.
+pub(crate) fn on_canvas(
+    panel: impl crate::ui::panel::Panel + 'static,
+    width: u16,
+    height: u16,
+    m: &crate::state::SdrMetrics,
+) -> (ratatui::buffer::Buffer, Vec<ratatui::layout::Rect>) {
+    let screen = ratatui::layout::Size::new(width, height + 1);
+    let canvas = crate::ui::picture::Canvas::drawing(screen);
+    let ui = crate::ui::UiState::default();
+    let view = crate::ui::View::new(m, &ui).with_canvas(&canvas);
+    let name = panel.name();
+    let mut registry = crate::ui::PanelRegistry::new();
+    registry.register(panel);
+    let backend = ratatui::backend::TestBackend::new(screen.width, screen.height);
+    let mut terminal = ratatui::Terminal::new(backend).expect("test backend never fails");
+    let mut places = Vec::new();
+    terminal
+        .draw(|f| {
+            let area = ratatui::layout::Rect::new(0, 0, width, height);
+            registry.render_panel(name, f, area, &view, &crate::Theme::sdr(), false);
+            places = canvas.places();
+            canvas.send(f.buffer_mut()).expect("nobody is looking");
+        })
+        .expect("test backend never fails");
+    (terminal.backend().buffer().clone(), places)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

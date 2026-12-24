@@ -254,10 +254,11 @@ impl Canvas {
 }
 
 /// How long after a picture the next one waits: from one to the next no
-/// less than `apart`, and at least as long as the last one took to draw and
-/// send. Half the time is then left for the keys, however slow the line.
+/// less than `apart`, and at least half as long as the last one took to draw
+/// and send. A third of the time is then left for the keys and for the frames
+/// that fell due meanwhile, however slow the line.
 fn rest(apart: Duration, spent: Duration) -> Duration {
-    apart.saturating_sub(spent).max(spent)
+    apart.saturating_sub(spent).max(spent / 2)
 }
 
 /// A cell the picture shows through. Text drawn on it, a blank in a colour
@@ -571,8 +572,8 @@ mod tests {
     fn a_picture_slow_to_send_is_followed_by_a_longer_rest() {
         let ms = Duration::from_millis;
         assert_eq!(rest(ms(30), ms(5)), ms(25));
-        assert_eq!(rest(ms(30), ms(15)), ms(15));
-        assert_eq!(rest(ms(30), ms(100)), ms(100));
+        assert_eq!(rest(ms(30), ms(20)), ms(10));
+        assert_eq!(rest(ms(30), ms(100)), ms(50));
     }
 
     #[test]

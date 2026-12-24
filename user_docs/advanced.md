@@ -268,8 +268,10 @@ first group, tell me how it went.
   asking it, and drops the picture when text is written next to it.
 - It redraws at most 30 times a second, less if your terminal is slow to take
   it, and 4 times a second over ssh, which I haven't tried.
-- Only this waterfall so far. The ones on the ham and the weather radio screens
-  are still characters.
+- The waterfall under **BAND**, on Shortwave and Walkie-talkies, does the same
+  with four times the history, and **SOUND** shows up to twice as much of what
+  you just heard. The waterfalls on the ham and the weather radio screens are
+  still characters.
 
 ---
 

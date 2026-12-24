@@ -8,12 +8,17 @@
 //! output's health (latency, gaps, the sink's clock once a minute has
 //! measured it) and where the sound goes.
 
+use std::hash::{DefaultHasher, Hash, Hasher};
+
 use ratatui::{layout::Rect, style::Style, Frame};
 
 use super::{put, readings};
 use crate::engine::view::Reading;
 use crate::palette::{magnitude_to_color_themed, ColorDepth};
+use crate::signal::listen::heard::{COLUMN_S, KEPT_S};
+use crate::state::WaterfallPalette;
 use crate::ui::panel::{Panel, PanelChrome, Staleness, Tag};
+use crate::ui::picture::{Canvas, Picture, Scale};
 
 /// The range drawn under the loudest band in view, dB.
 const RANGE_DB: f32 = 60.0;
@@ -101,12 +106,21 @@ impl Panel for ListenSoundPanel {
                     .flatten()
                     .fold(floor + RANGE_DB, |a, &b| a.max(b));
                 let lo = hi - RANGE_DB;
+                let scale = Scale {
+                    db_min: lo,
+                    db_max: hi,
+                    palette: WaterfallPalette::Classic,
+                    theme,
+                };
+                let pictured = state
+                    .canvas()
+                    .is_some_and(|c| pictured(buf, plot, &s.columns, &scale, c));
                 let depth = ColorDepth::detect();
                 let bands = s.edges_hz.len().saturating_sub(1);
                 let halves = plot.height as usize * 2;
                 // The band a half-row stands for, top half-row the highest.
                 let band_of = |half: usize| ((halves - 1 - half) * bands / halves).min(bands - 1);
-                let cols = plot.width as usize;
+                let cols = if pictured { 0 } else { plot.width as usize };
                 let first = s.columns.len().saturating_sub(cols);
                 let shown = &s.columns[first..];
                 let x0 = plot.right() as usize - shown.len();
@@ -261,6 +275,56 @@ impl Panel for ListenSoundPanel {
     }
 }
 
+/// The sound as a picture, the newest column at the right edge of `plot`, as
+/// far to the left as there are columns to fill cells with. `false` where the
+/// terminal draws none.
+fn pictured(
+    buf: &mut ratatui::buffer::Buffer,
+    plot: Rect,
+    columns: &[Vec<f32>],
+    scale: &Scale<'_>,
+    canvas: &Canvas,
+) -> bool {
+    let Some((cell, _)) = canvas.offers(plot, buf.area) else {
+        return false;
+    };
+    let cell = usize::from(cell);
+    // Two columns to a cell or a little over, and wider where all that is kept
+    // would not fill the panel: a whole number of pixels, so each is as wide
+    // as the next.
+    let kept = (KEPT_S / COLUMN_S).round() as usize;
+    let fill = (usize::from(plot.width) * cell).div_ceil(kept.max(1));
+    let each = (cell / 2).max(fill).max(1);
+    let cells = (columns.len() * each / cell).min(usize::from(plot.width));
+    let shown = &columns[columns.len() - (cells * cell).div_ceil(each)..];
+    let area = Rect {
+        x: plot.right() - cells as u16,
+        width: cells as u16,
+        ..plot
+    };
+    let colours = scale.colours();
+    let mut version = DefaultHasher::new();
+    colours.hash(&mut version);
+    for level in [scale.db_min, scale.db_max]
+        .iter()
+        .chain(shown.iter().flatten())
+    {
+        level.to_bits().hash(&mut version);
+    }
+    canvas.take(buf, area, version.finish(), |wide, high| {
+        let mut picture = Picture::new(wide, high, colours)?;
+        for y in 0..high {
+            // From the right edge, where the newest column ends.
+            let line = picture.line_mut(y)?.rchunks_mut(each);
+            for (pixels, column) in line.zip(shown.iter().rev()) {
+                let band = (high - 1 - y) * column.len() / high;
+                pixels.fill(scale.step(column[band]));
+            }
+        }
+        Some(picture)
+    })
+}
+
 /// `text` in lines of `width`, broken between words, at most `rows` of
 /// them, the last ending in an ellipsis where more was left.
 fn wrap(text: &str, width: usize, rows: usize) -> Vec<String> {
@@ -322,6 +386,49 @@ mod tests {
         let cell = &buf[(20, 3)];
         assert_eq!(cell.symbol(), "▀");
         assert_eq!(cell.fg, cold, "silence drawn as {:?}", cell.fg);
+    }
+
+    /// Where the terminal draws pictures the sound is one, against the right
+    /// edge and as wide as there are columns: three pixels each, on cells of
+    /// seven.
+    #[test]
+    fn where_the_terminal_draws_pictures_the_sound_is_one() {
+        for (columns, cells) in [(3, 1), (40, 17), (300, 30)] {
+            let mut m = super::super::sample::listening();
+            let heard = m.listen.heard_spectrum.as_mut().unwrap();
+            let bands = heard.edges_hz.len() - 1;
+            heard.columns = std::sync::Arc::new(vec![vec![-40.0; bands]; columns]);
+            let (buf, places) = crate::ui::fixture::on_canvas(ListenSoundPanel, 36, 20, &m);
+            assert_eq!(places.len(), 1, "{columns} columns");
+            assert_eq!((places[0].right(), places[0].width), (35, cells));
+            assert!(buf.content.iter().all(|c| c.symbol() != "▀"));
+        }
+    }
+
+    /// All the sound that is kept fills the panel, however wide it is.
+    #[test]
+    fn a_wide_panel_is_filled_by_what_is_kept() {
+        let kept = (KEPT_S / COLUMN_S).round() as usize;
+        for width in 24..=90 {
+            let mut m = super::super::sample::listening();
+            let heard = m.listen.heard_spectrum.as_mut().unwrap();
+            let bands = heard.edges_hz.len() - 1;
+            heard.columns = std::sync::Arc::new(vec![vec![-40.0; bands]; kept]);
+            let (_, places) = crate::ui::fixture::on_canvas(ListenSoundPanel, width, 20, &m);
+            assert_eq!(places[0].width, width - 2 - GUTTER, "{width} wide");
+        }
+    }
+
+    /// The first column fills no cell yet: characters draw it.
+    #[test]
+    fn one_column_of_sound_is_still_drawn() {
+        let mut m = super::super::sample::listening();
+        let heard = m.listen.heard_spectrum.as_mut().unwrap();
+        let bands = heard.edges_hz.len() - 1;
+        heard.columns = std::sync::Arc::new(vec![vec![-40.0; bands]]);
+        let (buf, places) = crate::ui::fixture::on_canvas(ListenSoundPanel, 36, 20, &m);
+        assert!(places.is_empty());
+        assert!(buf.content.iter().any(|c| c.symbol() == "▀"));
     }
 
     /// A sink that refused says why, not only that it did.

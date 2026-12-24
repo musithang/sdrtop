@@ -101,7 +101,7 @@ impl Panel for SwBandPanel {
             let half = t.bandwidth_hz / 2.0;
             (t.hz as f64 - half, t.hz as f64 + half)
         });
-        plot(buf, plot_area, s, glass, theme);
+        plot(buf, plot_area, s, glass, state.canvas(), theme);
     }
 }
 

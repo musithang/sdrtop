@@ -19,7 +19,7 @@ use ratatui::{
     Frame,
 };
 
-use super::pixels::Rows;
+use crate::ui::picture::Rows;
 use crate::ui::widgets::band_plan::BAND_PLAN;
 
 /// Band names along the top row, one per band overlapping the view, skipping any

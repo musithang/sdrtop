@@ -11,12 +11,17 @@
 //! numbered along the foot, the listened one in the lead colour and a
 //! skipped one dim, and a pane of glass stands over the listened channel.
 
+use std::collections::VecDeque;
+use std::hash::{DefaultHasher, Hash, Hasher};
+
 use ratatui::{layout::Rect, style::Style, Frame};
 
 use super::readings;
 use crate::palette::{magnitude_to_color_themed, ColorDepth};
+use crate::state::WaterfallPalette;
 use crate::ui::panel::{Panel, PanelChrome, Staleness};
 use crate::ui::panels::radio::listen::put;
+use crate::ui::picture::{Canvas, Picture, Rows, Scale};
 use crate::ui::widgets::charts::braille_profile_in;
 
 pub struct WatchBandPanel;
@@ -137,6 +142,7 @@ impl Panel for WatchBandPanel {
             Rect::new(area.x, area.y, area.width, plot_h),
             s,
             glass,
+            state.canvas(),
             theme,
         );
     }
@@ -151,6 +157,7 @@ pub(crate) fn plot(
     area: Rect,
     s: &crate::engine::view::watch::BandSpectrum,
     glass: Option<(f64, f64)>,
+    canvas: Option<&Canvas>,
     theme: &crate::Theme,
 ) {
     let label = Style::default().fg(theme.label);
@@ -196,10 +203,20 @@ pub(crate) fn plot(
         let y = area.y + (i * (spec_h - 1)) / (marks.len() as u16 - 1);
         put(buf, area, area.x, y, &format!("{:>4.0}┤", db), label);
     }
-    // The band as it was measured, a row each level, newest at the top.
+    // The band as it was measured, a row each level, newest at the top: in
+    // pixels where the terminal draws them, in whole characters elsewhere.
     if wf_h > 0 && !s.history.is_empty() {
+        let falls = Rect::new(x0, area.y + spec_h, cw, wf_h);
+        let scale = Scale {
+            db_min: lo,
+            db_max: hi,
+            palette: WaterfallPalette::Classic,
+            theme,
+        };
+        let pictured = canvas.and_then(|c| pictured(buf, falls, &s.history, &scale, c));
         let depth = ColorDepth::detect();
-        for (row, slice) in s.history.iter().rev().take(wf_h as usize).enumerate() {
+        let in_characters = if pictured.is_some() { 0 } else { wf_h as usize };
+        for (row, slice) in s.history.iter().rev().take(in_characters).enumerate() {
             let y = area.y + spec_h + row as u16;
             for (k, v) in resample(slice, cw as usize).iter().enumerate() {
                 let colour = magnitude_to_color_themed(*v, lo, hi, depth, theme);
@@ -217,7 +234,8 @@ pub(crate) fn plot(
             put(buf, area, area.x, area.y + spec_h, " now", label);
         } else {
             put(buf, area, area.x, area.y + spec_h, " 0 s", label);
-            let ago = f64::from(wf_h - 1) * s.row_s;
+            let layout = pictured.unwrap_or(Rows::WHOLE);
+            let ago = layout.at(usize::from(wf_h - 1)) as f64 * s.row_s;
             put(
                 buf,
                 area,
@@ -273,6 +291,49 @@ fn ago_words(s: f64) -> String {
     }
 }
 
+/// The waterfall as a picture, as far down `area` as there is history, and
+/// how its rows lie; `None` where the terminal draws none.
+fn pictured(
+    buf: &mut ratatui::buffer::Buffer,
+    area: Rect,
+    history: &VecDeque<Vec<f32>>,
+    scale: &Scale<'_>,
+    canvas: &Canvas,
+) -> Option<Rows> {
+    let (_, high) = canvas.offers(area, buf.area)?;
+    let layout = Rows::pixels(high);
+    let rows = history.len().min(layout.over(area.height));
+    let area = Rect {
+        height: area.height.min(layout.cells(rows) as u16),
+        ..area
+    };
+    let newest_first = || history.iter().rev().take(rows);
+    let colours = scale.colours();
+    let mut version = DefaultHasher::new();
+    colours.hash(&mut version);
+    for level in [scale.db_min, scale.db_max]
+        .iter()
+        .chain(newest_first().flatten())
+    {
+        level.to_bits().hash(&mut version);
+    }
+    canvas
+        .take(buf, area, version.finish(), |wide, high| {
+            let mut picture = Picture::new(wide, high, colours)?;
+            for (i, row) in newest_first().enumerate() {
+                let steps: Vec<u8> = resample(row, wide)
+                    .into_iter()
+                    .map(|v| scale.step(v))
+                    .collect();
+                for y in i * layout.row()..((i + 1) * layout.row()).min(high) {
+                    picture.line_mut(y)?.copy_from_slice(&steps);
+                }
+            }
+            Some(picture)
+        })
+        .then_some(layout)
+}
+
 /// `values` onto `n` columns, each the strongest of the bins it covers.
 fn resample(values: &[f32], n: usize) -> Vec<f32> {
     if values.is_empty() || n == 0 {
@@ -293,9 +354,8 @@ fn resample(values: &[f32], n: usize) -> Vec<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui::fixture::{draw, draw_buffer};
+    use crate::ui::fixture::{draw, draw_buffer, on_canvas};
     use crate::ui::panels::radio::watch::sample::watching;
-    use std::collections::VecDeque;
     use std::sync::Arc;
 
     fn text(lines: &[String]) -> String {
@@ -418,6 +478,32 @@ mod tests {
             .rposition(|&c| ('\u{2801}'..='\u{28ff}').contains(&c))
             .unwrap();
         assert!(last + 4 >= floor.len() - 1, "floor ends at {last}");
+    }
+
+    /// Four levels to a cell of the picture, the newest at its top, and the
+    /// foot's time says how far back it goes.
+    #[test]
+    fn where_the_terminal_draws_pictures_the_waterfall_is_one() {
+        let m = with_spectrum();
+        let (buf, places) = on_canvas(WatchBandPanel, 191, 14, &m);
+        let falls = Rect::new(1 + GUTTER, 7, 189 - GUTTER, 5);
+        assert_eq!(places, [falls]);
+        let line = |y: u16| -> String { (0..191).map(|x| buf[(x, y)].symbol()).collect() };
+        assert!(!(7..12).any(|y| line(y).contains('█')), "{}", line(7));
+        assert!(line(7).starts_with("│ 0 s"), "{}", line(7));
+        // The foot's cell starts 68 pixels down, 17 rows of a tenth.
+        assert!(line(11).starts_with("│-1.7 s"), "{}", line(11));
+    }
+
+    #[test]
+    fn a_picture_of_the_band_ends_where_its_history_does() {
+        let mut m = with_spectrum();
+        for (rows, cells) in [(1, 1), (4, 1), (5, 2), (600, 5)] {
+            let h = m.watch.history.as_mut().unwrap();
+            h.rows = Arc::new((0..rows).map(|_| vec![-110.0f32; 205]).collect());
+            let (_, places) = on_canvas(WatchBandPanel, 191, 14, &m);
+            assert_eq!(places[0].height, cells, "{rows} rows");
+        }
     }
 
     #[test]
