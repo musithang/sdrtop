@@ -13,6 +13,7 @@
 //!   headings, fields, and the density helpers that let a line stack breathe or
 //!   compress to any terminal height.
 //! - [`widgets`]: drawing primitives with no opinion about layout.
+//! - [`picture`]: pictures in pixels, for terminals that can show them.
 //! - [`panels`]: the panels, grouped `core` / `lab` / `micro`.
 //! - The radio maths several panels share (cascade noise figure, staging,
 //!   ADC loading) is `signal::rf_calc`, because the engine's auto-gain tracker
@@ -32,6 +33,11 @@ pub mod menu;
 pub mod overlay;
 pub mod panel;
 pub mod panels;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "no panel asks for a picture yet")
+)]
+mod picture;
 pub mod registry;
 pub mod screen;
 pub mod widgets;
