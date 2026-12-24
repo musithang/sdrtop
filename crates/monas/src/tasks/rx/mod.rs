@@ -579,7 +579,7 @@ mod power_control_tests {
                 .unwrap_or_default()
         };
         assert!(
-            last(&state).contains("stopped unexpectedly"),
+            last(&state).contains("the radio gave no reason"),
             "{}",
             last(&state)
         );

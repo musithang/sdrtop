@@ -418,6 +418,7 @@ pub fn initial_metrics(cfg: &EngineConfig, boot: Boot) -> anyhow::Result<SdrMetr
             filter_in: None,
             other_tx: None,
             stream_ended: None,
+            start_failed: None,
         },
         signal: SignalState {
             drops_per_sec: 0,

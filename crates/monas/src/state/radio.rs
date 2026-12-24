@@ -83,6 +83,9 @@ pub struct RadioState {
     /// stopped on request never sets it. What a front end that keeps a radio
     /// running watches for.
     pub stream_ended: Option<String>,
+    /// Why the stream did not start when it was last asked to. Cleared when
+    /// one starts.
+    pub start_failed: Option<String>,
 }
 
 /// The radio's overload flag in the state: its last report, and when it was

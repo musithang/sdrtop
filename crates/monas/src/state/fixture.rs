@@ -67,6 +67,7 @@ impl SdrMetrics {
                 filter_in: None,
                 other_tx: None,
                 stream_ended: None,
+                start_failed: None,
             },
             signal: SignalState::default(),
             iq: IqState {

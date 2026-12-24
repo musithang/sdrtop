@@ -78,7 +78,7 @@ pub(super) fn note_unexpected_stop(
     m.radio.rx_start_time = None;
     let why = device
         .stream_end_reason()
-        .unwrap_or_else(|| "it stopped unexpectedly".to_string());
+        .unwrap_or_else(|| "the radio gave no reason".to_string());
     // Said without a key to press: whichever program runs the engine says
     // how to start it again.
     m.push_log(format!("WARNING: Streaming stopped: {why}"));
@@ -117,6 +117,7 @@ pub(super) fn apply_rx_request(
             m.radio.actual_sample_rate = 0;
             m.radio.rx_start_time = Some(Instant::now());
             m.radio.stream_ended = None;
+            m.radio.start_failed = None;
             m.timing.jitter_session_max_us = 0;
             m.push_log("RX streaming started");
             true
@@ -124,6 +125,7 @@ pub(super) fn apply_rx_request(
         RxRequestTransition::StartFailed(error) => {
             let mut m = state.lock().unwrap_or_else(|e| e.into_inner());
             m.radio.rx_enabled = false;
+            m.radio.start_failed = Some(error.to_string());
             m.push_log(format!("Error starting RX: {error}"));
             false
         }

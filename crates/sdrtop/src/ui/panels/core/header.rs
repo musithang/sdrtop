@@ -13,6 +13,7 @@ use crate::hardware::StageReading;
 use crate::state::SdrMetrics;
 use crate::ui::chrome::frame;
 use crate::ui::panel::{Panel, PanelChrome};
+use crate::ui::panels::radio::listen::hero::fit;
 use crate::ui::widgets::band_plan::band_at;
 use crate::ui::widgets::charts::gain_bar_colored;
 
@@ -206,6 +207,37 @@ fn record_chips(state: &SdrMetrics, theme: &crate::Theme) -> Vec<Span<'static>> 
     spans
 }
 
+/// Why nothing is received though it was asked for, in at most `room` columns:
+/// the stream ended by itself, or did not start. `None` while it runs, after
+/// it was stopped on request, and where there is no room to say anything.
+///
+/// Said here because a screen without a log has nowhere else for it, and there
+/// `Space` looked as if it did nothing.
+fn stopped_why(state: &SdrMetrics, room: usize) -> Option<String> {
+    if state.radio.hw_streaming || state.observer.active {
+        return None;
+    }
+    // The start is the later of the two: a stream that starts clears both.
+    let (why, key) = match (&state.radio.start_failed, &state.radio.stream_ended) {
+        (Some(why), _) => (format!("\u{25b2} did not start: {why}"), ""),
+        (None, Some(why)) => (
+            format!("\u{25b2} stopped by itself: {why}"),
+            // Some radios' reasons name the key themselves.
+            if why.contains("[Space]") {
+                ""
+            } else {
+                " \u{b7} [Space] tries again"
+            },
+        ),
+        (None, None) => return None,
+    };
+    let whole = format!("{why}{key}");
+    if whole.chars().count() <= room {
+        return Some(whole);
+    }
+    (room >= 12).then(|| fit(&why, room))
+}
+
 fn top_band_line(
     state: &SdrMetrics,
     drawn_at_ms: u128,
@@ -361,7 +393,18 @@ fn top_band_line(
         Span::raw("  "),
         Span::styled(fw_label, Style::default().fg(theme.label)),
         Span::styled(fw_val.to_string(), Style::default().fg(fw_color)),
-        leader(gap, theme.border_dim),
+    ]);
+    // Two columns before it, and a stretch of the leader after.
+    match stopped_why(state, gap.saturating_sub(6)) {
+        Some(why) => {
+            let left = gap - 2 - why.chars().count();
+            let warn = Style::default().fg(theme.status_warn);
+            spans.extend([Span::raw("  "), Span::styled(why, warn)]);
+            spans.push(leader(left, theme.border_dim));
+        }
+        None => spans.push(leader(gap, theme.border_dim)),
+    }
+    spans.extend([
         // HackRF's RF amp or RTL-SDR's tuner AGC - both 3-char labels, so the
         // "{label} " field stays 4 columns and top_band_gap remains valid.
         //
@@ -1524,6 +1567,35 @@ fn ham_line(state: &crate::ui::View<'_>, theme: &crate::Theme, width: u16) -> Li
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A screen without a log says in its header why nothing is received.
+    #[test]
+    fn a_stream_that_ended_by_itself_says_why_in_the_header() {
+        let line = |m: &SdrMetrics, w: u16| -> String {
+            let line = top_band_line(m, 0, &crate::Theme::sdr(), w);
+            line.spans.iter().map(|s| s.content.as_ref()).collect()
+        };
+        let mut m = SdrMetrics::fixture();
+        let idle = line(&m, 190);
+        assert!(!idle.contains('\u{25b2}'), "stopped on request: {idle}");
+        m.radio.stream_ended = Some("the cable was pulled".into());
+        let t = line(&m, 190);
+        let words = "\u{25b2} stopped by itself: the cable was pulled \u{b7} [Space] tries again";
+        assert!(t.contains(words), "{t}");
+        m.radio.stream_ended = Some("it left; plug it in and press [Space]".into());
+        assert_eq!(line(&m, 190).matches("[Space]").count(), 1);
+        m.radio.start_failed = Some("could not start streaming".into());
+        let t = line(&m, 190);
+        assert!(t.contains("\u{25b2} did not start: could not start"), "{t}");
+        assert!(!t.contains("by itself"), "{t}");
+        // It takes the leader's room and no more, however narrow.
+        for w in 60..=190 {
+            let calm = line(&SdrMetrics::fixture(), w).chars().count();
+            assert_eq!(line(&m, w).chars().count(), calm, "{w} wide");
+        }
+        m = m.streaming();
+        assert!(!line(&m, 190).contains('\u{25b2}'));
+    }
 
     /// The ham voice screen's header names the band and its sideband and
     /// keeps the time: UTC to the second, the local time, the sun's height
