@@ -1207,6 +1207,7 @@ dependencies = [
  "monas-ft8",
  "monas-pocsag",
  "monas-rds",
+ "monas-same",
  "monas-spectrum",
  "monas-wifi",
  "num-complex",
@@ -1284,6 +1285,13 @@ version = "0.8.5"
 dependencies = [
  "monas-dsp",
  "num-complex",
+]
+
+[[package]]
+name = "monas-same"
+version = "0.8.5"
+dependencies = [
+ "monas-dsp",
 ]
 
 [[package]]

@@ -187,7 +187,7 @@ flowchart TD
     sdrtop["sdrtop<br/>the terminal"] --> monas
     monasd["monasd<br/>no screen, an API"] --> monas
     monas["monas<br/>the radio, the workers,<br/>the state they write"] --> sig
-    sig["monas-spectrum · monas-demod · monas-rds<br/>monas-wifi · monas-ble · monas-bt<br/>monas-ft8 · monas-pocsag"] --> dsp
+    sig["monas-spectrum · monas-demod · monas-rds<br/>monas-wifi · monas-ble · monas-bt<br/>monas-ft8 · monas-pocsag · monas-same"] --> dsp
     monas --> dsp
     dsp["monas-dsp<br/>filters, the sample vocabulary, GFSK"]
 ```

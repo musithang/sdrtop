@@ -15,6 +15,7 @@ pub mod power;
 pub mod reference;
 pub mod retune;
 pub mod rf_calc;
+pub mod same;
 pub mod watch;
 
 /// The Bluetooth LE receivers and measurements, under their old name.
