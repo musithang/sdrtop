@@ -2,7 +2,8 @@
 // Copyright (C) 2026 MusiThang <viktor.laszlo92@protonmail.com>
 
 //! Every watched channel cut out of the band and heard on its own: the
-//! sound of each, in AM, at [`LANE_AUDIO_HZ`], whoever is listened to.
+//! sound of each, in AM or narrow FM, at [`LANE_AUDIO_HZ`], whoever is
+//! listened to.
 
 use std::sync::Arc;
 
@@ -30,7 +31,7 @@ const STOP_SHARE: f64 = 1.1;
 /// One lane: its place in the band's spectrum and what turns it to sound.
 struct Lane {
     bin: usize,
-    am: Demodulator,
+    demod: Demodulator,
     rate: RateConverter,
     limiter: Limiter,
 }
@@ -46,7 +47,7 @@ struct Lane {
 /// transform of the band however many lanes there are, and a small one a
 /// lane, never a mixer a lane at the band's rate.
 ///
-/// **Then as AM is heard**: each lane through the listener's own AM, its
+/// **Then as it is heard**: each lane through the listener's own FM, or AM, its
 /// noise reduction, held gain and limiter included, and converted to
 /// [`LANE_AUDIO_HZ`]. A lane sounds as its channel did live, but for the
 /// noise blanker, which only the listened channel has.
@@ -74,8 +75,22 @@ pub struct LaneCutter {
 impl LaneCutter {
     /// Lanes at `offsets_hz` from the middle of a band running at
     /// `band_rate_hz` (None: a channel the band does not hold), each a
-    /// channel `width_hz` wide.
+    /// channel `width_hz` wide, heard in AM.
     pub fn new(offsets_hz: &[Option<f64>], band_rate_hz: f64, width_hz: f64) -> Self {
+        Self::of(offsets_hz, band_rate_hz, width_hz, Demodulator::am_lane)
+    }
+
+    /// The same, heard in narrow FM.
+    pub fn fm(offsets_hz: &[Option<f64>], band_rate_hz: f64, width_hz: f64) -> Self {
+        Self::of(offsets_hz, band_rate_hz, width_hz, Demodulator::fm_lane)
+    }
+
+    fn of(
+        offsets_hz: &[Option<f64>],
+        band_rate_hz: f64,
+        width_hz: f64,
+        demod: fn(f64, f64) -> Demodulator,
+    ) -> Self {
         let pass = PASS_SHARE * width_hz;
         let stop = STOP_SHARE * width_hz;
         let taps = design_lowpass_to_spec(
@@ -83,8 +98,10 @@ impl LaneCutter {
             (stop - pass) / band_rate_hz,
             STOPBAND_DB,
         );
+        // No slower than holds all the filter lets by.
+        let least_hz = LANE_MIN_HZ.max(2.0 * stop);
         let mut down = 1usize;
-        while band_rate_hz / (2 * down) as f64 >= LANE_MIN_HZ {
+        while band_rate_hz / (2 * down) as f64 >= least_hz {
             down *= 2;
         }
         let mut k = MIN_BINS;
@@ -106,7 +123,7 @@ impl LaneCutter {
             .map(|off| {
                 off.map(|off| Lane {
                     bin: (off / band_rate_hz * n as f64).round().rem_euclid(n as f64) as usize,
-                    am: Demodulator::am_lane(lane_hz, width_hz),
+                    demod: demod(lane_hz, width_hz),
                     limiter: Limiter::new(LANE_AUDIO_HZ),
                     rate: RateConverter::new(lane_hz, LANE_AUDIO_HZ)
                         .expect("a lane's rate and the sound's are both positive"),
@@ -146,7 +163,7 @@ impl LaneCutter {
     /// for noise, as listening does its channel's.
     pub fn set_noise_power(&mut self, power: Option<f64>) {
         for lane in self.lanes.iter_mut().flatten() {
-            lane.am.set_noise_power(power);
+            lane.demod.set_noise_power(power);
         }
     }
 
@@ -180,7 +197,8 @@ impl LaneCutter {
                     _ => Complex::new(0.0, 1.0),
                 };
                 self.narrow.iter_mut().for_each(|z| *z *= back);
-                lane.am.process(&self.narrow[self.k / 4..], &mut self.heard);
+                lane.demod
+                    .process(&self.narrow[self.k / 4..], &mut self.heard);
                 lane.rate.process(
                     &self.heard.left,
                     &self.heard.right,
@@ -202,7 +220,7 @@ impl LaneCutter {
         self.held.resize(self.n / 4, Complex::new(0.0, 0.0));
         self.block = 0;
         for lane in self.lanes.iter_mut().flatten() {
-            lane.am.reset();
+            lane.demod.reset();
             lane.rate.reset();
             lane.limiter.reset();
         }
@@ -269,6 +287,46 @@ mod tests {
         let n = LANE_AUDIO_HZ as usize;
         assert!(x.len() > n + n / 2, "only {} samples", x.len());
         &x[x.len() - n..]
+    }
+
+    /// Seven FM channels 25 kHz apart, each with its own tone at 3 kHz of
+    /// deviation: every lane has its own and no other's.
+    #[test]
+    fn fm_lanes_each_hear_their_own_channel() {
+        let rate = 300_000.0;
+        let offs: Vec<f64> = (0..7).map(|i| (i as f64 - 3.0) * 25_000.0).collect();
+        let tone = |i: usize| 500.0 + 200.0 * i as f64;
+        let band: Vec<Complex<f32>> = (0..rate as usize)
+            .map(|n| {
+                let t = n as f64 / rate;
+                offs.iter()
+                    .enumerate()
+                    .map(|(i, off)| {
+                        let swing = 3_000.0 / tone(i) * (TAU * tone(i) * t).sin();
+                        Complex::from_polar(0.05, ((TAU * off * t) + swing) as f32)
+                    })
+                    .sum()
+            })
+            .collect();
+        let held: Vec<Option<f64>> = offs.iter().map(|&o| Some(o)).collect();
+        let mut cutter = LaneCutter::fm(&held, rate, 16_000.0);
+        let mut out = vec![Vec::new(); 7];
+        cutter.push(&band, &mut out);
+        for (i, sound) in out.iter().enumerate() {
+            let tail = &sound[2_000..];
+            let at = |f: f64| {
+                tail.iter()
+                    .enumerate()
+                    .map(|(n, &v)| Complex::from_polar(f64::from(v), -TAU * f * n as f64 / 8_000.0))
+                    .sum::<Complex<f64>>()
+                    .norm()
+            };
+            let own = at(tone(i));
+            assert!(own / tail.len() as f64 > 0.05, "lane {i} is silent");
+            for j in (0..7).filter(|&j| j != i) {
+                assert!(at(tone(j)) < own / 50.0, "lane {i} hears {j}");
+            }
+        }
     }
 
     #[test]

@@ -129,6 +129,12 @@ pub enum Command {
     PlayOver { id: u64 },
     /// Play back the over before the one last played, or the newest.
     PlayBack,
+    /// Play the message kept after an alert of NOAA Weather Radio, in place
+    /// of live, by its id; left out, the newest.
+    PlayAlert {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<u64>,
+    },
     /// Play the listened frequency's sound again in place of live, from
     /// `back_s` seconds ago, for `for_s` seconds (left out, up to now).
     PlayEarlier {
@@ -263,6 +269,41 @@ fn playback_plan(
         o.sound_s
     );
     Ok((p, what))
+}
+
+/// The alert a playback plays, and what the reply says of it.
+fn alert_plan(
+    m: &SdrMetrics,
+    id: Option<u64>,
+) -> Result<(crate::state::listen::Playback, String), String> {
+    let list = m.alerts.list();
+    let a = match id {
+        Some(id) => list
+            .iter()
+            .find(|a| a.id == id)
+            .ok_or("that alert is no longer remembered")?,
+        None => list.first().ok_or("no alert has been heard yet")?,
+    };
+    let what = match &a.message {
+        Some(m) => crate::signal::same::event::name(&m.header.event)
+            .unwrap_or(&m.header.event)
+            .to_string(),
+        None => "an alert not read".to_string(),
+    };
+    let said = format!(
+        "playing back {what} from {:.3} MHz, {:.1} s",
+        a.hz as f64 / 1e6,
+        a.sound_s
+    );
+    let p = crate::state::listen::Playback {
+        id: a.id,
+        kind: crate::state::listen::PlayKind::Alert,
+        played_s: 0.0,
+        length_s: a.sound_s,
+        back: 0,
+        missed_s: 0.0,
+    };
+    Ok((p, said))
 }
 
 /// Watch the band `id`, the radio moved to hold it: what a watch command
@@ -741,6 +782,10 @@ pub fn plan(m: &SdrMetrics, command: &Command) -> Result<Planned, String> {
         Command::Follow { .. } => Ok(Planned::as_asked(command)),
         Command::PlayOver { .. } | Command::PlayBack => {
             playback_plan(m, command)?;
+            Ok(Planned::as_asked(command))
+        }
+        Command::PlayAlert { id } => {
+            alert_plan(m, *id)?;
             Ok(Planned::as_asked(command))
         }
         Command::PlayEarlier { back_s, for_s } => {
@@ -1577,6 +1622,15 @@ impl Engine {
                 };
                 m.listen.playback = Some(p);
                 m.listen.last_played = Some(p.id);
+                Reply::Applied { detail: what }
+            }
+            Command::PlayAlert { id } => {
+                let mut m = self.lock();
+                let (p, what) = match alert_plan(&m, id) {
+                    Ok(decided) => decided,
+                    Err(reason) => return Reply::Refused { reason },
+                };
+                m.listen.playback = Some(p);
                 Reply::Applied { detail: what }
             }
             Command::PlayEarlier { back_s, for_s } => {
@@ -2521,6 +2575,37 @@ mod tests {
     }
 
     #[test]
+    fn an_alert_is_played_by_its_id_or_the_newest() {
+        let (engine, _) = on_airband();
+        let reason = |id| match engine.apply(Command::PlayAlert { id }) {
+            Reply::Refused { reason } => reason,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(reason(None), "no alert has been heard yet");
+        let ids: Vec<u64> = {
+            let m = engine.lock();
+            (0..2)
+                .map(|c| {
+                    let id = m.alerts.begin(c, 162_400_000, 0.0, None, 1);
+                    m.alerts.append(id, &[0.1; 800]);
+                    id
+                })
+                .collect()
+        };
+        for (ask, want) in [(None, ids[1]), (Some(ids[0]), ids[0])] {
+            let reply = engine.apply(Command::PlayAlert { id: ask });
+            assert!(matches!(reply, Reply::Applied { .. }), "{reply:?}");
+            let p = engine.snapshot().listen.playback.expect("playing");
+            assert_eq!(
+                (p.id, p.kind),
+                (want, crate::state::listen::PlayKind::Alert)
+            );
+            assert!((p.length_s - 0.1).abs() < 1e-9);
+        }
+        assert_eq!(reason(Some(99)), "that alert is no longer remembered");
+    }
+
+    #[test]
     fn nothing_recorded_refuses_and_live_goes_on() {
         let (engine, _) = on_airband();
         let Reply::Refused { reason } = engine.apply(Command::PlayBack) else {
@@ -2621,6 +2706,14 @@ mod tests {
                 Command::PlayOver { id: 4 },
             ),
             (r#"{"command":"play_back"}"#, Command::PlayBack),
+            (
+                r#"{"command":"play_alert"}"#,
+                Command::PlayAlert { id: None },
+            ),
+            (
+                r#"{"command":"play_alert","id":2}"#,
+                Command::PlayAlert { id: Some(2) },
+            ),
             (r#"{"command":"live"}"#, Command::Live),
             (
                 r#"{"command":"play_earlier","back_s":15}"#,

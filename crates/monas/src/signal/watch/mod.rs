@@ -5,6 +5,7 @@
 //! `monas_demod::watch`'s, re-exported here; what lives in the engine is
 //! the worker that runs them on the radio's stream and moves the listener.
 
+mod alerts;
 pub mod worker;
 
 pub use monas_demod::watch::*;

@@ -12,12 +12,19 @@
 //! **Averages say over what.** A station fades from second to second, so the
 //! level is the last [`LEVEL_S`] seconds' mean and the change sets half a
 //! minute against half a minute ten minutes before.
+//!
+//! **An alert is what its header says.** The same header off two
+//! transmitters is one alert heard twice. Its time is the *message's*: the
+//! weather it warns of may outlast it.
 
 use serde::Serialize;
 
 use super::{Clock, Group, Reading};
 use crate::engine::testimony::{Staleness, Testimony};
+use crate::signal::same::{event, header::Header};
 use crate::sked::noaa;
+use crate::state::alerts::{AlertEnd, AlertMeta};
+use crate::state::listen::PlayKind;
 use crate::state::watch::{Seconds, CARRIER_HEARD_DB};
 use crate::state::SdrMetrics;
 
@@ -50,6 +57,7 @@ pub struct Likely {
 pub struct NoaaChannel {
     /// Its number, 1 to 7 by frequency.
     pub number: u8,
+    /// Its frequency, Hz.
     pub hz: u64,
     /// Its level over the band's floor, dB.
     pub level_db: Reading<f64>,
@@ -58,6 +66,7 @@ pub struct NoaaChannel {
     /// Its level minute by minute over the last hour, oldest first; null for
     /// a minute with nothing measured.
     pub minutes_db: Vec<Option<f64>>,
+    /// The transmitter it likely is.
     pub likely: Reading<Likely>,
 }
 
@@ -72,6 +81,77 @@ pub struct Listed {
     pub bearing_deg: f64,
 }
 
+/// A place an alert is for.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct AlertPlace {
+    /// Its six digits as sent: the part, the state, the county.
+    pub code: String,
+    /// The part of the county, as "northwest"; absent for all of it.
+    pub part: Reading<&'static str>,
+    /// The county; absent for a whole state and for a code not listed.
+    pub county: Reading<&'static str>,
+    /// Its state's two letters.
+    pub state: Reading<&'static str>,
+}
+
+/// What an alert's header said.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct AlertHeader {
+    /// The header as sent.
+    pub text: String,
+    /// The event's three letters.
+    pub event: String,
+    /// The event's name; absent for one not listed.
+    pub name: Reading<&'static str>,
+    /// `warning`, `watch`, `emergency`, `statement`, `test` or `control`.
+    pub kind: Reading<&'static str>,
+    /// Who began it.
+    pub originator: Reading<&'static str>,
+    /// The office or station that sent it, as `KILX/NWS`.
+    pub sender: String,
+    /// Where it is for.
+    pub places: Vec<AlertPlace>,
+    /// When it was sent.
+    pub issued_unix_ms: Reading<i64>,
+    /// Until when the message holds, which is not when the weather is over.
+    pub holds_until_unix_ms: Reading<i64>,
+}
+
+/// An alert on one of the channels it was heard on.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct AlertCopy {
+    /// What the play_alert command plays it by.
+    pub id: u64,
+    /// Its channel's number.
+    pub number: u8,
+    /// The copies of the header heard by when it was given, of three.
+    pub copies: u8,
+    /// How many of them said the same, each on its own.
+    pub agreed: Reading<u8>,
+    /// How far the header's bits stood out from their own spread, dB.
+    pub decision_db: Reading<f64>,
+    /// How the message kept ended: `lasting`, `heard`, `no end heard`,
+    /// `the next began` or `channel left`.
+    pub end: &'static str,
+    /// Whether the stream broke in it.
+    pub gap: bool,
+    /// The message kept, seconds.
+    pub sound_s: f64,
+    /// Whether it is being played back now.
+    pub playing: bool,
+}
+
+/// An alert heard.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Alert {
+    /// When its first header began, by the host's clock.
+    pub heard_unix_ms: i64,
+    /// What it said; absent for a header that began and was not read.
+    pub header: Reading<AlertHeader>,
+    /// The channels it was heard on, the clearest first.
+    pub on: Vec<AlertCopy>,
+}
+
 /// The seven channels.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Noaa {
@@ -83,8 +163,11 @@ pub struct Noaa {
     /// Every transmitter listed within reach of the station, nearest first:
     /// what is there, whether it is heard or not.
     pub listed: Reading<Vec<Listed>>,
-    /// Whose list the transmitters are from, and the day it was fetched.
+    /// Every alert heard this session, on any channel, newest first.
+    pub alerts: Vec<Alert>,
+    /// Whose list the transmitters are from.
     pub listing: &'static str,
+    /// The day it was fetched.
     pub listing_fetched: &'static str,
     /// The last hour second by second, for the waterfall.
     #[serde(skip)]
@@ -138,6 +221,117 @@ fn minutes(seconds: &Seconds, channels: usize) -> Vec<Vec<Option<f64>>> {
         .collect()
 }
 
+fn header(h: &Header, text: &str, heard_s: f64) -> AlertHeader {
+    let issued = h.issued.unix(heard_s as i64);
+    let no_date = || "its day is not near today".to_string();
+    AlertHeader {
+        text: text.to_string(),
+        event: h.event.clone(),
+        name: Reading::of(event::name(&h.event), || "not a listed event".to_string()),
+        kind: Reading::of(
+            event::kind(&h.event).map(|k| match k {
+                event::Kind::Warning => "warning",
+                event::Kind::Watch => "watch",
+                event::Kind::Emergency => "emergency",
+                event::Kind::Statement => "statement",
+                event::Kind::Test => "test",
+                event::Kind::Control => "control",
+            }),
+            || "not a listed event".to_string(),
+        ),
+        originator: Reading::of(event::originator(&h.originator), || {
+            "not a listed originator".to_string()
+        }),
+        sender: h.sender.clone(),
+        places: h
+            .places
+            .iter()
+            .map(|p| {
+                let code = p.code();
+                AlertPlace {
+                    part: Reading::of(p.part_name(), || "all of it".to_string()),
+                    county: Reading::of(noaa::county(&code).map(|c| c.name), || {
+                        if p.county == 0 {
+                            "the whole state".to_string()
+                        } else {
+                            "not on the list".to_string()
+                        }
+                    }),
+                    state: Reading::of(noaa::state(&code), || "not on the list".to_string()),
+                    code,
+                }
+            })
+            .collect(),
+        issued_unix_ms: Reading::of(issued.map(|s| s * 1_000), no_date),
+        holds_until_unix_ms: Reading::of(
+            issued.map(|s| (s + 60 * i64::from(h.valid_min)) * 1_000),
+            no_date,
+        ),
+    }
+}
+
+fn alert_copy(a: &AlertMeta, playing: Option<u64>) -> AlertCopy {
+    let read = a.message.as_ref();
+    let not_read = || "not read".to_string();
+    AlertCopy {
+        id: a.id,
+        number: a.channel as u8 + 1,
+        copies: a.copies,
+        agreed: Reading::of(read.map(|m| m.copies.agreed), not_read),
+        decision_db: Reading::of(read.map(|m| m.decision_db), not_read),
+        end: match a.end {
+            None => "lasting",
+            Some(AlertEnd::Heard) => "heard",
+            Some(AlertEnd::Missed) => "no end heard",
+            Some(AlertEnd::Next) => "the next began",
+            Some(AlertEnd::Left) => "channel left",
+        },
+        gap: a.gap,
+        sound_s: a.sound_s,
+        playing: playing == Some(a.id),
+    }
+}
+
+/// The alerts kept, the same header off several channels as one.
+fn alerts(m: &SdrMetrics) -> Vec<Alert> {
+    let playing = m
+        .listen
+        .playback
+        .filter(|p| p.kind == PlayKind::Alert)
+        .map(|p| p.id);
+    let mut out: Vec<Alert> = Vec::new();
+    for a in &m.alerts.list() {
+        let copy = alert_copy(a, playing);
+        let heard_unix_ms = (a.heard_s * 1e3) as i64;
+        let same = a.message.as_ref().and_then(|read| {
+            out.iter_mut()
+                .find(|o| o.header.value().is_some_and(|h| h.text == read.text))
+        });
+        match same {
+            Some(one) => {
+                one.on.push(copy);
+                one.heard_unix_ms = one.heard_unix_ms.min(heard_unix_ms);
+            }
+            None => out.push(Alert {
+                heard_unix_ms,
+                header: Reading::of(
+                    a.message
+                        .as_ref()
+                        .map(|m| header(&m.header, &m.text, a.heard_s)),
+                    || "an alert began and could not be read".to_string(),
+                ),
+                on: vec![copy],
+            }),
+        }
+    }
+    for a in &mut out {
+        let clear = |c: &AlertCopy| c.decision_db.value().copied().unwrap_or(f64::MIN);
+        a.on.sort_by(|x, y| clear(y).total_cmp(&clear(x)));
+    }
+    out.sort_by_key(|a| std::cmp::Reverse(a.heard_unix_ms));
+    out
+}
+
 /// The seven channels' readings, with their testimony.
 pub fn noaa(m: &SdrMetrics, clock: Clock) -> Group<Noaa> {
     let w = &m.watch;
@@ -146,6 +340,7 @@ pub fn noaa(m: &SdrMetrics, clock: Clock) -> Group<Noaa> {
         strongest: Reading::Absent(NOT_WATCHING.to_string()),
         channels: Vec::new(),
         listed: Reading::Absent(NOT_WATCHING.to_string()),
+        alerts: alerts(m),
         listing: noaa::SOURCE,
         listing_fetched: noaa::fetched(),
         seconds: Seconds::default(),
@@ -297,6 +492,83 @@ mod tests {
         let l = four.likely.value().expect("listed");
         assert_eq!((l.call, l.site, l.counties.len()), ("WXJ71", "Peoria", 9));
         assert_eq!(r.listing_fetched, crate::sked::noaa::fetched());
+    }
+
+    /// A message as the receiver gives it, `clear` dB clear.
+    fn message(text: &str, clear: f64) -> crate::signal::same::receive::Message {
+        use crate::signal::same::receive::{Copies, Message};
+        Message {
+            header: crate::signal::same::header::read(text.as_bytes())
+                .unwrap()
+                .0,
+            text: text.to_string(),
+            copies: Copies {
+                heard: 2,
+                agreed: 2,
+            },
+            decision_db: clear,
+            clock_ppm: 0,
+            from: 0,
+            to: 0,
+        }
+    }
+
+    /// Day 1 of 2026, 18:30 UTC.
+    const HEARD_S: f64 = 1_767_292_200.0;
+    const TORNADO: &str = "ZCZC-WXR-TOR-117143-017000-077555+0045-0011830-KILX/NWS-";
+
+    #[test]
+    fn one_header_off_two_channels_is_one_alert_the_clearest_first() {
+        let m = watched(1, |_, _| Some(20.0));
+        let first = m
+            .alerts
+            .begin(3, 162_475_000, HEARD_S, Some(message(TORNADO, 9.0)), 2);
+        let clearer = m.alerts.begin(
+            5,
+            162_525_000,
+            HEARD_S + 1.0,
+            Some(message(TORNADO, 20.0)),
+            2,
+        );
+        m.alerts.begin(0, 162_400_000, HEARD_S + 60.0, None, 1);
+        let r = read(&m);
+        assert_eq!(r.alerts.len(), 2);
+        assert_eq!(
+            r.alerts[0].header.absent(),
+            Some("an alert began and could not be read")
+        );
+        let a = &r.alerts[1];
+        assert_eq!(a.heard_unix_ms, HEARD_S as i64 * 1_000);
+        let on: Vec<_> = a.on.iter().map(|c| (c.id, c.number)).collect();
+        assert_eq!(on, [(clearer, 6), (first, 4)]);
+        let h = a.header.value().unwrap();
+        assert_eq!(h.name, Reading::Value("Tornado Warning"));
+        assert_eq!(h.kind, Reading::Value("warning"));
+        assert_eq!(h.issued_unix_ms, Reading::Value(HEARD_S as i64 * 1_000));
+        assert_eq!(
+            h.holds_until_unix_ms,
+            Reading::Value((HEARD_S as i64 + 45 * 60) * 1_000)
+        );
+        let [part, state, sea] = &h.places[..] else {
+            panic!("{:?}", h.places)
+        };
+        assert_eq!(part.county, Reading::Value("Peoria"));
+        assert_eq!(part.part, Reading::Value("northwest"));
+        assert_eq!(state.county.absent(), Some("the whole state"));
+        assert_eq!(state.state, Reading::Value("IL"));
+        assert_eq!(sea.county.absent(), Some("not on the list"));
+    }
+
+    /// What was heard is still there to play when the band is left.
+    #[test]
+    fn the_alerts_outlast_the_watch() {
+        let mut m = watched(1, |_, _| Some(20.0));
+        m.alerts
+            .begin(3, 162_475_000, HEARD_S, Some(message(TORNADO, 9.0)), 2);
+        m.watch.watch(None);
+        let r = read(&m);
+        assert!(r.channels.is_empty());
+        assert_eq!(r.alerts.len(), 1);
     }
 
     #[test]

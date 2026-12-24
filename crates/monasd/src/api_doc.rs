@@ -180,6 +180,8 @@ fn parse(module: &str, src: &str) -> Vec<Item> {
             let mut fields = Vec::new();
             let mut fdoc: Vec<String> = Vec::new();
             let mut flatten = false;
+            // A field serde skips is never served.
+            let mut skip = false;
             i += 1;
             while i < lines.len() && lines[i] != "}" {
                 let l = lines[i].trim();
@@ -187,8 +189,11 @@ fn parse(module: &str, src: &str) -> Vec<Item> {
                     fdoc.push(d.strip_prefix(' ').unwrap_or(d).to_string());
                 } else if l.starts_with("#[") {
                     flatten |= l.contains("flatten");
+                    skip |= l == "#[serde(skip)]";
                 } else if l.starts_with("pub ") {
-                    fields.extend(field_of(l, &fdoc, flatten));
+                    if !std::mem::take(&mut skip) {
+                        fields.extend(field_of(l, &fdoc, flatten));
+                    }
                     fdoc.clear();
                     flatten = false;
                 } else {

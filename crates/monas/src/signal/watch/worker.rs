@@ -25,7 +25,8 @@
 //! over, so there is no log and nobody to follow. Its levels are averaged
 //! second by second and kept for an hour; a second the stream broke in is
 //! left out, a hole in the times. The listener is put on the strongest
-//! channel once a station is heard.
+//! channel once a station is heard, and each channel is listened to for
+//! alerts (see the `alerts` module beside this one).
 //!
 //! **An amateur band is voices.** It is watched over its voice segment for
 //! the station's Region (every Region's with no position) and its beacon
@@ -42,6 +43,7 @@ use std::time::{Instant, SystemTime};
 use crossbeam_channel::Receiver;
 use num_complex::Complex;
 
+use super::alerts::AlertWatch;
 use super::LaneCutter;
 use super::{
     dashes, heard, keying_start, next_channel, watch_centre_hz, BandSpec, BandWatch, FollowMode,
@@ -58,6 +60,7 @@ use crate::signal::stream::plan_block;
 use crate::sked::airports::{self, Desk};
 use crate::sked::ncdxf;
 use crate::sked::Broadcast;
+use crate::state::alerts::AlertStore;
 use crate::state::overs::OverStore;
 use crate::state::watch::{
     keep_last, keep_minute, BandHistory, BeaconHeard, Carrier, Second, Seconds, Visit,
@@ -120,6 +123,8 @@ struct Session {
     minute_of: Option<u64>,
     /// A desk's lanes and what is kept of them; None for a band.
     lanes: Option<Lanes>,
+    /// The channels of a band that never stops, listened to for alerts.
+    alerts: Option<AlertWatch>,
     /// The last break in the stream, seconds of it: an over the log carries
     /// across it is kept again from there.
     break_s: f64,
@@ -327,6 +332,7 @@ struct Asked {
     land: bool,
     position: Option<(f64, f64)>,
     overs: Arc<OverStore>,
+    alerts: Arc<AlertStore>,
 }
 
 impl Session {
@@ -345,6 +351,7 @@ impl Session {
             minute: std::collections::VecDeque::new(),
             minute_of: None,
             lanes: None,
+            alerts: None,
             break_s: 0.0,
             spec_mid_hz: 0.0,
             ssb: None,
@@ -362,13 +369,21 @@ impl Session {
         }
     }
 
+    /// The alerts' channels go, and so does every message being kept.
+    fn end_alerts(&mut self, store: &AlertStore) {
+        if let Some(a) = self.alerts.take() {
+            a.left(store);
+        }
+    }
+
     fn block(&mut self, b: &StreamBlock, state: &Mutex<SdrMetrics>) {
         let asked = {
             let mut m = state.lock().unwrap_or_else(|e| e.into_inner());
             let Some(band) = m.watch.band else {
-                let overs = m.overs.clone();
+                let (overs, alerts) = (m.overs.clone(), m.alerts.clone());
                 drop(m);
                 self.end_lanes(&overs);
+                self.end_alerts(&alerts);
                 self.band = None;
                 self.log = None;
                 return;
@@ -393,6 +408,7 @@ impl Session {
                 land: m.watch.land,
                 position: m.home.position(),
                 overs: m.overs.clone(),
+                alerts: m.alerts.clone(),
             }
         };
         let plan = plan_block(b.seq, b.gap_before, self.last_seq, self.drop_ref);
@@ -423,6 +439,7 @@ impl Session {
         let watched = (asked.band.id, asked.since, hz_of.len());
         if self.log.as_ref().map(|(w, _)| *w) != Some(watched) {
             self.end_lanes(&asked.overs);
+            self.end_alerts(&asked.alerts);
             self.log = Some((watched, Tracker::new(hz_of.len())));
             self.band = None;
             self.clock_s = 0.0;
@@ -449,6 +466,12 @@ impl Session {
             let width_hz = spec.channel_width_hz;
             let watch = BandWatch::new(spec, b.centre_hz as f64, b.rate_hz);
             self.lanes = asked.desk.as_ref().map(|_| Lanes::new(&watch, width_hz));
+            if let Some(alerts) = &mut self.alerts {
+                alerts.moved(&watch, width_hz, &asked.alerts);
+            } else if asked.band.never_stops() {
+                let hz: Vec<u64> = asked.band.channels().iter().map(|c| c.hz).collect();
+                self.alerts = Some(AlertWatch::new(&watch, &hz, width_hz));
+            }
             self.band = Some((key, watch));
             self.second = None;
             self.broken = self.broken || started;
@@ -459,6 +482,9 @@ impl Session {
             if let Some(lanes) = &mut self.lanes {
                 lanes.break_off(self.log.as_ref().map(|(_, t)| t), &asked.overs);
                 self.break_s = self.clock_s;
+            }
+            if let Some(alerts) = &mut self.alerts {
+                alerts.broken(lost as f64 / b.rate_hz, &asked.alerts);
             }
             self.broken = true;
             let mut m = state.lock().unwrap_or_else(|e| e.into_inner());
@@ -480,6 +506,9 @@ impl Session {
                 lanes.cutter.set_noise_power(Some(noise));
             }
             lanes.push(watch.band_iq(), &asked.overs);
+        }
+        if let Some(alerts) = &mut self.alerts {
+            alerts.push(watch.band_iq(), unix_s(), &asked.alerts);
         }
         let Some(levels) = levels else {
             return;
@@ -2099,6 +2128,38 @@ mod tests {
         assert!((db(3) - db(5) - 12.0).abs() < 0.5, "{} {}", db(3), db(5));
         assert!(db(0) < 0.0, "nothing on it: {}", db(0));
         assert!(!last.spectrum_dbfs.is_empty());
+    }
+
+    /// An alert on a channel nobody listens to is read off the radio's own
+    /// samples, with a louder station beside it and a block lost in the
+    /// message.
+    #[test]
+    fn an_alert_on_a_channel_not_listened_to_is_read_and_kept() {
+        const HEADER: &str = "ZCZC-WXR-TOR-017143-017179+0045-0011830-KILX/NWS-";
+        const SOUND_HZ: f64 = 24_000.0;
+        let (m, centre) = on_noaa();
+        let sound = crate::signal::same::testing::alert(HEADER, 1.0, SOUND_HZ);
+        let secs = sound.len() as f64 / SOUND_HZ;
+        let mut iq = air_of(centre, &[(162_475_000.0, 0.0, 99.0, 0.02)], secs);
+        let step = TAU * (162_525_000.0 - centre as f64) / RATE;
+        let mut phase = 0.0;
+        for (i, z) in iq.iter_mut().enumerate() {
+            let v = sound[((i as f64 / RATE * SOUND_HZ) as usize).min(sound.len() - 1)];
+            phase = (phase + step + TAU * 4_000.0 * f64::from(v) / RATE).rem_euclid(TAU);
+            *z += Complex::from_polar(0.002, phase as f32);
+        }
+        let mut bs = blocks(&iq, centre);
+        // In the alarm.
+        bs.remove(bs.len() * 3 / 5);
+        let m = run(m, &bs);
+        assert_eq!(m.listen.tuning.unwrap().hz, 162_475_000);
+        let list = m.alerts.list();
+        assert_eq!(list.len(), 1, "{list:?}");
+        let a = &list[0];
+        assert_eq!((a.hz, a.channel, a.gap), (162_525_000, 5, true));
+        assert_eq!(a.message.as_ref().unwrap().text, HEADER);
+        assert_eq!(a.end, Some(crate::state::alerts::AlertEnd::Heard));
+        assert!(a.sound_s > 10.0, "{}", a.sound_s);
     }
 
     /// Every channel busy all the time, as they never are on a band of

@@ -126,6 +126,8 @@ Everything is under http://ADDR/v1, JSON in and out:
                        segment, the last two minutes and the beacons
   GET  /v1/listen/airband  the airports near you, the watched desk's
                            frequencies, every over kept and the one playing
+  GET  /v1/listen/noaa  NOAA Weather Radio's seven channels, and every alert
+                        read on them
   POST /v1/listen/recording       record the sound to a WAV, with a journal
                                   of every tuning and loss in it
   POST /v1/listen/recording/stop  stop it, keeping what was taken

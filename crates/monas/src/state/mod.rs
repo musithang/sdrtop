@@ -3,6 +3,7 @@
 
 mod acc;
 pub mod adsb;
+pub mod alerts;
 mod demod;
 pub mod doppler;
 pub mod earlier;
@@ -174,6 +175,9 @@ pub struct SdrMetrics {
     /// Every over heard on a watched desk, with its sound, shared and never
     /// copied with the state. See [`overs::OverStore`].
     pub overs: std::sync::Arc<overs::OverStore>,
+    /// Every alert heard on NOAA Weather Radio, with its sound, shared and
+    /// never copied with the state. See [`alerts::AlertStore`].
+    pub alerts: std::sync::Arc<alerts::AlertStore>,
     /// The listened frequency's last two minutes of sound, shared and never
     /// copied with the state. See [`earlier::EarlierRing`].
     pub earlier: std::sync::Arc<earlier::EarlierRing>,

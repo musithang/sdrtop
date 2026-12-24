@@ -136,6 +136,20 @@ pub fn fetched() -> &'static str {
     data().fetched
 }
 
+/// The state or territory a message's six digits are in, by its two letters
+/// of the post; None for the sea's and any other the listing does not have.
+pub fn state(code: &str) -> Option<&'static str> {
+    if code.len() != 6 {
+        return None;
+    }
+    let digits = code.get(1..3)?;
+    let mut in_it = data()
+        .counties
+        .iter()
+        .filter(|(k, _)| k.starts_with(digits));
+    in_it.next().map(|(_, c)| c.state)
+}
+
 /// Every transmitter in the embedded listing.
 pub fn transmitters() -> &'static [Transmitter] {
     &data().transmitters
@@ -187,6 +201,16 @@ mod tests {
 
     /// Between Peoria and Bloomington, Illinois.
     const ILLINOIS: (f64, f64) = (40.5, -89.4);
+
+    /// A header may name a whole state (county 000), and the sea has codes
+    /// of its own, which are not on the list.
+    #[test]
+    fn a_state_is_named_by_its_digits_and_the_sea_is_not() {
+        assert_eq!(state("017000"), Some("IL"));
+        assert_eq!(state("017143"), Some("IL"));
+        assert_eq!(state("077555"), None);
+        assert_eq!(state("17143"), None);
+    }
 
     #[test]
     fn a_broken_listing_is_refused() {

@@ -159,7 +159,7 @@ pub struct OverReading {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct HamPlaying {
     /// `earlier` for the last two minutes, `over` for an over of the
-    /// airband's desk.
+    /// airband's desk, `alert` for one of NOAA Weather Radio's.
     pub what: String,
     /// How long ago what plays began, seconds, for the last two minutes.
     pub from_ago_s: Option<f64>,
@@ -532,13 +532,14 @@ fn now_card(m: &SdrMetrics, t: crate::state::listen::ListenTuning, outside: &str
                 what: match p.kind {
                     PlayKind::Earlier { .. } => "earlier",
                     PlayKind::Over => "over",
+                    PlayKind::Alert => "alert",
                 }
                 .to_string(),
                 from_ago_s: match p.kind {
                     PlayKind::Earlier { from_s, .. } => {
                         m.earlier.span().map(|(_, end)| (end - from_s).max(0.0))
                     }
-                    PlayKind::Over => None,
+                    PlayKind::Over | PlayKind::Alert => None,
                 },
                 length_s: p.length_s,
                 played_s: p.played_s,

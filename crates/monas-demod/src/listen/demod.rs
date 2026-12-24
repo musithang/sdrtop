@@ -910,6 +910,13 @@ impl Demodulator {
             .expect("AM is made at any rate")
     }
 
+    /// Narrow FM as it is listened to, for a channel already cut as
+    /// [`Self::am_lane`]'s is.
+    pub(crate) fn fm_lane(rate_hz: f64, bandwidth_hz: f64) -> Self {
+        Self::at_rate(ListenMode::Nfm, rate_hz, bandwidth_hz, Deemphasis::Us50)
+            .expect("narrow FM is made at any rate")
+    }
+
     fn at_rate(
         mode: ListenMode,
         channel_rate_hz: f64,

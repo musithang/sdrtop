@@ -66,6 +66,7 @@ dB here, a header that could not be read.
 | `GET /v1/listen/shortwave` | The shortwave screen: the broadcasting bands where the listener is, the stations of the band watched (each carrier heard, and what the schedule has on it, kept apart), the listened station's card, and the clock with the schedule's season. | group of [`Shortwave`](#shortwave) |
 | `GET /v1/listen/ham` | The ham voice screen: the amateur bands and the voices found on each, the watched band's voice segment by the plan of the station's Region, each signal in it (a voice, or a carrier or data, which are not), the listened frequency's last two minutes and its overs, the beacons on a clock checked against the air, and the light where the station is. | group of [`Ham`](#ham) |
 | `GET /v1/listen/airband` | The airband screen: the airports near the station, the watched desk's frequencies each with its level or why it has none, the radio's window, every over kept this session, the one playing back, and who is heard. | group of [`Airband`](#airband) |
+| `GET /v1/listen/noaa` | The weather radio screen: NOAA Weather Radio's seven channels, each with its level, its last hour and the transmitter it likely is, and every alert read on any of them this session. | group of [`Noaa`](#noaa) |
 | `POST /v1/listen/recording` | Record what is listened to into the recordings folder: a WAV of the sound before the volume, and a journal of every tuning and loss in it, answered as a command is. | Response |
 | `POST /v1/listen/recording/stop` | Stop the sound recording, writing what was taken: answered as a command is. | Response |
 | `GET /v1/net/band` | The 2.4 GHz band's occupancy, one megahertz to a cell: the occupancy export's account, unobserved cells unobserved rather than zero. | group of [`Band`](#band) or absent |
@@ -121,6 +122,7 @@ dB here, a header that could not be read.
 | `"command": "custom"` | `hz`: integer or null | Add the listener's own frequency to the airport watched, Hz (an airband channel, or its 8.33 kHz name: 118035000), and listen there, locked; the radio moves to hold it first. Left out, the own frequency goes. Another airport drops it. |
 | `"command": "play_over"` | `id`: integer | Play an over of the session back in place of live, by its id. |
 | `"command": "play_back"` |  | Play back the over before the one last played, or the newest. |
+| `"command": "play_alert"` | `id`: integer or null | Play the message kept after an alert of NOAA Weather Radio, in place of live, by its id; left out, the newest. |
 | `"command": "play_earlier"` | `back_s`: number<br>`for_s`: number or null | Play the listened frequency's sound again in place of live, from `back_s` seconds ago, for `for_s` seconds (left out, up to now). |
 | `"command": "live"` |  | Back to live, whatever is playing. |
 | `"command": "scan"` | `on`: boolean | Visit every amateur band the radio can watch, a few seconds each, the listener with it, then return to the band and the tuning it began from; off, return at once. A watch, a listen, an airport or a frequency asked for meanwhile ends it where it is. |
@@ -375,6 +377,20 @@ The airband screen.
 | `follow` | [`FollowMode`](#followmode) | Whether the listener follows whoever talks. |
 | `hold_left_s` | number or null | How much longer the channel just heard is held for its reply, seconds; null when nothing is held. |
 | `source` | [`AirSource`](#airsource) | Where the airports and their frequencies come from. |
+
+### Noaa
+
+The seven channels.
+
+| Field | Type | |
+|---|---|---|
+| `listened` | integer or absent | The number of the channel listened to. |
+| `strongest` | integer or absent | The number of the strongest channel heard. |
+| `channels` | list of [`NoaaChannel`](#noaachannel) |  |
+| `listed` | list of [`Listed`](#listed) or absent | Every transmitter listed within reach of the station, nearest first: what is there, whether it is heard or not. |
+| `alerts` | list of [`Alert`](#alert) | Every alert heard this session, on any channel, newest first. |
+| `listing` | string | Whose list the transmitters are from. |
+| `listing_fetched` | string | The day it was fetched. |
 
 ### Band
 
@@ -1319,6 +1335,40 @@ Where the airports and their frequencies come from.
 | `name` | string | The source and its terms. |
 | `fetched` | string | The day the embedded copy was fetched. |
 
+### NoaaChannel
+
+One of the seven channels.
+
+| Field | Type | |
+|---|---|---|
+| `number` | integer | Its number, 1 to 7 by frequency. |
+| `hz` | integer | Its frequency, Hz. |
+| `level_db` | number or absent | Its level over the band's floor, dB. |
+| `change_db` | number or absent | How much stronger it is than ten minutes ago, dB. |
+| `minutes_db` | list of number or null | Its level minute by minute over the last hour, oldest first; null for a minute with nothing measured. |
+| `likely` | [`Likely`](#likely) or absent | The transmitter it likely is. |
+
+### Listed
+
+A transmitter on the list round the station, on any of the channels.
+
+| Field | Type | |
+|---|---|---|
+| `call` | string |  |
+| `number` | integer | Its channel's number. |
+| `km` | number |  |
+| `bearing_deg` | number | The way to it, degrees clockwise from north. |
+
+### Alert
+
+An alert heard.
+
+| Field | Type | |
+|---|---|---|
+| `heard_unix_ms` | integer | When its first header began, by the host's clock. |
+| `header` | [`AlertHeader`](#alertheader) or absent | What it said; absent for a header that began and was not read. |
+| `on` | list of [`AlertCopy`](#alertcopy) | The channels it was heard on, the clearest first. |
+
 ### Cell
 
 One megahertz of the band.
@@ -2029,7 +2079,7 @@ What is played back in place of live.
 
 | Field | Type | |
 |---|---|---|
-| `what` | string | `earlier` for the last two minutes, `over` for an over of the airband's desk. |
+| `what` | string | `earlier` for the last two minutes, `over` for an over of the airband's desk, `alert` for one of NOAA Weather Radio's. |
 | `from_ago_s` | number or null | How long ago what plays began, seconds, for the last two minutes. |
 | `length_s` | number | How long it is, seconds. |
 | `played_s` | number | How much of it has been played, seconds. |
@@ -2054,6 +2104,52 @@ A frequency's channel, by its name on the raster.
 |---|---|---|
 | `name` | string | As a pilot dials it ("118.035"). |
 | `hz` | integer | Where it is, Hz. |
+
+### Likely
+
+The transmitter a channel likely is: the nearest listed on it.
+
+| Field | Type | |
+|---|---|---|
+| `call` | string |  |
+| `site` | string | The place it is named after, and its state's two letters. |
+| `state` | string |  |
+| `watts` | number |  |
+| `km` | number |  |
+| `bearing_deg` | number | The way to it, degrees clockwise from north. |
+| `counties` | list of string | The counties it serves, in alphabetical order. |
+
+### AlertHeader
+
+What an alert's header said.
+
+| Field | Type | |
+|---|---|---|
+| `text` | string | The header as sent. |
+| `event` | string | The event's three letters. |
+| `name` | string or absent | The event's name; absent for one not listed. |
+| `kind` | string or absent | `warning`, `watch`, `emergency`, `statement`, `test` or `control`. |
+| `originator` | string or absent | Who began it. |
+| `sender` | string | The office or station that sent it, as `KILX/NWS`. |
+| `places` | list of [`AlertPlace`](#alertplace) | Where it is for. |
+| `issued_unix_ms` | integer or absent | When it was sent. |
+| `holds_until_unix_ms` | integer or absent | Until when the message holds, which is not when the weather is over. |
+
+### AlertCopy
+
+An alert on one of the channels it was heard on.
+
+| Field | Type | |
+|---|---|---|
+| `id` | integer | What the play_alert command plays it by. |
+| `number` | integer | Its channel's number. |
+| `copies` | integer | The copies of the header heard by when it was given, of three. |
+| `agreed` | integer or absent | How many of them said the same, each on its own. |
+| `decision_db` | number or absent | How far the header's bits stood out from their own spread, dB. |
+| `end` | string | How the message kept ended: `lasting`, `heard`, `no end heard`, `the next began` or `channel left`. |
+| `gap` | boolean | Whether the stream broke in it. |
+| `sound_s` | number | The message kept, seconds. |
+| `playing` | boolean | Whether it is being played back now. |
 
 ### Sigma
 
@@ -2145,6 +2241,17 @@ The site the schedule says a broadcast is sent from.
 | `name` | string | The site's name, as the schedule's table of sites gives it. |
 | `country` | string | The country it is in. |
 | `path` | [`PathReading`](#pathreading) or absent | From the listener to it. |
+
+### AlertPlace
+
+A place an alert is for.
+
+| Field | Type | |
+|---|---|---|
+| `code` | string | Its six digits as sent: the part, the state, the county. |
+| `part` | string or absent | The part of the county, as "northwest"; absent for all of it. |
+| `county` | string or absent | The county; absent for a whole state and for a code not listed. |
+| `state` | string or absent | Its state's two letters. |
 
 ### PathReading
 

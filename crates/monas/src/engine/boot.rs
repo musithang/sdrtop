@@ -528,6 +528,7 @@ pub fn initial_metrics(cfg: &EngineConfig, boot: Boot) -> anyhow::Result<SdrMetr
         listen: crate::state::ListenState::default(),
         watch: crate::state::WatchState::default(),
         overs: std::sync::Arc::default(),
+        alerts: std::sync::Arc::default(),
         earlier: std::sync::Arc::default(),
         home,
         record: crate::state::RecordState::default(),

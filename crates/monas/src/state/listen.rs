@@ -115,6 +115,9 @@ pub enum PlayKind {
     /// A clip of the listened frequency's last two minutes, by its id, from
     /// and to seconds of the listen feed. See [`crate::state::earlier`].
     Earlier { from_s: f64, to_s: f64 },
+    /// An alert of NOAA Weather Radio, by its id. See
+    /// [`crate::state::alerts`].
+    Alert,
 }
 
 /// Something heard before, played back in place of live.

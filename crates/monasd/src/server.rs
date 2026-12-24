@@ -138,6 +138,7 @@ pub fn router(access: Access) -> Router {
         .route("/v1/listen/shortwave", get(shortwave))
         .route("/v1/listen/ham", get(ham))
         .route("/v1/listen/airband", get(airband))
+        .route("/v1/listen/noaa", get(noaa))
         .route("/v1/listen/recording", post(sound_start))
         .route("/v1/listen/recording/stop", post(sound_stop))
         .route("/v1/net/band", get(net_band))
@@ -408,6 +409,19 @@ async fn airband(
 ) -> Json<crate::engine::view::Group<crate::engine::view::airband::Airband>> {
     let state = access.engine.snapshot();
     Json(crate::engine::view::airband::airband(
+        &state,
+        crate::engine::view::Clock::now(),
+    ))
+}
+
+/// The weather radio screen: NOAA Weather Radio's seven channels, each with
+/// its level, its last hour and the transmitter it likely is, and every
+/// alert read on any of them this session.
+async fn noaa(
+    State(access): State<Access>,
+) -> Json<crate::engine::view::Group<crate::engine::view::noaa::Noaa>> {
+    let state = access.engine.snapshot();
+    Json(crate::engine::view::noaa::noaa(
         &state,
         crate::engine::view::Clock::now(),
     ))
@@ -1134,6 +1148,24 @@ mod tests {
             "{json}"
         );
         assert_eq!(json["playback"]["absent"], "live", "{json}");
+    }
+
+    #[tokio::test]
+    async fn the_weather_radio_route_answers_with_its_alerts() {
+        let (engine, _) = engine_on(Bench::new());
+        let app = router(Access::loopback(engine.clone()));
+        let (status, json) = ask(app.clone(), get("/v1/listen/noaa")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(json["testimony"]["absent"].is_string(), "{json}");
+        assert_eq!(json["alerts"], serde_json::json!([]), "{json}");
+        let id = engine
+            .snapshot()
+            .alerts
+            .begin(3, 162_475_000, 1_767_292_200.0, None, 1);
+        let (_, json) = ask(app, get("/v1/listen/noaa")).await;
+        assert_eq!(json["alerts"][0]["on"][0]["id"], id, "{json}");
+        assert_eq!(json["alerts"][0]["on"][0]["number"], 4, "{json}");
+        assert!(json["alerts"][0]["header"]["absent"].is_string(), "{json}");
     }
 
     #[tokio::test]

@@ -33,6 +33,7 @@ use crate::signal::rds::RdsDecoder;
 use crate::signal::rds_demod::RdsDemod;
 use crate::signal::stream::plan_block;
 use crate::signal::watch::LANE_AUDIO_HZ;
+use crate::state::alerts::AlertStore;
 use crate::state::earlier::EarlierRing;
 use crate::state::listen::{
     Heard, HeardSpectrum, ListenRds, ListenTuning, PlayKind, StationName, MAX_NAMES,
@@ -185,19 +186,33 @@ impl Fade {
     }
 }
 
-/// Which playback a sound is: a clip of the last two minutes or not, and
-/// its id (an over's and a clip's are counted apart).
-type PlayKey = (bool, u64);
-
-fn play_key(id: u64, kind: PlayKind) -> PlayKey {
-    (matches!(kind, PlayKind::Earlier { .. }), id)
+/// Which playback a sound is, by its id: the three are counted apart.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PlayKey {
+    Over(u64),
+    Earlier(u64),
+    Alert(u64),
 }
 
-/// The sound a playback plays: the over's, or the clip's.
-fn play_audio(key: PlayKey, overs: &OverStore, earlier: &EarlierRing) -> Option<Arc<[i16]>> {
+fn play_key(id: u64, kind: PlayKind) -> PlayKey {
+    match kind {
+        PlayKind::Over => PlayKey::Over(id),
+        PlayKind::Earlier { .. } => PlayKey::Earlier(id),
+        PlayKind::Alert => PlayKey::Alert(id),
+    }
+}
+
+/// The sound a playback plays.
+fn play_audio(
+    key: PlayKey,
+    overs: &OverStore,
+    earlier: &EarlierRing,
+    alerts: &AlertStore,
+) -> Option<Arc<[i16]>> {
     match key {
-        (true, id) => earlier.clip(id),
-        (false, id) => overs.audio(id),
+        PlayKey::Over(id) => overs.audio(id),
+        PlayKey::Earlier(id) => earlier.clip(id),
+        PlayKey::Alert(id) => alerts.audio(id),
     }
 }
 
@@ -352,7 +367,7 @@ impl Session {
     }
 
     fn block(&mut self, b: &StreamBlock, state: &Mutex<SdrMetrics>, ring: &SoundRing) {
-        let (tuning, squelch, volume, udp, tcp, playback, overs, earlier, denoise) = {
+        let (tuning, squelch, volume, udp, tcp, playback, overs, alerts, earlier, denoise) = {
             let m = state.lock().unwrap_or_else(|e| e.into_inner());
             let l = &m.listen;
             (
@@ -363,6 +378,7 @@ impl Session {
                 l.tcp,
                 l.playback,
                 m.overs.clone(),
+                m.alerts.clone(),
                 m.earlier.clone(),
                 l.denoise,
             )
@@ -566,8 +582,8 @@ impl Session {
             Some(p) => {
                 let key = play_key(p.id, p.kind);
                 if self.playing.as_ref().map(|q| q.key) != Some(key) {
-                    self.playing =
-                        play_audio(key, &overs, &earlier).and_then(|a| Playing::new(key, a));
+                    self.playing = play_audio(key, &overs, &earlier, &alerts)
+                        .and_then(|a| Playing::new(key, a));
                     self.fade.gain = 0.0;
                 }
                 let ended = match &mut self.playing {
