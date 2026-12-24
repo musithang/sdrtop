@@ -81,7 +81,7 @@ fn ink(a: &Alert, now: i64, theme: &crate::Theme) -> Style {
         _ if !a.holds(now) => theme.value,
         Some("warning" | "emergency") => theme.status_crit,
         Some("watch") => theme.status_warn,
-        Some(_) => theme.value_hi,
+        Some(_) => theme.value,
     })
 }
 
@@ -380,6 +380,24 @@ mod tests {
             .begin(3, 162_475_000, again.heard_s, again.message, 1);
         let t = screen(&m);
         assert!(t.contains("4,6") && !t.contains("+2"), "{t}");
+    }
+
+    /// A test in force asks nothing of anyone, and must not look like a
+    /// watch.
+    #[test]
+    fn a_test_is_as_quiet_as_a_message_whose_time_is_up() {
+        let (m, u) = (warned(), ui(191, 41));
+        let r = readings(&View::new(&m, &u)).readings;
+        let theme = crate::Theme::sdr();
+        let of = |event: &str| {
+            let is = |a: &&Alert| a.header.value().is_some_and(|h| h.event == event);
+            let a = r.alerts.iter().find(is).unwrap();
+            let sent = *a.header.value().unwrap().issued_unix_ms.value().unwrap();
+            ink(a, sent + 60_000, &theme).fg
+        };
+        assert_eq!(of("RWT"), Some(theme.value));
+        assert_eq!(of("TOA"), Some(theme.status_warn));
+        assert_eq!(of("TOR"), Some(theme.status_crit));
     }
 
     #[test]

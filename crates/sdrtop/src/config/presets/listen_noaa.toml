@@ -3,8 +3,8 @@
 
 section = "listen_weather"
 slot    = 1
-title   = "Seven channels"
-blurb   = "NOAA Weather Radio, 162.400 to 162.550 MHz, all at once"
+title   = "NOAA Weather Radio"
+blurb   = "United States: seven channels, 162.400 to 162.550 MHz, all at once"
 about   = "The National Weather Service's stations never stop, so all seven channels are measured together: how strong each is, how that moved in ten minutes and over the hour, and a waterfall of the lot. Every channel is listened to for alerts, and the message after one is kept to play again. It opens on the strongest. The name beside a channel is the nearest transmitter on NOAA's list, never something heard."
 band    = "noaa"
 mouse   = true

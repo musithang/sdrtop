@@ -410,7 +410,7 @@ better. NOW says `lower side` or `upper side` when it is leaning on one. It
 is the knob I used to turn by hand on a real receiver, except this one turns
 for every pitch at once and does not get bored.
 
-### Weather radio: seven channels at once
+### NOAA Weather Radio: seven channels at once
 
 NOAA Weather Radio (Radio, then Weather radio) is the National Weather
 Service reading the forecast out loud, all day, all over the United States,

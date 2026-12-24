@@ -473,11 +473,11 @@ screen. No two views share a title, and none is called what its group is.
 |-----|-------|--------|--------------|
 | `1` | VHF channels | `listen_marine` | The kitchen radio on the maritime channels, opening on 16 |
 
-**Radio › Weather radio** ([the keys](keys.md#weather-radio-seven-channels-at-once))
+**Radio › Weather radio** ([the keys](keys.md#noaa-weather-radio-seven-channels-at-once))
 
 | Key | Title | Preset | What's in it |
 |-----|-------|--------|--------------|
-| `1` | Seven channels | `listen_noaa` | NOAA Weather Radio, for the United States: the channel you hear and the transmitter it likely is · all seven channels at once, each with its level, how it moved, its last hour and its waterfall · a map of the transmitters round you, on a terminal of 180 columns or more · the alerts heard on any channel, each with its message to play again, a warning in force on top |
+| `1` | NOAA Weather Radio | `listen_noaa` | For the United States: the channel you hear and the transmitter it likely is · all seven channels at once, each with its level, how it moved, its last hour and its waterfall · a map of the transmitters round you, on a terminal of 180 columns or more · the alerts heard on any channel, each with its message to play again, a warning in force on top |
 
 **Radio › Shortwave** ([the keys](keys.md#shortwave-the-broadcasters))
 

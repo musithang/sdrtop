@@ -1283,7 +1283,7 @@ mod tests {
             active_preset: "listen_noaa".to_string(),
             screen_cols: 120,
             section: "listen_weather".to_string(),
-            scope: slots(&[("listen_noaa", "Seven channels")]),
+            scope: slots(&[("listen_noaa", "NOAA Weather Radio")]),
             noaa_screen: true,
             noaa_span_s: 600,
             ..crate::ui::UiState::default()
