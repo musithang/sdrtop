@@ -12,6 +12,7 @@
 //! carrier figures are taken only from frames with a carrier, held through a
 //! gap of up to a second, and refused after that.
 
+use std::collections::VecDeque;
 use std::time::Instant;
 
 use crate::signal::ballistics::{Ballistic, Settled, Shown, READOUT, SETTLE};
@@ -31,6 +32,8 @@ pub(super) struct CarrierPacing {
     /// When a frame last fed the needles.
     acpr_heard: Option<Instant>,
     verdict: Settled<Verdict>,
+    /// What each carrier frame of the last [`SETTLE`] was judged.
+    judged: VecDeque<(Instant, Verdict)>,
     /// Peak over noise, occupied bandwidth and adjacent level at the last tick.
     figures: Option<(f32, u64, f32)>,
     /// The needles' levels at the last tick: their digits. Taken four times
@@ -55,6 +58,7 @@ impl CarrierPacing {
             offset_hz: None,
             acpr_heard: None,
             verdict: Settled::new(),
+            judged: VecDeque::new(),
             figures: None,
             digits: [None, None],
             digits_at: None,
@@ -76,6 +80,21 @@ impl CarrierPacing {
         self.offset_hz
     }
 
+    /// What most carrier frames of the last [`SETTLE`] were judged, `latest`
+    /// among them. A weak station's peak scatters some 8 dB from frame to
+    /// frame, so on the line between two verdicts no frame's own ever holds.
+    fn mostly(&mut self, latest: Verdict, now: Instant) -> Verdict {
+        self.judged
+            .retain(|(t, _)| now.saturating_duration_since(*t) <= SETTLE);
+        self.judged.push_back((now, latest));
+        let count = |kind| self.judged.iter().filter(|(_, v)| *v == kind).count();
+        // Of two equal ones the later here, the more careful.
+        [Verdict::Clean, Verdict::Splatter, Verdict::Weak]
+            .into_iter()
+            .max_by_key(|kind| count(*kind))
+            .unwrap_or(latest)
+    }
+
     /// One frame's reading at `now`, with the class held for the badge; the
     /// carrier figures to show.
     pub(super) fn update(
@@ -90,7 +109,8 @@ impl CarrierPacing {
             r.acpr_lower_db,
             r.acpr_upper_db,
         );
-        let verdict = self.verdict.update(judged, now);
+        let mostly = judged.map(|v| self.mostly(v, now));
+        let verdict = self.verdict.update(mostly, now);
         if judged.is_some() {
             self.heard = Some(now);
         }
@@ -312,6 +332,34 @@ mod tests {
             called.iter().all(|(t, v)| (*v == weak) == (*t >= 4_000)),
             "{called:?}"
         );
+    }
+
+    /// **A station on the line between two verdicts gets one.** A weak one as
+    /// it was measured on the air, ten times a second, 17 to 25 dB over the
+    /// noise with the line at 20: judged within a second and a half, and
+    /// judged from then on.
+    #[test]
+    fn a_station_on_the_line_is_judged() {
+        let measured = [
+            21.2, 21.8, 23.1, 21.0, 22.2, 21.0, 23.6, 20.6, 24.5, 21.1, 18.4, 20.2, 17.3, 20.0,
+            22.3, 17.9, 19.4, 20.5, 21.0, 23.0, 17.5, 19.5, 18.5, 20.0, 21.4, 21.5, 22.2, 23.2,
+            20.1, 20.7, 21.0, 23.6, 21.2, 22.5, 21.7, 20.4, 18.8, 19.7, 21.1, 19.2, 20.8, 19.3,
+            21.9, 19.1, 17.7, 20.7, 18.6, 17.6, 18.5, 19.3, 18.9, 19.8, 19.1, 17.6, 20.6, 19.1,
+        ];
+        let t0 = Instant::now();
+        let mut p = CarrierPacing::new();
+        let shown: Vec<_> = (0u64..)
+            .zip(measured)
+            .map(|(i, snr)| {
+                let now = t0 + Duration::from_millis(100 * i);
+                p.update(&carrier(snr), Modulation::Wfm, now)
+                    .unwrap()
+                    .verdict
+            })
+            .collect();
+        assert!(shown[15..].iter().all(Option::is_some), "{shown:?}");
+        let changes = shown[15..].windows(2).filter(|w| w[0] != w[1]).count();
+        assert!(changes <= 1, "{shown:?}");
     }
 
     /// **The adjacent-channel bars are averaged, not peak-caught.** A ratio

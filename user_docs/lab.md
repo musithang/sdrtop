@@ -482,9 +482,10 @@ about 0 dB, and the occupied bandwidth is noise spread over the whole span. So
 these come only from frames with a carrier in them and are held through a gap of
 up to a second; after a second of nothing they are dashes and the verdict says
 `NO SIGNAL`. While they are being held the verdict card says for how long
-(`held 0.8 s`). The verdict also holds a second before it changes its mind, and a
-carrier heard for less than that reads `◌ CARRIER HEARD` while it is judged. The
-card keeps one height whatever it says, so nothing above it moves. A
+(`held 0.8 s`). The verdict is what most of the last second's frames say, so a
+station right on the line gets one too. It also holds a second before it changes
+its mind, and a carrier heard for less than that reads `◌ CARRIER HEARD` while it
+is judged. The card keeps one height whatever it says, so nothing above it moves. A
 walkie-talkie keying up does not get a new diagnosis every time it takes a breath.
 
 **Radio headline.** Peak-to-noise in dB with a status lamp, and the classifier's
