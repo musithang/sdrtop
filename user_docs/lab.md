@@ -544,8 +544,11 @@ regulatory mask: no limit is being asserted, the bar just shows the measurement.
 versus peaky" proxy the RF bench shows.
 
 **Verdict.** A plain-language read of the four zones above: modulation, SNR, ACPR
-and occupied bandwidth. Rule-based and nothing more. There is no model here and no
-demodulation; it is a sentence describing numbers that are already on the panel.
+and occupied bandwidth. Rule-based and nothing more. `ADJACENT SPLATTER` needs
+something next door that stands 10 dB over the noise. Beside a weak station there
+is usually only noise, the ACPR then says how weak the station is, and the verdict
+says `No more than noise beside it`. There is no model here and no demodulation; it
+is a sentence describing numbers that are already on the panel.
 
 ### About occupied bandwidth
 

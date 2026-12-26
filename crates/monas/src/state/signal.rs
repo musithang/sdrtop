@@ -62,6 +62,11 @@ pub const VERDICT_CLEAN_SNR_DB: f32 = 20.0;
 /// regulatory mask.
 pub const VERDICT_ACPR_CONCERN_DB: f32 = -20.0;
 
+/// How far an adjacent band stands over the noise before a poor ratio to it is
+/// anybody's splatter: what the carrier itself needs to be called one. Beside a
+/// weak station the ratio is to the noise, and says how weak the station is.
+pub const VERDICT_ADJACENT_PRESENT_DB: f32 = 10.0;
+
 /// The bottom of the adjacent-channel scale: an ACPR this far down or further
 /// reads as a clean, empty bar, and the bar's needle comes to rest here. The
 /// gauge's own display range, not a regulatory mask.
@@ -79,6 +84,9 @@ pub enum Verdict {
     Weak,
     /// Strong, with an adjacent-channel ratio past [`VERDICT_ACPR_CONCERN_DB`].
     Splatter,
+    /// Strong, with the same poor ratio, but to channels that hold no more
+    /// than noise.
+    NoiseBeside,
     /// Strong and well separated.
     Clean,
 }
@@ -86,12 +94,14 @@ pub enum Verdict {
 /// Judge one frame's carrier, or `None` when there is none to judge: no class,
 /// or under the classifier's own presence gate. The class only gates; the kind
 /// is the same whatever it is. The adjacent-channel ratio counts only when
-/// both sides were measured.
+/// both sides were measured, and is splatter only when the louder side stands
+/// over the noise.
 pub fn judge(
     modulation: Modulation,
     snr_db: f32,
     acpr_lower_db: f32,
     acpr_upper_db: f32,
+    adj_over_noise_db: f32,
 ) -> Option<Verdict> {
     if !modulation.is_known() || snr_db < CLASSIFY_MIN_SNR_DB {
         return None;
@@ -102,7 +112,11 @@ pub fn judge(
     let worst = (acpr_lower_db.is_finite() && acpr_upper_db.is_finite())
         .then(|| acpr_lower_db.max(acpr_upper_db));
     if worst.is_some_and(|w| w > VERDICT_ACPR_CONCERN_DB) {
-        return Some(Verdict::Splatter);
+        return Some(if adj_over_noise_db >= VERDICT_ADJACENT_PRESENT_DB {
+            Verdict::Splatter
+        } else {
+            Verdict::NoiseBeside
+        });
     }
     Some(Verdict::Clean)
 }
@@ -334,28 +348,39 @@ mod tests {
 
     #[test]
     fn nothing_is_judged_without_a_carrier() {
-        assert_eq!(judge(Modulation::Unknown, 40.0, -40.0, -40.0), None);
-        assert_eq!(judge(Modulation::Wfm, 5.0, -40.0, -40.0), None);
+        assert_eq!(judge(Modulation::Unknown, 40.0, -40.0, -40.0, 3.0), None);
+        assert_eq!(judge(Modulation::Wfm, 5.0, -40.0, -40.0, 3.0), None);
     }
 
     #[test]
     fn a_carrier_under_the_clean_threshold_is_weak() {
         let w = Modulation::Wfm;
-        assert_eq!(judge(w, 15.0, -40.0, -40.0), Some(Verdict::Weak));
+        assert_eq!(judge(w, 15.0, -40.0, -40.0, 3.0), Some(Verdict::Weak));
     }
 
     #[test]
     fn a_strong_carrier_with_a_poor_adjacent_ratio_splatters() {
         let w = Modulation::Wfm;
-        assert_eq!(judge(w, 40.0, -10.0, -40.0), Some(Verdict::Splatter));
-        assert_eq!(judge(w, 43.7, -38.0, -41.0), Some(Verdict::Clean));
+        assert_eq!(judge(w, 40.0, -10.0, -40.0, 28.0), Some(Verdict::Splatter));
+        assert_eq!(judge(w, 43.7, -38.0, -41.0, 12.0), Some(Verdict::Clean));
+    }
+
+    /// 90.3 MHz as measured: 26 dB over the noise, -14 dB to channels that
+    /// stand 5 dB over it, which is noise.
+    #[test]
+    fn a_poor_ratio_to_noise_is_not_splatter() {
+        let w = Modulation::Wfm;
+        assert_eq!(
+            judge(w, 25.7, -15.0, -13.9, 4.7),
+            Some(Verdict::NoiseBeside)
+        );
     }
 
     #[test]
     fn half_an_adjacent_pair_is_no_ratio() {
         let n = Modulation::Nfm;
         for (lo, hi) in [(f32::NEG_INFINITY, -10.0), (-10.0, f32::NEG_INFINITY)] {
-            assert_eq!(judge(n, 30.0, lo, hi), Some(Verdict::Clean));
+            assert_eq!(judge(n, 30.0, lo, hi, 20.0), Some(Verdict::Clean));
         }
     }
 

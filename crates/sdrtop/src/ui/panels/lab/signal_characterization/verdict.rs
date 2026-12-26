@@ -120,6 +120,13 @@ pub(crate) fn verdict(carrier: Option<&Carrier>) -> (VerdictLevel, String, Strin
                 detail,
             )
         }
+        Verdict::NoiseBeside => (
+            VerdictLevel::Clean,
+            format!("CLEAN {class_sp}SIGNAL"),
+            format!(
+                "Strong {class_sp}carrier \u{2014} {snr_db:.0} dB above noise, {obw_str} occupied. No more than noise beside it."
+            ),
+        ),
         Verdict::Clean => {
             let acpr_note = match acpr {
                 Some((l, u)) => format!(", ACPR {l:.0}/{u:.0} dB"),
@@ -156,7 +163,7 @@ pub(crate) fn steady(
         adj_carrier_dbfs: -80.0,
         acpr_lower: shown(acpr_lower_db),
         acpr_upper: shown(acpr_upper_db),
-        verdict: crate::state::judge(modulation, snr_db, acpr_lower_db, acpr_upper_db),
+        verdict: crate::state::judge(modulation, snr_db, acpr_lower_db, acpr_upper_db, 20.0),
         modulation,
         heard: std::time::Instant::now(),
     }
@@ -243,6 +250,19 @@ mod tests {
         assert_eq!(level, VerdictLevel::Caution);
         assert!(headline.contains("SPLATTER"));
         assert!(detail.contains("-10 dB"));
+    }
+
+    /// A poor ratio to plain noise blames nobody, and claims no separation
+    /// that was not measured either.
+    #[test]
+    fn noise_beside_a_carrier_is_not_its_splatter() {
+        let mut c = steady(Modulation::Wfm, 27.3, -15.9, -14.7, 63_400);
+        c.verdict = Some(Verdict::NoiseBeside);
+        let (level, headline, detail) = verdict(Some(&c));
+        assert_eq!(level, VerdictLevel::Clean);
+        assert_eq!(headline, "CLEAN WFM SIGNAL");
+        assert!(detail.contains("No more than noise beside it"), "{detail}");
+        assert!(!detail.contains("separated"), "{detail}");
     }
 
     #[test]

@@ -110,6 +110,10 @@ pub struct Reading {
     pub acpr_lower_db: f32,
     pub acpr_upper_db: f32,
     pub adj_carrier_dbfs: f32,
+    /// How far that band's power stands over the noise floor's in as many bins,
+    /// dB. The floor is of the quietest bins, so plain noise reads about 3.
+    /// Minus infinity where the band was not measured.
+    pub adj_over_noise_db: f32,
 }
 
 /// The analysis pass. Fills `linear` from `smoothed` and returns the readings.
@@ -139,6 +143,9 @@ pub fn measure(
             f32::NEG_INFINITY,
             f32::NEG_INFINITY,
         ));
+    let bin_hz = sample_rate / linear.len().max(1) as f64;
+    let band_bins = (c.occupied_bw_hz as f64 / bin_hz).max(1.0) as f32;
+    let adj_over_noise_db = adj_carrier_dbfs - (noise_floor + 10.0 * band_bins.log10());
 
     Reading {
         noise_floor,
@@ -150,12 +157,47 @@ pub fn measure(
         acpr_lower_db,
         acpr_upper_db,
         adj_carrier_dbfs,
+        adj_over_noise_db,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The adjacent band over the noise: a few dB where there is only noise,
+    /// however poor the ratio to a weak carrier, and its real height where
+    /// something is there.
+    #[test]
+    fn the_adjacent_band_is_measured_over_the_noise() {
+        // 2 Msps in 2000 bins of 1 kHz: a carrier 100 kHz wide, 25 dB up, on
+        // noise that scatters by 6 dB.
+        let mut bins: Vec<f32> = (0..2000).map(|i| -100.0 + (i % 7) as f32).collect();
+        bins[950..1050].fill(-75.0);
+        let read = |bins: &[f32]| {
+            let (mut linear, mut scratch) = (vec![0.0; 2000], vec![0.0; 2000]);
+            measure(bins, &mut linear, &mut scratch, 2_000_000.0)
+        };
+        let r = read(&bins);
+        assert!(
+            (0.0..6.0).contains(&r.adj_over_noise_db),
+            "{}",
+            r.adj_over_noise_db
+        );
+        bins[1150..1250].fill(-80.0);
+        let r = read(&bins);
+        assert!(
+            (r.adj_over_noise_db - 20.0).abs() < 1.0,
+            "{}",
+            r.adj_over_noise_db
+        );
+        // 150 kHz wide in a 500 kHz capture, no room for a band on either
+        // side: not measured.
+        bins[700..1300].fill(-75.0);
+        let (mut linear, mut scratch) = (vec![0.0; 2000], vec![0.0; 2000]);
+        let r = measure(&bins, &mut linear, &mut scratch, 500_000.0);
+        assert_eq!(r.adj_over_noise_db, f32::NEG_INFINITY);
+    }
 
     /// The floor is the *quietest tenth*, not the whole span's mean and not half
     /// of it. On a graded spectrum those three give different answers, which is

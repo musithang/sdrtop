@@ -89,10 +89,15 @@ impl CarrierPacing {
         self.judged.push_back((now, latest));
         let count = |kind| self.judged.iter().filter(|(_, v)| *v == kind).count();
         // Of two equal ones the later here, the more careful.
-        [Verdict::Clean, Verdict::Splatter, Verdict::Weak]
-            .into_iter()
-            .max_by_key(|kind| count(*kind))
-            .unwrap_or(latest)
+        [
+            Verdict::Clean,
+            Verdict::NoiseBeside,
+            Verdict::Splatter,
+            Verdict::Weak,
+        ]
+        .into_iter()
+        .max_by_key(|kind| count(*kind))
+        .unwrap_or(latest)
     }
 
     /// One frame's reading at `now`, with the class held for the badge; the
@@ -108,6 +113,7 @@ impl CarrierPacing {
             r.peak_to_nf_db,
             r.acpr_lower_db,
             r.acpr_upper_db,
+            r.adj_over_noise_db,
         );
         let mostly = judged.map(|v| self.mostly(v, now));
         let verdict = self.verdict.update(mostly, now);
@@ -223,6 +229,7 @@ mod tests {
             acpr_lower_db: -40.0,
             acpr_upper_db: -42.0,
             adj_carrier_dbfs: -80.0,
+            adj_over_noise_db: 10.0,
         }
     }
 
@@ -238,6 +245,7 @@ mod tests {
             acpr_lower_db: -0.4,
             acpr_upper_db: 0.3,
             adj_carrier_dbfs: -70.0,
+            adj_over_noise_db: 3.0,
         }
     }
 
