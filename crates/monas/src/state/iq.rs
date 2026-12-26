@@ -83,42 +83,6 @@ impl IqCalState {
     }
 }
 
-#[cfg(test)]
-mod cal_tests {
-    use super::*;
-
-    #[test]
-    fn default_is_identity() {
-        let c = IqCalState::default();
-        assert!(!c.correcting());
-        assert_eq!(c.apply(12.0, -7.0), (12.0, -7.0));
-    }
-
-    #[test]
-    fn dc_block_subtracts_dc_only() {
-        let c = IqCalState {
-            dc_block_on: true,
-            dc_i_raw: 5.0,
-            dc_q_raw: -3.0,
-            ..IqCalState::default()
-        };
-        assert!(c.correcting());
-        assert_eq!(c.apply(10.0, 0.0), (5.0, 3.0)); // i-5, q-(-3)
-    }
-
-    #[test]
-    fn cal_applied_runs_q_matrix_after_dc() {
-        let c = IqCalState {
-            cal_applied: true,
-            c_qi: -0.5,
-            c_qq: 2.0,
-            ..IqCalState::default()
-        };
-        // I passes through; Q_out = c_qi·I + c_qq·Q (DC is zero here).
-        assert_eq!(c.apply(4.0, 1.0), (4.0, -0.5 * 4.0 + 2.0 * 1.0));
-    }
-}
-
 #[derive(Clone)]
 pub struct IqState {
     pub iq_imbalance_db: f32,
@@ -191,5 +155,41 @@ impl IqState {
             -120.0
         };
         (((db + OUTER_OVER_RMS_DB) / OUTER_STEP_DB).ceil() * OUTER_STEP_DB).min(0.0)
+    }
+}
+
+#[cfg(test)]
+mod cal_tests {
+    use super::*;
+
+    #[test]
+    fn default_is_identity() {
+        let c = IqCalState::default();
+        assert!(!c.correcting());
+        assert_eq!(c.apply(12.0, -7.0), (12.0, -7.0));
+    }
+
+    #[test]
+    fn dc_block_subtracts_dc_only() {
+        let c = IqCalState {
+            dc_block_on: true,
+            dc_i_raw: 5.0,
+            dc_q_raw: -3.0,
+            ..IqCalState::default()
+        };
+        assert!(c.correcting());
+        assert_eq!(c.apply(10.0, 0.0), (5.0, 3.0)); // i-5, q-(-3)
+    }
+
+    #[test]
+    fn cal_applied_runs_q_matrix_after_dc() {
+        let c = IqCalState {
+            cal_applied: true,
+            c_qi: -0.5,
+            c_qq: 2.0,
+            ..IqCalState::default()
+        };
+        // I passes through; Q_out = c_qi·I + c_qq·Q (DC is zero here).
+        assert_eq!(c.apply(4.0, 1.0), (4.0, -0.5 * 4.0 + 2.0 * 1.0));
     }
 }

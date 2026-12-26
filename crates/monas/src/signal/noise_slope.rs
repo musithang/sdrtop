@@ -349,7 +349,7 @@ impl GainSweep {
             .collect();
         let (first, last) = (kept.first()?, kept.last()?);
         let span = (last.gain_db - first.gain_db) as f32;
-        (span.abs() > f32::EPSILON).then(|| (last.noise_dbfs - first.noise_dbfs) / span)
+        (span.abs() > f32::EPSILON).then_some((last.noise_dbfs - first.noise_dbfs) / span)
     }
 
     fn knee(&self) -> Option<f64> {

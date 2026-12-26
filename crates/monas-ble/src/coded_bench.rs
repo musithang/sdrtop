@@ -130,7 +130,7 @@ fn crossing(curve: &[(f64, f64)]) -> Option<f64> {
     curve.windows(2).find_map(|w| {
         let ((x0, y0), (x1, y1)) = (w[0], w[1]);
         (y0 >= PER_REFERENCE && y1 < PER_REFERENCE)
-            .then(|| x0 + (y0 - PER_REFERENCE) / (y0 - y1) * (x1 - x0))
+            .then_some(x0 + (y0 - PER_REFERENCE) / (y0 - y1) * (x1 - x0))
     })
 }
 

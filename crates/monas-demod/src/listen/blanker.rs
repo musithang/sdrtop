@@ -162,7 +162,7 @@ impl Blanker {
     /// The share of the samples given out that were cut, since the last
     /// call; None before any were given out.
     pub fn take_share(&mut self) -> Option<f64> {
-        let share = (self.seen > 0).then(|| self.cut as f64 / self.seen as f64);
+        let share = (self.seen > 0).then_some(self.cut as f64 / self.seen as f64);
         self.cut = 0;
         self.seen = 0;
         share

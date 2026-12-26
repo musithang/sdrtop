@@ -492,7 +492,7 @@ fn osd_by(by: &[f32; N], llr: &[f32; N], hard: &Bits, order: u8) -> Option<(Bits
         }
     }
     let (d, bits, ord) = best?;
-    (total > 0.0).then(|| (bits, ord, d / total))
+    (total > 0.0).then_some((bits, ord, d / total))
 }
 
 #[cfg(test)]

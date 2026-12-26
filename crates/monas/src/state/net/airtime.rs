@@ -243,7 +243,7 @@ impl LedgerRow {
     /// The airtime a frame stated, over the frames that stated one; `None`
     /// where none did.
     pub fn mean_us(&self) -> Option<f64> {
-        (self.stated > 0).then(|| self.air_us / self.stated as f64)
+        (self.stated > 0).then_some(self.air_us / self.stated as f64)
     }
 }
 

@@ -271,7 +271,7 @@ fn nanoseconds_per_tick() -> Option<f64> {
     let mut base = MachTimebase { numer: 0, denom: 0 };
     // SAFETY: fills the two fields of `base` and nothing else.
     let kr = unsafe { mach_timebase_info(&raw mut base) };
-    (kr == KERN_SUCCESS && base.denom != 0).then(|| f64::from(base.numer) / f64::from(base.denom))
+    (kr == KERN_SUCCESS && base.denom != 0).then_some(f64::from(base.numer) / f64::from(base.denom))
 }
 
 /// The process's arguments, as `KERN_PROCARGS2` lists them.

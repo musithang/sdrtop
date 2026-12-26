@@ -113,7 +113,7 @@ impl Sides {
     /// upper was left out, toward one when the lower was. None before a
     /// frame was heard.
     pub fn take_upper_share(&mut self) -> Option<f64> {
-        let share = (self.heard > 0.0).then(|| self.upper_heard / self.heard);
+        let share = (self.heard > 0.0).then_some(self.upper_heard / self.heard);
         self.upper_heard = 0.0;
         self.heard = 0.0;
         share

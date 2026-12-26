@@ -152,7 +152,7 @@ impl Spectrogram {
                 symbols += 1;
             }
         }
-        (symbols >= COSTAS.len() && all > on).then(|| on / ((all - on) / 7.0))
+        (symbols >= COSTAS.len() && all > on).then_some(on / ((all - on) / 7.0))
     }
 }
 

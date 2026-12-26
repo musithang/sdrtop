@@ -862,7 +862,7 @@ fn knobs(state: &crate::ui::View<'_>, theme: &crate::Theme) -> Vec<Knob> {
     }
     for (i, spec) in gm.stages().iter().enumerate() {
         let (lo, hi) = spec.db_range_at(state.radio.frequency);
-        let along = |db: f64| (hi > lo).then(|| (db - lo) / (hi - lo));
+        let along = |db: f64| (hi > lo).then_some((db - lo) / (hi - lo));
         let (frac, text) = match state.stage_reading(i) {
             Some(StageReading::Db(db)) => (along(db), format!("{db:.0} dB")),
             Some(StageReading::Auto(db)) => (db.and_then(along), "AGC".to_string()),

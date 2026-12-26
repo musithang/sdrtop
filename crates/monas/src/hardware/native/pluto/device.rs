@@ -164,7 +164,7 @@ impl PlutoDevice {
         }
 
         let mut notes = Vec::new();
-        let state = tx::read_state(&mut c).map_err(&refuse)?;
+        let state = tx::read_state(&mut c).map_err(refuse)?;
         match tx::assess(&state) {
             Finding::Silent => notes.push(
                 "PlutoSky: the transmitter was already silent (TX LO powered down, both \

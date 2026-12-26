@@ -761,7 +761,7 @@ impl Session {
         }
         l.heard = heard;
         l.output.taken = count.taken;
-        l.output.latency_s = count.taken.then(|| count.fill as f64 / RATE_HZ);
+        l.output.latency_s = count.taken.then_some(count.fill as f64 / RATE_HZ);
         l.output.clock = self.clock.clock().filter(|_| count.taken);
         l.output.underruns = count.underruns;
         l.output.overruns = count.overruns;

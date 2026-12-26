@@ -156,7 +156,7 @@ pub struct CellTally {
 impl CellTally {
     /// The fraction of windows busy, or `None` where nobody looked.
     pub fn duty(&self) -> Option<f64> {
-        (self.windows > 0).then(|| self.busy / self.windows as f64)
+        (self.windows > 0).then_some(self.busy / self.windows as f64)
     }
 
     /// The mean power in dBFS, or `None` where nobody looked.

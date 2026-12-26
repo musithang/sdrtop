@@ -131,7 +131,7 @@ pub fn suite_readings_from(bits: &[bool], readings: &BitReadings) -> Option<(Vec
             .iter()
             .filter(|(b, _)| *b == one)
             .fold((0.0, 0usize), |(s, c), (_, m)| (s + m, c + 1));
-        (count > 0).then(|| sum / count as f64)
+        (count > 0).then_some(sum / count as f64)
     };
     let centre = (side(true)? + side(false)?) / 2.0;
     // Towards the bit's own side of the carrier, signed.

@@ -490,7 +490,7 @@ impl Line {
     /// `None` until there are two distinct points to draw a line through.
     fn slope(&self) -> Option<f64> {
         let d = self.n * self.sxx - self.sx * self.sx;
-        (self.n >= 2.0 && d > 0.0).then(|| (self.n * self.sxy - self.sx * self.sy) / d)
+        (self.n >= 2.0 && d > 0.0).then_some((self.n * self.sxy - self.sx * self.sy) / d)
     }
 }
 
@@ -518,7 +518,7 @@ fn word_spread(bits: &[(bool, f64)], stats: &Stats) -> f64 {
 }
 
 fn mean((sum, _, n): (f64, f64, u64)) -> Option<f64> {
-    (n > 0).then(|| sum / n as f64)
+    (n > 0).then_some(sum / n as f64)
 }
 
 fn spread((sum, sq, n): (f64, f64, u64)) -> Option<f64> {
