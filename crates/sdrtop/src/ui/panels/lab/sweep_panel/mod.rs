@@ -3,7 +3,7 @@
 
 //! `sweep_panel` - the frequency-scanner display for the `lab_sweep` preset.
 //!
-//! The latest completed `SweepFrame` as a braille envelope over the swept band,
+//! The latest completed `SweepFrame` as an envelope over the swept band,
 //! with a level gutter, a frequency axis, a band-plan row and a status line. The
 //! cursor and the peak/mean toggle come from the panel's focus mode.
 //!
@@ -39,7 +39,7 @@ use ratatui::{
 use crate::ui::panel::{Panel, PanelChrome};
 
 use envelope::Envelope;
-use scale::{Gradient, AXIS_W};
+use scale::AXIS_W;
 
 pub struct SweepPanel;
 
@@ -153,21 +153,24 @@ impl Panel for SweepPanel {
             } else {
                 (scale::Y_MIN, scale::Y_MAX)
             };
-        let env = Envelope::project(frame, plot_w, sw.show_peak, y_min, y_max);
+        let pixels = state
+            .canvas()
+            .filter(|c| c.paper().is_some())
+            .and_then(|c| c.offers(canvas, f.area()))
+            .map(|(wide, _)| plot_w * usize::from(wide));
+        let env = Envelope::project(frame, plot_w, pixels, sw.show_peak, y_min, y_max);
         let cursor = sw
             .cursor_frac
             .map(|frac| (scale::cursor_x(frac, env.len()), theme.value_hi));
 
         axes::draw_gutter(f, gutter, plot_h, y_min, y_max, theme);
-        trace::draw(
-            f,
-            canvas,
-            env.body.clone(),
-            Gradient::new(plot_h, y_min, y_max, theme),
+        let trace = trace::Trace {
+            body: &env.body,
             cursor,
             y_min,
             y_max,
-        );
+        };
+        trace.draw(f, canvas, state.canvas(), theme);
         axes::draw_frequency(f, rows[1], frame.start_hz, frame.stop_hz, plot_w, theme);
         f.render_widget(
             Paragraph::new(bands::line(frame.start_hz, frame.stop_hz, plot_w, theme)),
@@ -260,6 +263,17 @@ mod tests {
                 out.join("\n")
             );
         }
+    }
+
+    /// Where the terminal draws pictures the sweep is one.
+    #[test]
+    fn where_the_terminal_draws_pictures_the_sweep_is_one() {
+        let mut m = swept();
+        m.sweep.cursor_frac = Some(0.5);
+        let (buf, places) = crate::ui::fixture::on_canvas(SweepPanel, 90, 14, &m);
+        assert_eq!(places, [Rect::new(1 + AXIS_W, 1, 88 - AXIS_W, 9)]);
+        let empty = places[0].positions().all(|at| buf[at].symbol() == " ");
+        assert!(empty, "characters drawn on the picture");
     }
 
     /// A sweep with no completed frame yet must not render a plot of nothing.

@@ -39,6 +39,8 @@ struct Shown {
     /// Whether text went from over it, which leaves the text there until a
     /// picture is sent again.
     torn: bool,
+    /// What its panel wrote on it, where that goes with it.
+    labels: Option<Vec<buffer::Cell>>,
 }
 
 /// A picture of the frame being drawn. No bytes: the one on the screen stays.
@@ -46,6 +48,9 @@ struct Placed {
     area: Rect,
     version: u64,
     bytes: Option<Vec<u8>>,
+    /// Whether it stays although there is another to be shown by now.
+    late: bool,
+    labels: Option<Vec<buffer::Cell>>,
 }
 
 struct Pictures {
@@ -137,6 +142,19 @@ impl Canvas {
         cell.err()
     }
 
+    /// The colour behind the terminal's text, for a picture that is mostly
+    /// that. `None` where the terminal did not say: such a picture would have
+    /// a box around it.
+    pub fn paper(&self) -> Option<[u8; 3]> {
+        self.said.paper()
+    }
+
+    /// Whether the picture is seen through this cell, nothing having been
+    /// written on it.
+    pub fn seen_through(cell: &buffer::Cell) -> bool {
+        *cell == hole()
+    }
+
     /// The size of a cell in pixels where a picture over `area` of a screen
     /// of `screen` would be drawn, `None` where characters are.
     pub fn offers(&self, area: Rect, screen: Rect) -> Option<(u16, u16)> {
@@ -189,8 +207,30 @@ impl Canvas {
             area,
             version: kept.unwrap_or(version),
             bytes,
+            late: kept.is_some_and(|v| v != version),
+            labels: None,
         });
         true
+    }
+
+    /// The panel has written its labels on the picture in `area`. Labels that
+    /// move with what the picture shows wait for it: while an older one is
+    /// kept, the ones that came with that are put back.
+    pub fn labelled(&self, buf: &mut Buffer, area: Rect) {
+        let p = &mut *self.pictures.borrow_mut();
+        let Some(placed) = p.placed.iter_mut().find(|x| x.area == area) else {
+            return;
+        };
+        let shown = p.shown.iter().find(|s| s.area == area);
+        if let Some(then) = shown
+            .and_then(|s| s.labels.as_ref())
+            .filter(|_| placed.late)
+        {
+            for (at, cell) in area.positions().zip(then) {
+                buf[at] = cell.clone();
+            }
+        }
+        placed.labels = Some(area.positions().map(|at| buf[at].clone()).collect());
     }
 
     /// After everything is drawn and before ratatui writes the text: send the
@@ -211,6 +251,8 @@ impl Canvas {
             area,
             version,
             bytes,
+            labels,
+            ..
         } in p.placed.drain(..)
         {
             let covered: Vec<bool> = area.positions().map(|at| buf[at] != hole()).collect();
@@ -235,6 +277,7 @@ impl Canvas {
                 version,
                 covered,
                 torn,
+                labels,
             });
         }
         if sending {
@@ -471,6 +514,40 @@ mod tests {
         d.frame(Some((PLACE, 2)), label("2s", 9, 2));
         assert_eq!(d.drawn.get(), 1);
         assert_eq!(&d.glass.row(2)[2..12], "#######2s#");
+    }
+
+    /// A label that moves with the picture moves when the picture does, and
+    /// not before, which would leave it in two places.
+    #[test]
+    fn labels_that_go_with_a_picture_wait_for_it() {
+        let d = Desk::new(Duration::from_secs(3600));
+        let frame = |version: u64, x: u16, text: &str| {
+            let mut buf = Buffer::empty(Rect::new(0, 0, WIDE, HIGH));
+            d.canvas.begin(true, Some(Desk::window()));
+            d.canvas.take(&mut buf, PLACE, version, |w, h| {
+                Picture::new(w, h, vec![[9, 9, 9]])
+            });
+            buf.set_string(x, 2, text, ratatui::style::Style::default());
+            d.canvas.labelled(&mut buf, PLACE);
+            d.canvas.send(&mut buf).unwrap();
+            let row = PLACE.x..PLACE.right();
+            row.map(|x| buf[(x, 2)].symbol().to_string())
+                .collect::<String>()
+        };
+        assert_eq!(frame(1, 4, "A"), "  A       ");
+        assert_eq!(frame(2, 5, "B"), "  A       ", "ahead of its picture");
+        assert_eq!(frame(3, 6, "C"), "  A       ", "ahead of its picture");
+        // The picture it goes with is there: what else changed is shown.
+        assert_eq!(frame(1, 4, "D"), "  D       ");
+        d.canvas.pictures.borrow_mut().next = None;
+        let mut buf = Buffer::empty(Rect::new(0, 0, WIDE, HIGH));
+        d.canvas.begin(true, Some(Desk::window()));
+        d.canvas
+            .take(&mut buf, PLACE, 4, |w, h| Picture::new(w, h, vec![[9; 3]]));
+        buf.set_string(7, 2, "E", ratatui::style::Style::default());
+        d.canvas.labelled(&mut buf, PLACE);
+        assert_eq!(buf[(7, 2)].symbol(), "E");
+        assert_eq!(buf[(4, 2)].symbol(), " ");
     }
 
     #[test]

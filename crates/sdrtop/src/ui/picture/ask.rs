@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 MusiThang <viktor.laszlo92@protonmail.com>
 
-//! What the terminal says about pictures: whether it draws sixel, and how
-//! large a cell is.
+//! What the terminal says about pictures: whether it draws sixel, how large a
+//! cell is, and the colour behind its text.
 //!
 //! Asked once, in raw mode, **before the key reader starts**: the answers
 //! arrive on the same line the keys do, and the reader would take them.
@@ -14,10 +14,12 @@ use std::time::{Duration, Instant};
 /// one at the far end of a slow line takes its round trip.
 const PATIENCE: Duration = Duration::from_millis(500);
 
-/// The size of a cell, then the device attributes. Every terminal answers
-/// the second, so its answer says there is no more to wait for, whether or
-/// not the first was understood.
-const QUESTION: &[u8] = b"\x1b[16t\x1b[c";
+/// The background, the size of a cell, then the device attributes. Every terminal answers
+/// the last, so its answer says there is no more to wait for, whether or
+/// not the others were understood.
+const QUESTION: &[u8] = b"\x1b]11;?\x1b\\\x1b[16t\x1b[c";
+/// How the answer about the background begins.
+const BACKGROUND: &[u8] = b"\x1b]11;rgb";
 
 /// The attribute that stands for sixel.
 const SIXEL: &str = "4";
@@ -54,6 +56,8 @@ pub struct Said {
     sixel: Option<bool>,
     /// A cell's width and height in pixels.
     cell: Option<(u16, u16)>,
+    /// The colour behind its text.
+    paper: Option<[u8; 3]>,
     tmux: bool,
 }
 
@@ -71,11 +75,17 @@ impl Said {
         }
     }
 
+    /// The colour behind the text, where the terminal gave it.
+    pub(super) fn paper(&self) -> Option<[u8; 3]> {
+        self.paper
+    }
+
     /// A terminal that draws sixel and says nothing of its cells.
     #[cfg(test)]
     pub(crate) fn yes() -> Self {
         Self {
             sixel: Some(true),
+            paper: Some([30, 30, 46]),
             ..Self::default()
         }
     }
@@ -133,7 +143,10 @@ fn question() -> Said {
 
 /// The answers in what was heard, among anything else that arrived.
 fn read(heard: &[u8]) -> Said {
-    let mut said = Said::default();
+    let mut said = Said {
+        paper: background(heard),
+        ..Said::default()
+    };
     let mut rest = heard;
     while let Some(at) = rest.windows(2).position(|w| w == b"\x1b[") {
         rest = &rest[at + 2..];
@@ -161,6 +174,26 @@ fn read(heard: &[u8]) -> Said {
     said
 }
 
+/// The background in what was heard: `rgb:1e1e/1e1e/2e2e`, in one to four
+/// digits each, or `rgba:` with how solid it is after them.
+fn background(heard: &[u8]) -> Option<[u8; 3]> {
+    let at = heard
+        .windows(BACKGROUND.len())
+        .position(|w| w == BACKGROUND)?;
+    let rest = &heard[at + BACKGROUND.len()..];
+    // Only a whole answer: it ends in a bell or an escape.
+    let end = rest.iter().position(|&b| b == 7 || b == 0x1b)?;
+    let given = std::str::from_utf8(&rest[..end]).ok()?;
+    let mut parts = given.split_once(':')?.1.split('/').map(|part| {
+        let most = 16u32.checked_pow(part.len() as u32)?.checked_sub(1)?;
+        let value = u32::from_str_radix(part, 16).ok()?;
+        (1..=4)
+            .contains(&part.len())
+            .then(|| ((value * 255 + most / 2) / most) as u8)
+    });
+    Some([parts.next()??, parts.next()??, parts.next()??])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -170,6 +203,35 @@ mod tests {
         // foot's own answers.
         let said = read(b"\x1b[6;17;7t\x1b[?62;4;22;28;52c");
         assert_eq!(said.sixel, Some(true));
+        assert_eq!(said.cell(None), Ok((7, 17)));
+    }
+
+    #[test]
+    fn the_background_is_read_in_every_length() {
+        for (heard, paper) in [
+            (&b"\x1b]11;rgb:1e1e/1e1e/2e2e\x1b\\"[..], [30, 30, 46]),
+            (b"q\x1b]11;rgb:1e/1e/2e\x07\x1b[?62;4c", [30, 30, 46]),
+            (b"\x1b]11;rgba:1e1e/1e1e/2e2e/cccc\x1b\\", [30, 30, 46]),
+            (b"\x1b]11;rgb:f/0/8\x07", [255, 0, 136]),
+        ] {
+            assert_eq!(read(heard).paper(), Some(paper));
+        }
+    }
+
+    #[test]
+    fn half_a_background_is_none() {
+        for heard in [
+            &b"\x1b[?62;4c"[..],
+            b"\x1b]11;rgb:1e1e/1e1e/2e",
+            b"\x1b]11;rgb:1e1e/1e1e\x07",
+            b"\x1b]11;rgb://\x07",
+            b"\x1b]11;rgb:12345/1/1\x07",
+            b"\x1b]11;rgb:zz/zz/zz\x07",
+        ] {
+            assert_eq!(read(heard).paper(), None);
+        }
+        // And it takes nothing from the other answers.
+        let said = read(b"\x1b]11;rgb:1e1e/1e1e/2e2e\x1b\\\x1b[6;17;7t\x1b[?62;4c");
         assert_eq!(said.cell(None), Ok((7, 17)));
     }
 

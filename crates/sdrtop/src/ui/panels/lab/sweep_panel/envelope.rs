@@ -25,14 +25,20 @@ pub(super) struct Envelope {
 }
 
 impl Envelope {
+    /// `pixels` is how many the plot is wide where it is a picture. They are
+    /// used as far as the sweep has two points for each: a bucket with none
+    /// would be drawn as a hole in the band.
     pub(super) fn project(
         frame: &SweepFrame,
         plot_w: usize,
+        pixels: Option<usize>,
         show_peak: bool,
         y_min: f32,
         y_max: f32,
     ) -> Self {
-        let n = (plot_w * BUCKETS_PER_CELL).max(2);
+        let cells = (plot_w * BUCKETS_PER_CELL).max(2);
+        let measured = frame.freq_hz.len() / 2;
+        let n = pixels.map_or(cells, |wide| wide.min(measured).max(cells));
         let raw = frame.project(n, show_peak);
         let body = raw
             .iter()
@@ -65,7 +71,7 @@ mod tests {
     const Y_MAX: f32 = 0.0;
 
     fn project(frame: &SweepFrame, width: usize, peak: bool) -> Envelope {
-        Envelope::project(frame, width, peak, Y_MIN, Y_MAX)
+        Envelope::project(frame, width, None, peak, Y_MIN, Y_MAX)
     }
 
     fn frame(peaks: &[f32]) -> SweepFrame {
@@ -112,6 +118,19 @@ mod tests {
         assert_eq!(e.level_at(empty), None, "a gap must not report a level");
         assert_eq!(e.body[empty], Y_MIN, "but it must be drawable");
         assert!(e.body.iter().all(|v| v.is_finite()));
+    }
+
+    /// A picture takes a bucket to a pixel, unless the sweep has not measured
+    /// that finely: then there would be holes between its points.
+    #[test]
+    fn a_picture_is_as_fine_as_the_sweep_allows() {
+        for (points, buckets) in [(4_000, 700), (1_000, 500), (100, 200)] {
+            let f = frame(&vec![-50.0; points]);
+            let e = Envelope::project(&f, 100, Some(700), true, Y_MIN, Y_MAX);
+            assert_eq!(e.len(), buckets, "{points} points");
+            let holes = e.raw.iter().filter(|v| !v.is_finite()).count();
+            assert!(holes == 0 || buckets == 200, "{holes} holes");
+        }
     }
 
     /// Levels above the window are clamped, not drawn off the top of the canvas.

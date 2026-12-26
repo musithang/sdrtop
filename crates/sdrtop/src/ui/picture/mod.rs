@@ -11,11 +11,13 @@
 mod ask;
 mod canvas;
 mod heat;
+mod ink;
 mod sixel;
 
 pub use ask::{ask, Refused, Said};
 pub use canvas::Canvas;
 pub use heat::{picture_of, rgb, Rows, Scale, STEPS};
+pub use ink::{Ink, Sheet};
 
 /// The most colours a picture may have: what a pixel's index can name, and
 /// what the terminals that draw sixel keep.

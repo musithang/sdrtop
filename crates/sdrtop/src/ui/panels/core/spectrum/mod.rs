@@ -26,6 +26,7 @@ mod trace;
 mod view;
 
 use ratatui::{
+    buffer::Buffer,
     layout::{Alignment, Constraint, Direction, Layout, Rect},
     style::{Color, Style},
     text::Line,
@@ -36,6 +37,7 @@ use ratatui::{
 use crate::ui::chrome;
 use crate::ui::chrome::frame;
 use crate::ui::panel::{Bond, Bonding, FrameTone, Panel, PanelChrome, Staleness, Tag};
+use crate::ui::picture::Canvas;
 
 pub(crate) use labels::detect_peaks;
 /// Columns of dBFS gutter left of the spectrum's canvas.
@@ -65,7 +67,7 @@ pub fn col_to_hz(col: u16, width: u16, left: f64, span: f64) -> Option<f64> {
 pub use scale::{fmt_spectrum_step, freq_scale_spans, next_spectrum_step, prev_spectrum_step};
 
 use scale::{col_to_freq, freq_to_canvas_x, obw_bounds};
-use trace::{LabGhosts, Layers, MarkerRules, Rules, Vertical};
+use trace::{Glass, LabGhosts, Layers, MarkerRules, Rules, Vertical};
 use view::SpectrumView;
 
 pub struct SpectrumPanel;
@@ -271,6 +273,35 @@ fn band_edge_cols(
     Some((band, [col(lo), col(hi)]))
 }
 
+/// The same as [`band_edges`] and [`passband`] draw, for a picture to have in
+/// it: across in canvas x and not in columns.
+fn glass(view: &SpectrumView, state: &crate::ui::View<'_>, floor_dbfs: f32) -> Glass {
+    let at = |hz: f64| freq_to_canvas_x(hz, view.left_hz, view.bw, view.n());
+    let inside = |hz: f64| hz > view.left_hz && hz < view.right_hz();
+    let band = state.ui.listen_band.filter(|_| state.ui.listen_screen);
+    let band = band.and_then(|b| b.edges());
+    let edge = |hz: Option<f64>| hz.filter(|&hz| inside(hz)).and_then(at);
+    let (pane, squelch) = match state.listen.tuning.filter(|_| state.ui.listen_screen) {
+        Some(t) => {
+            let (low, high) = t.mode.passband_hz(t.bandwidth_hz);
+            let end = |hz: f64| at((t.hz as f64 + hz).clamp(view.left_hz, view.right_hz()));
+            let squelch = match state.listen.squelch {
+                crate::signal::listen::SquelchKind::Snr { open_db } => {
+                    Some(floor_dbfs + open_db as f32)
+                }
+                _ => None,
+            };
+            (end(low).zip(end(high)), squelch)
+        }
+        None => (None, None),
+    };
+    Glass {
+        pane,
+        squelch,
+        band: [edge(band.map(|b| b.0)), edge(band.map(|b| b.1))],
+    }
+}
+
 /// Where the band begins and ends: a dotted rule down each edge in the
 /// window. Drawn before the passband, which wins where the two meet.
 fn band_edges(
@@ -327,6 +358,10 @@ fn band_name(
 /// field the width of the channel, its two edges, and the squelch as a
 /// dashed line inside it, drawn at the floor of the spectrum plus the margin
 /// it opens at and labelled with that margin over the channel's noise.
+///
+/// A picture has all but the label in it already. There the text on the glass
+/// gets the glass behind it.
+#[allow(clippy::too_many_arguments)]
 fn passband(
     f: &mut Frame,
     canvas: Rect,
@@ -334,6 +369,7 @@ fn passband(
     vert: &Vertical,
     state: &crate::ui::View<'_>,
     floor_dbfs: f32,
+    pictured: bool,
     theme: &crate::Theme,
 ) {
     let Some(t) = state.listen.tuning.filter(|_| state.ui.listen_screen) else {
@@ -357,7 +393,8 @@ fn passband(
     let glass = theme.passband();
     let edge = Style::default().fg(theme.border_default);
     let buf = f.buffer_mut();
-    for y in canvas.top()..canvas.bottom() {
+    let rows = canvas.top()..canvas.bottom();
+    for y in rows.filter(|_| !pictured) {
         for x in a..=b.min(canvas.right().saturating_sub(1)) {
             buf[(x, y)].set_bg(glass);
         }
@@ -372,7 +409,7 @@ fn passband(
         let y = canvas.y + (frac * canvas.height.saturating_sub(1) as f32).round() as u16;
         let dash = Style::default().fg(theme.value_hi).bg(glass);
         for x in a + 1..b.min(canvas.right()) {
-            if buf[(x, y)].symbol() == " " {
+            if !pictured && buf[(x, y)].symbol() == " " {
                 buf[(x, y)].set_char('╌').set_style(dash);
             }
         }
@@ -380,6 +417,28 @@ fn passband(
         for (x, ch) in (b + 2..).zip(text.chars()) {
             if x < canvas.right() {
                 buf[(x, y)].set_char(ch).set_fg(theme.value_hi);
+            }
+        }
+    }
+}
+
+/// The glass behind the text written on it, where the glass is in a picture:
+/// a cell with text on it is cut out of that.
+fn glass_under_text(
+    buf: &mut Buffer,
+    canvas: Rect,
+    view: &SpectrumView,
+    glass: &Glass,
+    ink: Color,
+) {
+    let Some((a, b)) = glass.pane else {
+        return;
+    };
+    let col = |x: f64| canvas.x + scale::canvas_x_to_col(x, view.n(), canvas.width);
+    for y in canvas.top()..canvas.bottom() {
+        for x in col(a) + 1..col(b) {
+            if !Canvas::seen_through(&buf[(x, y)]) {
+                buf[(x, y)].set_bg(ink);
             }
         }
     }
@@ -530,7 +589,8 @@ fn draw_instrument(
         }
     };
 
-    trace::draw(
+    let glass = glass(view, state, fft.noise_floor);
+    let pictured = trace::draw(
         f,
         rows.canvas,
         view,
@@ -544,12 +604,25 @@ fn draw_instrument(
             ghosts,
             style: state.spectrum.style,
             noise_floor: fft.noise_floor,
+            glass,
         },
+        state.canvas(),
         theme,
     );
 
-    band_edges(f, rows.canvas, view, state, theme);
-    passband(f, rows.canvas, view, &vert, state, fft.noise_floor, theme);
+    if !pictured {
+        band_edges(f, rows.canvas, view, state, theme);
+    }
+    passband(
+        f,
+        rows.canvas,
+        view,
+        &vert,
+        state,
+        fft.noise_floor,
+        pictured,
+        theme,
+    );
     band_name(f, rows.canvas, view, state, theme);
     labels::band_plan(f, rows.canvas, view, theme);
     labels::peak_flags(f, rows.canvas, view, &vert, fft.noise_floor, theme);
@@ -566,6 +639,13 @@ fn draw_instrument(
             fft.noise_floor,
             theme,
         );
+    }
+
+    if pictured {
+        glass_under_text(f.buffer_mut(), rows.canvas, view, &glass, theme.passband());
+        if let Some(canvas) = state.canvas() {
+            canvas.labelled(f.buffer_mut(), rows.canvas);
+        }
     }
 
     if let Some(area) = rows.frequency {
@@ -618,6 +698,47 @@ mod tests {
         );
         let plain = draw(None).join("\n");
         assert!(!plain.contains('┆'), "{plain}");
+    }
+
+    /// Where the terminal draws pictures the trace is one, the passband and
+    /// the band's ends in it, with the labels as text on them.
+    #[test]
+    fn where_the_terminal_draws_pictures_the_trace_is_one() {
+        let mut m = crate::ui::panels::radio::listen::sample::listening();
+        let tuning = m.listen.tuning.as_mut().unwrap();
+        tuning.hz = 87_600_000;
+        let ui = crate::ui::UiState {
+            listen_screen: true,
+            listen_band: crate::signal::listen::bands::band("fm_broadcast"),
+            ..Default::default()
+        };
+        let (buf, places) = crate::ui::fixture::on_canvas_with(SpectrumPanel, 120, 16, &m, &ui);
+        assert_eq!(places, [Rect::new(1 + GUTTER_W, 1, 118 - GUTTER_W, 13)]);
+        let on_it = |s: &str| places[0].positions().any(|at| buf[at].symbol() == s);
+        for drawn in ["┆", "▏", "▕", "╌"] {
+            assert!(!on_it(drawn), "{drawn} is in the picture");
+        }
+        let braille = |s: &str| s.chars().any(|c| ('\u{2800}'..='\u{28ff}').contains(&c));
+        assert!(places[0].positions().all(|at| !braille(buf[at].symbol())));
+        let row: String = (0..120).map(|x| buf[(x, 2)].symbol()).collect();
+        assert!(row.contains("FM") && row.contains("broadcast"), "{row}");
+    }
+
+    /// A label on the glass keeps the glass behind it.
+    #[test]
+    fn text_on_the_passband_has_the_glass_behind_it() {
+        let mut m = crate::ui::panels::radio::listen::sample::listening();
+        m.waterfall.last_fft.as_mut().unwrap().noise_floor = -150.0;
+        let ui = crate::ui::UiState {
+            listen_screen: true,
+            ..Default::default()
+        };
+        let (buf, places) = crate::ui::fixture::on_canvas_with(SpectrumPanel, 120, 16, &m, &ui);
+        let glass = crate::Theme::sdr().passband();
+        let lit = places[0].positions().filter(|&at| buf[at].bg == glass);
+        let lit: Vec<_> = lit.collect();
+        assert!(!lit.is_empty(), "no label on the glass");
+        assert!(lit.iter().all(|&at| !Canvas::seen_through(&buf[at])));
     }
 
     use super::*;

@@ -11,6 +11,7 @@
 use ratatui::style::Color;
 
 use crate::palette::{magnitude_to_color_themed, ColorDepth};
+use crate::ui::picture::STEPS;
 
 pub(super) const Y_MIN: f32 = -100.0;
 pub(super) const Y_MAX: f32 = 0.0;
@@ -63,7 +64,25 @@ impl Gradient {
     /// bands nobody can distinguish.
     pub(super) fn new(plot_h: usize, y_min: f32, y_max: f32, theme: &crate::Theme) -> Self {
         let steps = (plot_h * 4).clamp(1, 512);
-        let depth = ColorDepth::detect();
+        Self::of(steps, steps, ColorDepth::detect(), y_min, y_max, theme)
+    }
+
+    /// For a picture this many pixels high: a step to a line of them, in no
+    /// more colours than a picture has room for.
+    pub(super) fn in_pixels(high: usize, y_min: f32, y_max: f32, theme: &crate::Theme) -> Self {
+        let steps = high.max(1);
+        let shades = steps.min(STEPS);
+        Self::of(steps, shades, ColorDepth::TrueColor, y_min, y_max, theme)
+    }
+
+    fn of(
+        steps: usize,
+        shades: usize,
+        depth: ColorDepth,
+        y_min: f32,
+        y_max: f32,
+        theme: &crate::Theme,
+    ) -> Self {
         let level: Vec<f32> = (0..steps)
             .map(|s| {
                 let f = if steps > 1 {
@@ -76,7 +95,12 @@ impl Gradient {
             .collect();
         let edge: Vec<Color> = level
             .iter()
-            .map(|&y| magnitude_to_color_themed(y, y_min, y_max, depth, theme))
+            .map(|&y| {
+                let last = (shades - 1).max(1) as f32;
+                let span = span_db(y_min, y_max);
+                let y = y_min + ((y - y_min) / span * last).round() / last * span;
+                magnitude_to_color_themed(y, y_min, y_max, depth, theme)
+            })
             .collect();
         let body = edge.iter().map(|&c| dim(c, BODY_DIM)).collect();
         Self {

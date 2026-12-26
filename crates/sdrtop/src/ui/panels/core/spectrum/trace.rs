@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 MusiThang <viktor.laszlo92@protonmail.com>
 
-//! The trace itself: the braille dot-matrix canvas the spectrum is drawn on.
+//! The trace itself: the canvas the spectrum is drawn on, a braille dot matrix
+//! or a picture in pixels, both from the same layers.
 //!
 //! ratatui's `Canvas` rasterises every shape onto a 2x4 braille dot grid per
 //! cell, which is what gives the phosphor dot-matrix instrument look at a
@@ -12,17 +13,16 @@
 //! then the full-height rules (markers, OBW, cursor) last so nothing buries the
 //! thing the user placed by hand.
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
 use ratatui::{
-    layout::Rect,
-    style::Color,
-    widgets::canvas::{Canvas, Line as CanvasLine, Points},
-    Frame,
+    buffer::Buffer, layout::Rect, style::Color, widgets::canvas::Canvas as BrailleCanvas, Frame,
 };
 
 use crate::palette::{magnitude_to_color_themed, ColorDepth};
 use crate::state::SpectrumStyle;
+use crate::ui::picture::{Canvas, Ink, Sheet, STEPS};
 
 use super::scale::dim;
 use super::view::SpectrumView;
@@ -46,9 +46,27 @@ pub(super) struct Vertical {
 
 impl Vertical {
     pub fn new(min: f32, max: f32, canvas_height: u16, theme: &crate::Theme) -> Self {
-        let span = (max - min).max(1e-3);
         let steps = (canvas_height as usize * 4).clamp(1, 512);
-        let depth = ColorDepth::detect();
+        Self::of(min, max, steps, steps, ColorDepth::detect(), theme)
+    }
+
+    /// For a picture this many pixels high: a band to a line of them, in no
+    /// more colours than a picture has room for.
+    fn in_pixels(min: f32, max: f32, high: usize, theme: &crate::Theme) -> Self {
+        let steps = high.max(1);
+        let depth = ColorDepth::TrueColor;
+        Self::of(min, max, steps, steps.min(STEPS), depth, theme)
+    }
+
+    fn of(
+        min: f32,
+        max: f32,
+        steps: usize,
+        shades: usize,
+        depth: ColorDepth,
+        theme: &crate::Theme,
+    ) -> Self {
+        let span = (max - min).max(1e-3);
         let frac_of = |s: usize| {
             if steps > 1 {
                 s as f32 / (steps - 1) as f32
@@ -56,8 +74,11 @@ impl Vertical {
                 0.0
             }
         };
-        let height_color =
-            |s: usize| magnitude_to_color_themed(min + frac_of(s) * span, min, max, depth, theme);
+        let height_color = |s: usize| {
+            let last = (shades - 1).max(1) as f32;
+            let frac = (frac_of(s) * last).round() / last;
+            magnitude_to_color_themed(min + frac * span, min, max, depth, theme)
+        };
         Self {
             min,
             max,
@@ -149,6 +170,7 @@ pub(super) struct Layers {
     pub ghosts: LabGhosts,
     pub style: SpectrumStyle,
     pub noise_floor: f32,
+    pub glass: Glass,
 }
 
 fn series_segments(
@@ -171,185 +193,256 @@ fn series_segments(
     joined.chain(tail)
 }
 
-/// Paint the trace and everything drawn on the canvas itself.
+/// Everything the trace is drawn from.
+struct Trace<'a> {
+    view: &'a SpectrumView,
+    vert: &'a Vertical,
+    layers: &'a Layers,
+    pal: Palette,
+}
+
+/// Paint the trace and everything drawn on the canvas itself: a picture where
+/// the terminal draws them, or else braille. Says whether it is a picture,
+/// which then has the glass in it too.
 pub(super) fn draw(
     f: &mut Frame,
     area: Rect,
     view: &SpectrumView,
     vert: &Vertical,
     layers: Layers,
+    canvas: Option<&Canvas>,
     theme: &crate::Theme,
-) {
-    let Layers {
-        rules,
-        ghosts,
-        style,
-        noise_floor,
-    } = layers;
-    let pal = Palette::new(theme);
-    let n = view.n();
-    let tail_width = view.bin_end(0);
-    let (y_min, y_max) = (vert.min as f64, vert.max as f64);
-
-    // The closure takes ownership, so everything it needs is moved in.
-    let bins = Arc::clone(&view.bins);
-    let peaks = Arc::clone(&view.peaks);
-    let held = view.held.clone();
-    let (band_y, band_dim, band_bright) = (
-        vert.band_y.clone(),
-        vert.band_dim.clone(),
-        vert.band_bright.clone(),
-    );
-    let (steps, v_min, v_max, span) = (vert.steps, vert.min, vert.max, vert.span);
-
+) -> bool {
+    let trace = Trace {
+        view,
+        vert,
+        layers: &layers,
+        pal: Palette::new(theme),
+    };
+    if canvas.is_some_and(|c| trace.pictured(f.buffer_mut(), area, c, theme)) {
+        return true;
+    }
     f.render_widget(
-        Canvas::default()
-            .x_bounds([0.0, n.max(0.0)])
-            .y_bounds([y_min, y_max])
-            .paint(move |ctx| {
-                let bright_at = |level: f32| band_bright[band_of(level, v_min, span, steps)];
-                let rule = |ctx: &mut ratatui::widgets::canvas::Context, x: f64, color: Color| {
-                    ctx.draw(&CanvasLine {
-                        x1: x,
-                        y1: y_min,
-                        x2: x,
-                        y2: y_max,
-                        color,
-                    });
-                };
-                let level_line =
-                    |ctx: &mut ratatui::widgets::canvas::Context, y: f64, color: Color| {
-                        ctx.draw(&CanvasLine {
-                            x1: 0.0,
-                            y1: y,
-                            x2: n,
-                            y2: y,
-                            color,
-                        });
-                    };
-                let series =
-                    |ctx: &mut ratatui::widgets::canvas::Context, v: &[f32], color: Color| {
-                        for (x1, y1, x2, y2) in series_segments(v, tail_width) {
-                            ctx.draw(&CanvasLine {
-                                x1,
-                                y1: y1.clamp(v_min, v_max) as f64,
-                                x2,
-                                y2: y2.clamp(v_min, v_max) as f64,
-                                color,
-                            });
-                        }
-                    };
-
-                // 0. Graticule - the dB and frequency reference grid, drawn first
-                //    so only the parts above the signal show through.
-                for i in 0..=4 {
-                    level_line(ctx, y_min + (y_max - y_min) * (i as f64 / 4.0), pal.grid);
-                    rule(ctx, n.max(0.0) * (i as f64 / 4.0), pal.grid);
-                }
-                // 1. Hold ghost - the entire frozen spectrum as a soft outline.
-                if let Some(ref h) = held {
-                    series(ctx, h, pal.hold);
-                }
-                // 2. Filled body - solid horizontal runs per band, continuous so
-                //    no isolated dots blink on and off as bins jitter. Braille
-                //    dims it into a glow under its crisp edge; Fill keeps it at
-                //    full brightness as a heavy body; Scatter has none.
-                if style != SpectrumStyle::Scatter {
-                    for s in 0..steps {
-                        let yb = band_y[s];
-                        let color = if style == SpectrumStyle::Fill {
-                            band_bright[s]
-                        } else {
-                            band_dim[s]
-                        };
-                        let mut i = 0usize;
-                        while i < bins.len() {
-                            if bins[i] >= yb {
-                                let start = i;
-                                while i < bins.len() && bins[i] >= yb {
-                                    i += 1;
-                                }
-                                ctx.draw(&CanvasLine {
-                                    x1: start as f64,
-                                    y1: yb as f64,
-                                    x2: view.bin_end(i - 1),
-                                    y2: yb as f64,
-                                    color,
-                                });
-                            } else {
-                                i += 1;
-                            }
-                        }
-                    }
-                }
-                // 3. Live edge - the crisp trace connecting bin tops, coloured by
-                //    height. Only Braille draws it: Fill's bright body is its own
-                //    edge, Scatter has no line.
-                if style == SpectrumStyle::Braille {
-                    for (x0, y0, x1, y1) in series_segments(&bins, tail_width) {
-                        let (y0, y1) = (y0.clamp(v_min, v_max), y1.clamp(v_min, v_max));
-                        ctx.draw(&CanvasLine {
-                            x1: x0,
-                            y1: y0 as f64,
-                            x2: x1,
-                            y2: y1 as f64,
-                            color: bright_at((y0 + y1) * 0.5),
-                        });
-                    }
-                }
-                // 3b. Scatter - an airy dot per bin at its top, no fill or line.
-                if style == SpectrumStyle::Scatter {
-                    for i in 0..bins.len() {
-                        let yv = bins[i].clamp(v_min, v_max);
-                        ctx.draw(&Points {
-                            coords: &[(i as f64, yv as f64)],
-                            color: bright_at(yv),
-                        });
-                    }
-                }
-                // 4. Peak hold - one connected gold line tracing the decaying max
-                //    envelope. A line stays calm where scattered points blink.
-                series(ctx, &peaks, pal.peak_hold);
-                // 5. Noise floor reference line.
-                level_line(ctx, noise_floor.clamp(v_min, v_max) as f64, pal.noise_floor);
-                // 5b. CAL reference-trace ghost - the captured baseline, drawn only
-                //     when it matches the current bin count, i.e. at the zoom it
-                //     was captured at.
-                if let Some(ref tr) = ghosts.trace {
-                    if tr.len() == bins.len() {
-                        series(ctx, tr, pal.cal);
-                    }
-                }
-                // 5c. REF level - a horizontal line at the set dBFS.
-                if let Some(ry) = ghosts.ref_dbfs {
-                    level_line(ctx, ry, pal.ref_line);
-                }
-                // 6. Markers and their channel-bandwidth edges.
-                for md in &rules.markers {
-                    if let Some(cx) = md.x {
-                        rule(ctx, cx, pal.marker);
-                    }
-                    if let Some(lo) = md.bw_lo {
-                        rule(ctx, lo, pal.channel_bw);
-                    }
-                    if let Some(hi) = md.bw_hi {
-                        rule(ctx, hi, pal.channel_bw);
-                    }
-                }
-                // 6b. OBW band edges (lab_signal only).
-                if let Some(x) = rules.obw.0 {
-                    rule(ctx, x, pal.obw);
-                }
-                if let Some(x) = rules.obw.1 {
-                    rule(ctx, x, pal.obw);
-                }
-                // 7. Tuning cursor - full height, always on top.
-                if let Some(cx) = rules.cursor {
-                    rule(ctx, cx, pal.cursor);
-                }
-            }),
+        BrailleCanvas::default()
+            .x_bounds([0.0, view.n().max(0.0)])
+            .y_bounds([vert.min as f64, vert.max as f64])
+            .paint(|ctx| trace.ink(ctx, vert)),
         area,
     );
+    false
+}
+
+/// What lies behind the trace on a Listen screen, in canvas x and dB.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Glass {
+    /// The passband's two edges.
+    pub pane: Option<(f64, f64)>,
+    /// The level the squelch opens at.
+    pub squelch: Option<f32>,
+    /// The ends of the band.
+    pub band: [Option<f64>; 2],
+}
+
+impl Trace<'_> {
+    fn pictured(
+        &self,
+        buf: &mut Buffer,
+        area: Rect,
+        canvas: &Canvas,
+        theme: &crate::Theme,
+    ) -> bool {
+        let (Some((_, cell)), Some(paper)) = (canvas.offers(area, buf.area), canvas.paper()) else {
+            return false;
+        };
+        let glass = &self.layers.glass;
+        let version = self.version(paper, theme);
+        canvas.take(buf, area, version, |wide, high| {
+            let (min, max) = (self.vert.min, self.vert.max);
+            let x = [0.0, self.view.n().max(1.0)];
+            let y = [min as f64, max as f64];
+            let mut sheet = Sheet::new((wide, high), cell, paper, x, y)?;
+            let edge = theme.border_default;
+            for x in glass.band.into_iter().flatten() {
+                sheet.dashes((x, y[1]), (x, y[0]), edge);
+            }
+            if let Some((a, b)) = glass.pane {
+                sheet.pane(a, b, theme.passband());
+                for x in [a, b] {
+                    sheet.line((x, y[0]), (x, y[1]), edge);
+                }
+                if let Some(level) = glass.squelch {
+                    let level = level.clamp(min, max) as f64;
+                    sheet.dashes((a, level), (b, level), theme.value_hi);
+                }
+            }
+            self.ink(&mut sheet, &Vertical::in_pixels(min, max, high, theme));
+            Some(sheet.picture())
+        })
+    }
+
+    /// A number for what the picture shows: the same number, the same picture.
+    fn version(&self, paper: [u8; 3], theme: &crate::Theme) -> u64 {
+        let glass = &self.layers.glass;
+        let mut h = DefaultHasher::new();
+        let mut level = |v: f32| v.to_bits().hash(&mut h);
+        let held = self.view.held.as_deref();
+        let baseline = self.layers.ghosts.trace.as_deref();
+        for series in [
+            Some(&*self.view.bins),
+            Some(&*self.view.peaks),
+            held,
+            baseline,
+        ] {
+            // How long one is keeps it apart from the next.
+            level(series.map_or(-1.0, |s| s.len() as f32));
+            series.into_iter().flatten().for_each(|&v| level(v));
+        }
+        for v in [self.vert.min, self.vert.max, self.layers.noise_floor] {
+            level(v);
+        }
+        let rules = &self.layers.rules;
+        let places = rules
+            .markers
+            .iter()
+            .flat_map(|m| [m.x, m.bw_lo, m.bw_hi])
+            .chain([rules.obw.0, rules.obw.1, rules.cursor])
+            .chain([self.layers.ghosts.ref_dbfs])
+            .chain([glass.pane.map(|p| p.0), glass.pane.map(|p| p.1)])
+            .chain(glass.band)
+            .chain([glass.squelch.map(f64::from), Some(self.view.n())])
+            .chain([Some(self.view.bin_end(0))]);
+        for place in places {
+            place.map(f64::to_bits).hash(&mut h);
+        }
+        self.layers.style.label().hash(&mut h);
+        paper.hash(&mut h);
+        // Every colour comes from the theme.
+        let colours = [theme.passband(), theme.border_default, theme.value_hi];
+        colours.hash(&mut h);
+        [self.pal.grid, self.pal.hold, self.pal.peak_hold].hash(&mut h);
+        [self.pal.noise_floor, self.pal.cal, self.pal.marker].hash(&mut h);
+        [self.vert.band_bright[0], self.pal.obw].hash(&mut h);
+        h.finish()
+    }
+
+    /// The layers, back to front, in the colours and the steps of `vert`.
+    fn ink(&self, ink: &mut impl Ink, vert: &Vertical) {
+        let Self {
+            view, layers, pal, ..
+        } = self;
+        let (bins, peaks) = (&view.bins, &view.peaks);
+        let style = layers.style;
+        let n = view.n();
+        let tail_width = view.bin_end(0);
+        let (y_min, y_max) = (vert.min as f64, vert.max as f64);
+        let (v_min, v_max) = (vert.min, vert.max);
+        let bright_at = |level: f32| vert.band_bright[band_of(level, v_min, vert.span, vert.steps)];
+
+        fn series(
+            ink: &mut impl Ink,
+            values: &[f32],
+            tail_width: f64,
+            (min, max): (f32, f32),
+            colour: impl Fn(f32) -> Color,
+        ) {
+            for (x0, y0, x1, y1) in series_segments(values, tail_width) {
+                let (y0, y1) = (y0.clamp(min, max), y1.clamp(min, max));
+                let colour = colour((y0 + y1) * 0.5);
+                ink.line((x0, y0 as f64), (x1, y1 as f64), colour);
+            }
+        }
+        fn rule(ink: &mut impl Ink, x: Option<f64>, (min, max): (f64, f64), colour: Color) {
+            if let Some(x) = x {
+                ink.line((x, min), (x, max), colour);
+            }
+        }
+        fn level_line(ink: &mut impl Ink, y: f64, n: f64, colour: Color) {
+            ink.line((0.0, y), (n, y), colour);
+        }
+        let window = (v_min, v_max);
+        let height = (y_min, y_max);
+
+        // 0. Graticule - the dB and frequency reference grid, drawn first
+        //    so only the parts above the signal show through.
+        for i in 0..=4 {
+            let share = i as f64 / 4.0;
+            level_line(ink, y_min + (y_max - y_min) * share, n, pal.grid);
+            rule(ink, Some(n.max(0.0) * share), height, pal.grid);
+        }
+        // 1. Hold ghost - the entire frozen spectrum as a soft outline.
+        if let Some(held) = &view.held {
+            series(ink, held, tail_width, window, |_| pal.hold);
+        }
+        // 2. Filled body - solid horizontal runs per band, continuous so
+        //    no isolated dots blink on and off as bins jitter. Braille
+        //    dims it into a glow under its crisp edge; Fill keeps it at
+        //    full brightness as a heavy body; Scatter has none.
+        if style != SpectrumStyle::Scatter {
+            for s in 0..vert.steps {
+                let yb = vert.band_y[s];
+                let color = if style == SpectrumStyle::Fill {
+                    vert.band_bright[s]
+                } else {
+                    vert.band_dim[s]
+                };
+                let mut i = 0usize;
+                while i < bins.len() {
+                    if bins[i] >= yb {
+                        let start = i;
+                        while i < bins.len() && bins[i] >= yb {
+                            i += 1;
+                        }
+                        let (from, to) = (start as f64, view.bin_end(i - 1));
+                        ink.line((from, yb as f64), (to, yb as f64), color);
+                    } else {
+                        i += 1;
+                    }
+                }
+            }
+        }
+        // 3. Live edge - the crisp trace connecting bin tops, coloured by
+        //    height. Only Braille draws it: Fill's bright body is its own
+        //    edge, Scatter has no line.
+        if style == SpectrumStyle::Braille {
+            series(ink, bins, tail_width, window, bright_at);
+        }
+        // 3b. Scatter - an airy dot per bin at its top, no fill or line.
+        if style == SpectrumStyle::Scatter {
+            for (i, level) in bins.iter().enumerate() {
+                let level = level.clamp(v_min, v_max);
+                ink.dot((i as f64, level as f64), bright_at(level));
+            }
+        }
+        // 4. Peak hold - one connected gold line tracing the decaying max
+        //    envelope. A line stays calm where scattered points blink.
+        series(ink, peaks, tail_width, window, |_| pal.peak_hold);
+        // 5. Noise floor reference line.
+        let floor = layers.noise_floor.clamp(v_min, v_max);
+        level_line(ink, floor as f64, n, pal.noise_floor);
+        // 5b. CAL reference-trace ghost - the captured baseline, drawn only
+        //     when it matches the current bin count, i.e. at the zoom it
+        //     was captured at.
+        if let Some(baseline) = &layers.ghosts.trace {
+            if baseline.len() == bins.len() {
+                series(ink, baseline, tail_width, window, |_| pal.cal);
+            }
+        }
+        // 5c. REF level - a horizontal line at the set dBFS.
+        if let Some(level) = layers.ghosts.ref_dbfs {
+            level_line(ink, level, n, pal.ref_line);
+        }
+        // 6. Markers and their channel-bandwidth edges.
+        for marker in &layers.rules.markers {
+            rule(ink, marker.x, height, pal.marker);
+            rule(ink, marker.bw_lo, height, pal.channel_bw);
+            rule(ink, marker.bw_hi, height, pal.channel_bw);
+        }
+        // 6b. OBW band edges (lab_signal only).
+        rule(ink, layers.rules.obw.0, height, pal.obw);
+        rule(ink, layers.rules.obw.1, height, pal.obw);
+        // 7. Tuning cursor - full height, always on top.
+        rule(ink, layers.rules.cursor, height, pal.cursor);
+    }
 }
 
 #[cfg(test)]
@@ -411,7 +504,9 @@ mod tests {
                         },
                         style,
                         noise_floor: -100.0,
+                        glass: Glass::default(),
                     },
+                    None,
                     &theme,
                 );
             })
