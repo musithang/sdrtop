@@ -269,11 +269,12 @@ first group, tell me how it went.
 - It redraws at most 30 times a second, less if your terminal is slow to take
   it, and 4 times a second over ssh, which I haven't tried.
 - The waterfall under **BAND**, on Shortwave and Walkie-talkies, does the same
-  with four times the history, and **SOUND** shows up to twice as much of what
-  you just heard. On **Ham voice** the band and the loupe under it have twice
-  the history each, and the seven waterfalls of **NOAA Weather Radio** draw the
-  same stretch of time twice as finely. The maps and the spectrum are still
-  characters.
+  with four times the history. **SOUND** isn't just drawn finer, it is measured
+  finer: 160 bands instead of 32 and a column every 12.5 ms instead of 50, so a
+  melody is a line and not a chessboard. On **Ham voice** the band and the loupe
+  under it have twice the history each, and the seven waterfalls of **NOAA
+  Weather Radio** draw the same stretch of time twice as finely. The maps and
+  the spectrum are still characters.
 
 ---
 

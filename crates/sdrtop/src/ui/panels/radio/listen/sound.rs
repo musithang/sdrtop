@@ -9,13 +9,14 @@
 //! measured it) and where the sound goes.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::Arc;
 
 use ratatui::{layout::Rect, style::Style, Frame};
 
 use super::{put, readings};
 use crate::engine::view::Reading;
 use crate::palette::{magnitude_to_color_themed, ColorDepth};
-use crate::signal::listen::heard::{COLUMN_S, KEPT_S};
+use crate::signal::listen::heard::{FINE_KEPT, FLOOR_DB};
 use crate::state::WaterfallPalette;
 use crate::ui::panel::{Panel, PanelChrome, Staleness, Tag};
 use crate::ui::picture::{Canvas, Picture, Scale};
@@ -99,22 +100,17 @@ impl Panel for ListenSoundPanel {
                 // The top is the loudest column, but never less than the
                 // range over the floor: silence (a squelch held shut) is
                 // every band at the floor, and is the scale's bottom.
-                let floor = crate::signal::listen::heard::FLOOR_DB;
                 let hi = s
                     .columns
                     .iter()
                     .flatten()
-                    .fold(floor + RANGE_DB, |a, &b| a.max(b));
+                    .fold(FLOOR_DB + RANGE_DB, |a, &b| a.max(b));
                 let lo = hi - RANGE_DB;
-                let scale = Scale {
-                    db_min: lo,
-                    db_max: hi,
-                    palette: WaterfallPalette::Classic,
-                    theme,
-                };
+                let fine = state.listen.heard_spectrum.as_ref().map(|h| &h.fine);
                 let pictured = state
                     .canvas()
-                    .is_some_and(|c| pictured(buf, plot, &s.columns, &scale, c));
+                    .zip(fine)
+                    .is_some_and(|(c, fine)| pictured(buf, plot, fine, theme, c));
                 let depth = ColorDepth::detect();
                 let bands = s.edges_hz.len().saturating_sub(1);
                 let halves = plot.height as usize * 2;
@@ -281,20 +277,17 @@ impl Panel for ListenSoundPanel {
 fn pictured(
     buf: &mut ratatui::buffer::Buffer,
     plot: Rect,
-    columns: &[Vec<f32>],
-    scale: &Scale<'_>,
+    columns: &[Arc<[f32]>],
+    theme: &crate::Theme,
     canvas: &Canvas,
 ) -> bool {
     let Some((cell, _)) = canvas.offers(plot, buf.area) else {
         return false;
     };
     let cell = usize::from(cell);
-    // Two columns to a cell or a little over, and wider where all that is kept
-    // would not fill the panel: a whole number of pixels, so each is as wide
-    // as the next.
-    let kept = (KEPT_S / COLUMN_S).round() as usize;
-    let fill = (usize::from(plot.width) * cell).div_ceil(kept.max(1));
-    let each = (cell / 2).max(fill).max(1);
+    // A pixel to a column, and more where all that is kept would not fill the
+    // panel: a whole number of them, so each is as wide as the next.
+    let each = (usize::from(plot.width) * cell).div_ceil(FINE_KEPT).max(1);
     let cells = (columns.len() * each / cell).min(usize::from(plot.width));
     let shown = &columns[columns.len() - (cells * cell).div_ceil(each)..];
     let area = Rect {
@@ -302,12 +295,24 @@ fn pictured(
         width: cells as u16,
         ..plot
     };
+    // The loudest in view is the top, over the floor by the range at least,
+    // as with characters.
+    let hi = shown
+        .iter()
+        .flat_map(|c| c.iter())
+        .fold(FLOOR_DB + RANGE_DB, |a, &b| a.max(b));
+    let scale = Scale {
+        db_min: hi - RANGE_DB,
+        db_max: hi,
+        palette: WaterfallPalette::Classic,
+        theme,
+    };
     let colours = scale.colours();
     let mut version = DefaultHasher::new();
     colours.hash(&mut version);
     for level in [scale.db_min, scale.db_max]
         .iter()
-        .chain(shown.iter().flatten())
+        .chain(shown.iter().flat_map(|c| c.iter()))
     {
         level.to_bits().hash(&mut version);
     }
@@ -367,7 +372,6 @@ mod tests {
     /// the whole picture turned the palette's hottest colour.
     #[test]
     fn silence_is_drawn_cold() {
-        use crate::signal::listen::heard::FLOOR_DB;
         let mut m = super::super::sample::listening();
         let edges = m.listen.heard_spectrum.as_ref().unwrap().edges_hz.clone();
         let bands = edges.len() - 1;
@@ -375,6 +379,7 @@ mod tests {
             edges_hz: edges,
             columns: std::sync::Arc::new(vec![vec![FLOOR_DB; bands]; 80]),
             column_s: 0.05,
+            fine: Default::default(),
         });
         let buf = crate::ui::fixture::draw_buffer(ListenSoundPanel, 36, 20, &m);
         let theme = crate::Theme::sdr();
@@ -389,15 +394,14 @@ mod tests {
     }
 
     /// Where the terminal draws pictures the sound is one, against the right
-    /// edge and as wide as there are columns: three pixels each, on cells of
+    /// edge and as wide as there are columns: a pixel each, on cells of
     /// seven.
     #[test]
     fn where_the_terminal_draws_pictures_the_sound_is_one() {
-        for (columns, cells) in [(3, 1), (40, 17), (300, 30)] {
+        for (columns, cells) in [(7, 1), (120, 17), (400, 30)] {
             let mut m = super::super::sample::listening();
             let heard = m.listen.heard_spectrum.as_mut().unwrap();
-            let bands = heard.edges_hz.len() - 1;
-            heard.columns = std::sync::Arc::new(vec![vec![-40.0; bands]; columns]);
+            heard.fine = Arc::new(vec![Arc::from([-40.0; 160]); columns]);
             let (buf, places) = crate::ui::fixture::on_canvas(ListenSoundPanel, 36, 20, &m);
             assert_eq!(places.len(), 1, "{columns} columns");
             assert_eq!((places[0].right(), places[0].width), (35, cells));
@@ -408,12 +412,10 @@ mod tests {
     /// All the sound that is kept fills the panel, however wide it is.
     #[test]
     fn a_wide_panel_is_filled_by_what_is_kept() {
-        let kept = (KEPT_S / COLUMN_S).round() as usize;
-        for width in 24..=90 {
+        for width in 24..=200 {
             let mut m = super::super::sample::listening();
             let heard = m.listen.heard_spectrum.as_mut().unwrap();
-            let bands = heard.edges_hz.len() - 1;
-            heard.columns = std::sync::Arc::new(vec![vec![-40.0; bands]; kept]);
+            heard.fine = Arc::new(vec![Arc::from([-40.0; 160]); FINE_KEPT]);
             let (_, places) = crate::ui::fixture::on_canvas(ListenSoundPanel, width, 20, &m);
             assert_eq!(places[0].width, width - 2 - GUTTER, "{width} wide");
         }
@@ -426,6 +428,7 @@ mod tests {
         let heard = m.listen.heard_spectrum.as_mut().unwrap();
         let bands = heard.edges_hz.len() - 1;
         heard.columns = std::sync::Arc::new(vec![vec![-40.0; bands]]);
+        heard.fine = Arc::new(vec![Arc::from([-40.0; 160])]);
         let (buf, places) = crate::ui::fixture::on_canvas(ListenSoundPanel, 36, 20, &m);
         assert!(places.is_empty());
         assert!(buf.content.iter().any(|c| c.symbol() == "▀"));

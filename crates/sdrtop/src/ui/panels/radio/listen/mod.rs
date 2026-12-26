@@ -372,10 +372,18 @@ pub(crate) mod sample {
                     .collect()
             })
             .collect();
+        let fine = (0..320)
+            .map(|c| {
+                (0..160)
+                    .map(|b| -35.0 - b as f32 * 0.28 + ((c * 7 + b * 13) % 11) as f32)
+                    .collect()
+            })
+            .collect();
         m.listen.heard_spectrum = Some(HeardSpectrum {
             edges_hz: Arc::new(edges),
             columns: Arc::new(columns),
             column_s: 0.05,
+            fine: Arc::new(fine),
         });
         m.listen.output.taken = true;
         m.listen.output.latency_s = Some(0.151);

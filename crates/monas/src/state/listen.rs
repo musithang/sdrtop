@@ -84,6 +84,9 @@ pub struct HeardSpectrum {
     pub columns: std::sync::Arc<Vec<Vec<f32>>>,
     /// The time a column stands for, seconds.
     pub column_s: f64,
+    /// The same sound in more bands and shorter columns, for a picture in
+    /// pixels.
+    pub fine: std::sync::Arc<Vec<std::sync::Arc<[f32]>>>,
 }
 
 /// The most names remembered: the ones longest unheard go first.

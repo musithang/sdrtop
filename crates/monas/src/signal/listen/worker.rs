@@ -728,6 +728,7 @@ impl Session {
             edges_hz: g.edges_hz(),
             columns: std::sync::Arc::new(g.columns().iter().cloned().collect()),
             column_s: super::heard::COLUMN_S,
+            fine: std::sync::Arc::new(g.fine().iter().cloned().collect()),
         });
         l.rds = self.rds.as_ref().map(|(_, decoder)| ListenRds {
             data: decoder.data().clone(),
