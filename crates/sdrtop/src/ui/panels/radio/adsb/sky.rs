@@ -37,7 +37,8 @@ use super::{centred, km, lift, put, Taken};
 use crate::engine::view::adsb::{Plane, FORECAST, NO_STATION};
 use crate::geo::{sky, sphere, sun};
 use crate::ui::panel::{Panel, PanelChrome, Staleness};
-use crate::ui::widgets::dots::Dots;
+use crate::ui::picture::{Canvas, Ink};
+use crate::ui::widgets::dots::{picture, Dots, Mark};
 
 pub struct AdsbSkyPanel;
 
@@ -62,6 +63,7 @@ const P_GRID: u8 = 1;
 const P_AHEAD: u8 = 2;
 const P_HAIR: u8 = 3;
 const P_TAIL: u8 = 4;
+const P_MARK: u8 = 5;
 
 impl Panel for AdsbSkyPanel {
     fn name(&self) -> &'static str {
@@ -149,11 +151,13 @@ impl Panel for AdsbSkyPanel {
         }
         let sky = Sky::of(inner, state);
         let mut taken = Taken::new(inner);
-        let mut dots = Dots::parted(usize::from(sky.plot.width), usize::from(sky.plot.height));
+        let canvas = state.canvas();
+        let grain = canvas.and_then(|c| c.grain(sky.plot));
+        let mut dots =
+            Dots::parted(usize::from(sky.plot.width), usize::from(sky.plot.height)).fine(grain);
         let ground = sky.ground(&state.adsb.horizon);
         let shaded = ground.iter().any(|&g| g > 0);
         sky.grid(&mut dots, &ground, theme.map_grid);
-        sky.skyline(buf, &ground, theme.map_grid);
 
         let chosen = super::chosen(state, &planes).filter(|p| p.look.value().is_some());
         let mut ahead = false;
@@ -164,7 +168,32 @@ impl Panel for AdsbSkyPanel {
                 sky.hairline(&mut dots, l.bearing_deg, l.elevation_deg, theme.value_hi);
             }
         }
-        dots.render(buf, sky.plot);
+        for p in &planes {
+            let Some(l) = p.look.value() else { continue };
+            let is_chosen = chosen.is_some_and(|c| c.icao == p.icao);
+            let colour = if is_chosen {
+                theme.value_hi
+            } else if p.position.value().is_some_and(|pos| pos.fresh) {
+                theme.value
+            } else {
+                theme.label
+            };
+            let shape = match marker(home, p) {
+                '►' => Mark::Arrow(90.0),
+                '◄' => Mark::Arrow(270.0),
+                '◇' => Mark::Hollow,
+                _ => Mark::Disc,
+            };
+            let at = (sky.x(l.bearing_deg), sky.y(l.elevation_deg));
+            dots.mark(at, shape, P_MARK + u8::from(is_chosen), colour);
+        }
+        let pictured = picture(&[&dots], buf, sky.plot, canvas, |ink| {
+            sky.skyline_in_pixels(ink, &state.adsb.horizon, theme.map_grid);
+        });
+        if !pictured {
+            sky.skyline(buf, &ground, theme.map_grid);
+            dots.render(buf, sky.plot);
+        }
 
         sky.elevations(buf, &mut taken, quiet);
         sky.bearings(
@@ -194,7 +223,9 @@ impl Panel for AdsbSkyPanel {
             } else {
                 quiet
             };
-            put(buf, inner, x, y, &marker(home, p).to_string(), style);
+            if !pictured {
+                put(buf, inner, x, y, &marker(home, p).to_string(), style);
+            }
             taken.take(i32::from(x), i32::from(y), 1);
             shown.push((p, (x, y)));
         }
@@ -237,7 +268,7 @@ impl Panel for AdsbSkyPanel {
         }
 
         sky.legend(buf, &mut taken, shaded, ahead, quiet);
-        sky.mend(buf, &ground, theme.map_grid);
+        sky.mend(buf, &ground, pictured, theme.map_grid);
         if let Some(why) = super::not_listening(state) {
             put(buf, inner, sky.plot.x + 1, sky.plot.y, &why, quiet);
         } else if planes.iter().all(|p| p.look.value().is_none()) {
@@ -256,6 +287,9 @@ impl Panel for AdsbSkyPanel {
                 1,
             );
             centred(buf, mid, &[&line], quiet);
+        }
+        if let Some(canvas) = canvas.filter(|_| pictured) {
+            canvas.labelled(buf, sky.plot);
         }
     }
 }
@@ -479,6 +513,20 @@ impl Sky {
         }
     }
 
+    /// The same for each bearing by itself.
+    fn skyline_in_pixels(&self, ink: &mut dyn Ink, horizon: &[Option<f32>], c: Color) {
+        let each = 360.0 / horizon.len() as f64;
+        for (i, low) in horizon.iter().enumerate() {
+            let Some(low) = low else { continue };
+            let from = self.x(i as f64 * each);
+            let to = (from + self.w() / horizon.len() as f64).min(self.w());
+            let top = self.h() * (1.0 - lift(f64::from(*low)));
+            if top < self.h() {
+                ink.block((from, self.h()), (to, top), c);
+            }
+        }
+    }
+
     /// The row of a column's part-filled cell, where it has one.
     fn top(&self, eighths: u16) -> Option<u16> {
         let up = eighths / 8;
@@ -487,14 +535,30 @@ impl Sky {
 
     /// Where a line or a name was written over the skyline's top, it stands
     /// on ground if those cells were mostly ground: decided for the whole
-    /// name at once, so its background is never patched.
-    fn mend(&self, buf: &mut Buffer, ground: &[u16], c: Color) {
+    /// name at once, so its background is never patched. On a picture what
+    /// was written on the ground under the top stands on it too.
+    fn mend(&self, buf: &mut Buffer, ground: &[u16], pictured: bool, c: Color) {
+        if pictured {
+            for (x, &eighths) in (self.plot.x..).zip(ground) {
+                for row in 0..eighths / 8 {
+                    let cell = &mut buf[(x, self.plot.bottom() - 1 - row)];
+                    if !Canvas::seen_through(cell) {
+                        cell.set_bg(c);
+                    }
+                }
+            }
+        }
         let over: Vec<(u16, Option<u16>, u16)> = (self.plot.x..)
             .zip(ground)
             .map(|(x, &eighths)| {
                 let part = eighths % 8;
                 let top = self.top(eighths).filter(|&row| {
-                    buf[(x, row)].symbol() != EIGHTHS[usize::from(part)].to_string()
+                    let cell = &buf[(x, row)];
+                    if pictured {
+                        !Canvas::seen_through(cell)
+                    } else {
+                        cell.symbol() != EIGHTHS[usize::from(part)].to_string()
+                    }
                 });
                 (x, top, part)
             })
@@ -824,5 +888,29 @@ mod tests {
             .iter()
             .any(|p| p.position.value().is_some_and(|pos| !pos.fresh)));
         assert!(text(&draw(&m, 191, 17)).contains('◇'));
+    }
+
+    /// The skyline, the tails and the marks are the picture; the names and
+    /// the scale are where they are in characters.
+    #[test]
+    fn in_pixels_the_words_stay_where_they_are() {
+        let _clock = sample::at_noon();
+        let m = sample::busy();
+        for (w, h) in [(191u16, 17u16), (100, 13)] {
+            let (pixels, places) = crate::ui::fixture::on_canvas(AdsbSkyPanel, w, h, &m);
+            assert_eq!(places.len(), 1);
+            let row = |y: u16| -> Vec<char> {
+                let cell = |x| pixels[(x, y)].symbol().chars().next().unwrap_or(' ');
+                (0..w).map(cell).collect()
+            };
+            for (y, line) in draw(&m, w, h).iter().enumerate() {
+                let drawn = row(y as u16);
+                for (x, c) in line.chars().enumerate() {
+                    if c.is_ascii_alphanumeric() {
+                        assert_eq!(drawn[x], c, "{w}x{h} at {x},{y}: {line}");
+                    }
+                }
+            }
+        }
     }
 }

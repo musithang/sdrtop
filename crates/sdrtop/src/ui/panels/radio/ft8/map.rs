@@ -27,8 +27,12 @@
 //! the range and your position, not on the frame; it is worked out again only
 //! when one of those changes. The light depends on the minute, and is cached
 //! for it.
+//!
+//! **In pixels** the land is [`Relief`]: every pixel looked up, and kept as
+//! the runs of one colour it is drawn in.
 
-use std::sync::Mutex;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::{Arc, Mutex};
 
 use ratatui::{
     buffer::Buffer,
@@ -45,8 +49,9 @@ use crate::geo::{land, sphere};
 use crate::state::ft8::{Names, Window};
 use crate::state::SdrMetrics;
 use crate::ui::panel::{Panel, PanelChrome, Staleness};
+use crate::ui::picture::{faded, Ink};
 use crate::ui::widgets::charts::lerp_color;
-use crate::ui::widgets::dots::Dots;
+use crate::ui::widgets::dots::{picture, Dots, Mark};
 
 /// Range rings, km, drawn where they fall inside the map.
 const RINGS_KM: [f64; 6] = [500.0, 1000.0, 2500.0, 5000.0, 10_000.0, 15_000.0];
@@ -64,6 +69,7 @@ const P_RING: u8 = 1;
 const P_NIGHT: u8 = 2;
 const P_LAND: u8 = 3;
 const P_RAY: u8 = 5;
+const P_MARK: u8 = 6;
 
 /// What each dot of the canvas is, for one size, range and position.
 struct Land {
@@ -80,11 +86,79 @@ struct Land {
 #[derive(Default)]
 pub struct Ft8MapPanel {
     cache: Mutex<Option<Land>>,
+    relief: Mutex<Option<Relief>>,
 }
 
 impl Ft8MapPanel {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The land in braille, from the cache or worked out again, in the light
+    /// of a `moment`, Unix time and its minute.
+    fn land_in_dots(
+        &self,
+        dots: &mut Dots,
+        key: LandKey,
+        g: &Geometry,
+        moment: Option<(f64, i64)>,
+        theme: &crate::Theme,
+    ) {
+        let (w, h) = (dots.width(), dots.height());
+        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        if cache.as_ref().is_none_or(|c| c.key != key) {
+            *cache = Some(build_land(key, g, w, h));
+        }
+        let land_cache = cache.as_mut().expect("just built");
+        if let Some((t, m)) = moment {
+            if land_cache.light.as_ref().is_none_or(|(lm, _)| *lm != m) {
+                let s = sun::subsolar(t);
+                let light = land_cache
+                    .places
+                    .iter()
+                    .map(|p| match p {
+                        Some((lat, lon)) => {
+                            Light::of(sun::altitude_deg(s, (f64::from(*lat), f64::from(*lon))))
+                        }
+                        None => Light::Night,
+                    })
+                    .collect();
+                land_cache.light = Some((m, light));
+            }
+        }
+        let light = land_cache
+            .light
+            .as_ref()
+            .filter(|(lm, _)| Some(*lm) == moment.map(|(_, m)| m))
+            .map(|(_, l)| l);
+
+        let greyline_sea = lerp_color(theme.map_greyline, theme.map_night, 0.55);
+        for i in 0..w * h {
+            let Some(_) = land_cache.places[i] else {
+                continue;
+            };
+            let (x, y) = ((i % w) as i64, (i / w) as i64);
+            let l = light.map_or(Light::Day, |l| l[i]);
+            if land_cache.land[i] {
+                // Every dot of the land, and the coast a shade brighter so
+                // the outline reads first. A checker of every other dot was
+                // tried first: in a terminal font's thin braille the night
+                // side of the world all but vanished.
+                let (p, c) = match l {
+                    Light::Day => (P_LAND, theme.map_land),
+                    Light::Twilight => (P_LAND, theme.map_greyline),
+                    Light::Night => (P_NIGHT, theme.map_night),
+                };
+                let c = if land_cache.coast[i] {
+                    lerp_color(c, theme.value, 0.4)
+                } else {
+                    c
+                };
+                dots.set(x, y, p, c);
+            } else if l == Light::Twilight && x % 4 == 0 && y % 4 == 0 {
+                dots.set(x, y, P_SEA_TWILIGHT, greyline_sea);
+            }
+        }
     }
 }
 
@@ -105,6 +179,151 @@ fn zoomed_place(state: &SdrMetrics) -> Option<(f64, f64)> {
 /// scale, else the range in metres), the window's offset and your position,
 /// the last three in ten-thousandths.
 type LandKey = (u16, u16, i64, i64, i64, i64, i64);
+
+/// The land as pixels show it: a colour to each, worked out for one key and
+/// one size, and drawn again for each minute of the sun.
+struct Relief {
+    key: LandKey,
+    size: (usize, usize),
+    /// Per pixel, where it is on the Earth as a unit vector; `None` beyond
+    /// the antipode.
+    places: Vec<Option<[f32; 3]>>,
+    land: Vec<bool>,
+    coast: Vec<bool>,
+    painted: Option<(u64, Arc<Vec<Run>>)>,
+}
+
+/// Pixels of one colour beside each other: the first, the last, the row.
+type Run = (usize, usize, usize, Color);
+
+/// Toward a place from the middle of the Earth.
+fn unit((lat, lon): (f64, f64)) -> [f64; 3] {
+    let (lat, lon) = (lat.to_radians(), lon.to_radians());
+    [lat.cos() * lon.cos(), lat.cos() * lon.sin(), lat.sin()]
+}
+
+impl Relief {
+    fn new(key: LandKey, g: &Geometry, size: (usize, usize)) -> Self {
+        let (w, h) = size;
+        // Pixel to dot: the first and the last are the edges' own.
+        let dot = |i: usize, all: usize, dots: f64| i as f64 * dots / (all.max(2) - 1) as f64;
+        let row = |y: usize| {
+            (0..w).map(move |x| {
+                let at = g.at(dot(x, w, g.cx * 2.0), dot(y, h, g.cy * 2.0));
+                g.proj.inverse(at.0, at.1).map(|(lat, lon)| {
+                    let place = unit((lat, lon)).map(|v| v as f32);
+                    (place, land::on_land(lat, lon))
+                })
+            })
+        };
+        // Half a million places on a large screen: shared out, or a zoom
+        // would be felt.
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
+        let share = h.div_ceil(threads).max(1);
+        let looked_up: Vec<Option<([f32; 3], bool)>> = std::thread::scope(|s| {
+            let row = &row;
+            let parts: Vec<_> = (0..h)
+                .step_by(share)
+                .map(|from| {
+                    let to = (from + share).min(h);
+                    s.spawn(move || (from..to).flat_map(row).collect::<Vec<_>>())
+                })
+                .collect();
+            let joined = parts
+                .into_iter()
+                .map(|p| p.join().expect("only arithmetic"));
+            joined.flatten().collect()
+        });
+        let land: Vec<bool> = looked_up
+            .iter()
+            .map(|p| p.is_some_and(|(_, land)| land))
+            .collect();
+        Self {
+            key,
+            size,
+            coast: coast_of(&land, w, h),
+            places: looked_up.into_iter().map(|p| p.map(|p| p.0)).collect(),
+            land,
+            painted: None,
+        }
+    }
+
+    /// The runs to draw with the sun over `sun`, if it is shown, and their
+    /// number: the same one, the same runs.
+    fn painted(
+        &mut self,
+        sun: Option<(f64, f64)>,
+        paper: [u8; 3],
+        theme: &crate::Theme,
+    ) -> (u64, Arc<Vec<Run>>) {
+        let mut id = DefaultHasher::new();
+        let inks = [
+            theme.map_land,
+            theme.map_greyline,
+            theme.map_night,
+            theme.value,
+        ];
+        let sun_bits = sun.map(|(a, b)| (a.to_bits(), b.to_bits()));
+        (self.key, self.size, sun_bits, paper, inks).hash(&mut id);
+        let id = id.finish();
+        if let Some(kept) = self.painted.as_ref().filter(|p| p.0 == id) {
+            return kept.clone();
+        }
+        let sun = sun.map(|s| unit(s).map(|v| v as f32));
+        let light = |p: &[f32; 3]| {
+            sun.map_or(Light::Day, |s| {
+                let up = p.iter().zip(s).map(|(a, b)| a * b).sum::<f32>();
+                Light::of(f64::from(up.clamp(-1.0, 1.0).asin().to_degrees()))
+            })
+        };
+        let of = |l: Light| match l {
+            Light::Day => theme.map_land,
+            Light::Twilight => theme.map_greyline,
+            Light::Night => theme.map_night,
+        };
+        // The grey line over the sea is a breath of its colour.
+        let sea = faded(lerp_color(theme.map_greyline, theme.map_night, 0.55), paper);
+        let colour = |i: usize| {
+            let l = light(self.places[i].as_ref()?);
+            match (self.land[i], self.coast[i]) {
+                (true, true) => Some(lerp_color(of(l), theme.value, 0.4)),
+                (true, false) => Some(of(l)),
+                _ => (l == Light::Twilight).then_some(sea),
+            }
+        };
+        let (w, h) = self.size;
+        let mut runs: Vec<Run> = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                let Some(c) = colour(y * w + x) else { continue };
+                match runs.last_mut() {
+                    Some(r) if r.2 == y && r.1 + 1 == x && r.3 == c => r.1 = x,
+                    _ => runs.push((x, x, y, c)),
+                }
+            }
+        }
+        let painted = (id, Arc::new(runs));
+        self.painted = Some(painted.clone());
+        painted
+    }
+}
+
+/// Which of `land` has something else beside it.
+fn coast_of(land: &[bool], w: usize, h: usize) -> Vec<bool> {
+    let at = |x: i64, y: i64| {
+        x >= 0
+            && y >= 0
+            && (x as usize) < w
+            && (y as usize) < h
+            && land[y as usize * w + x as usize]
+    };
+    (0..w * h)
+        .map(|i| {
+            let (x, y) = ((i % w) as i64, (i / w) as i64);
+            land[i] && !(at(x - 1, y) && at(x + 1, y) && at(x, y - 1) && at(x, y + 1))
+        })
+        .collect()
+}
 
 /// A zoom on one station: the linear range, km, and the window's middle in
 /// the projection's units, so that you and it both sit inside a map `w` by
@@ -129,7 +348,8 @@ struct Geometry {
     proj: Azimuthal,
     cx: f64,
     cy: f64,
-    half: f64,
+    /// The projection's unit in dots, across and up.
+    half: (f64, f64),
     /// The window's middle in the projection's units: you, unless zoomed.
     off: (f64, f64),
 }
@@ -137,8 +357,16 @@ struct Geometry {
 impl Geometry {
     fn dot(&self, x: f64, y: f64) -> (f64, f64) {
         (
-            self.cx + (x - self.off.0) * self.half,
-            self.cy - (y - self.off.1) * self.half,
+            self.cx + (x - self.off.0) * self.half.0,
+            self.cy - (y - self.off.1) * self.half.1,
+        )
+    }
+
+    /// What is at a dot: the way back.
+    fn at(&self, px: f64, py: f64) -> (f64, f64) {
+        (
+            (px - self.cx) / self.half.0 + self.off.0,
+            (self.cy - py) / self.half.1 + self.off.1,
         )
     }
 
@@ -153,8 +381,7 @@ fn build_land(key: LandKey, g: &Geometry, w: usize, h: usize) -> Land {
     let mut is_land = Vec::with_capacity(w * h);
     for py in 0..h {
         for px in 0..w {
-            let x = (px as f64 + 0.5 - g.cx) / g.half + g.off.0;
-            let y = (g.cy - (py as f64 + 0.5)) / g.half + g.off.1;
+            let (x, y) = g.at(px as f64 + 0.5, py as f64 + 0.5);
             match g.proj.inverse(x, y) {
                 Some((lat, lon)) => {
                     places.push(Some((lat as f32, lon as f32)));
@@ -167,19 +394,7 @@ fn build_land(key: LandKey, g: &Geometry, w: usize, h: usize) -> Land {
             }
         }
     }
-    let at = |x: i64, y: i64| {
-        x >= 0
-            && y >= 0
-            && (x as usize) < w
-            && (y as usize) < h
-            && is_land[y as usize * w + x as usize]
-    };
-    let coast = (0..w * h)
-        .map(|i| {
-            let (x, y) = ((i % w) as i64, (i / w) as i64);
-            is_land[i] && !(at(x - 1, y) && at(x + 1, y) && at(x, y - 1) && at(x, y + 1))
-        })
-        .collect();
+    let coast = coast_of(&is_land, w, h);
     Land {
         key,
         places,
@@ -293,14 +508,23 @@ impl Panel for Ft8MapPanel {
         let legend = area.height >= 8;
         let rows = area.height as usize - usize::from(legend);
         let cols = area.width as usize;
-        let mut dots = Dots::new(cols, rows);
+        // The map's own rows, and how large a dot is on them in pixels.
+        let map = Rect {
+            height: rows as u16,
+            ..area
+        };
+        let canvas = state.canvas();
+        let grain = canvas.and_then(|c| c.grain(map));
+        let mut dots = Dots::new(cols, rows).fine(grain);
         let (w, h) = (dots.width(), dots.height());
         let range = state.ft8.view.range;
         let zoom_on = zoomed_place(state);
+        // How much taller a dot is than it is wide; in braille taken as square.
+        let tall = grain.map_or(1.0, |(x, y)| y / x);
         let (scale, off) = match zoom_on {
             Some(place) => {
                 let km = Azimuthal::new(home, Scale::Linear { range_km: 1.0 }).forward(place);
-                let (r, off) = zoom_window(km, w as f64, h as f64);
+                let (r, off) = zoom_window(km, w as f64, h as f64 * tall);
                 (Scale::Linear { range_km: r }, off)
             }
             None => (range.scale(), (0.0, 0.0)),
@@ -309,11 +533,10 @@ impl Panel for Ft8MapPanel {
             proj: Azimuthal::new(home, scale),
             cx: w as f64 / 2.0,
             cy: h as f64 / 2.0,
-            half: h as f64 / 2.0,
+            half: (h as f64 / 2.0 * tall, h as f64 / 2.0),
             off,
         };
 
-        // The land, from the cache or worked out again.
         let key = (
             area.width,
             area.height,
@@ -326,65 +549,27 @@ impl Panel for Ft8MapPanel {
             (home.0 * 1e4).round() as i64,
             (home.1 * 1e4).round() as i64,
         );
-        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
-        if cache.as_ref().is_none_or(|c| c.key != key) {
-            *cache = Some(build_land(key, &g, w, h));
-        }
-        let land_cache = cache.as_mut().expect("just built");
         let layers = &state.ft8.view.map;
         let time = sun_time(state).filter(|_| layers.sun);
         let minute = time.map(|t| (t / 60.0).floor() as i64);
-        if let Some((t, m)) = time.zip(minute) {
-            if land_cache.light.as_ref().is_none_or(|(lm, _)| *lm != m) {
-                let s = sun::subsolar(t);
-                let light = land_cache
-                    .places
-                    .iter()
-                    .map(|p| match p {
-                        Some((lat, lon)) => {
-                            Light::of(sun::altitude_deg(s, (f64::from(*lat), f64::from(*lon))))
-                        }
-                        None => Light::Night,
-                    })
-                    .collect();
-                land_cache.light = Some((m, light));
+        let lit = time.is_some();
+        // The land, in pixels or in dots.
+        let paper = canvas.and_then(|c| c.paper());
+        let relief = grain.zip(paper).map(|((gx, gy), paper)| {
+            let size = ((w as f64 * gx).round(), (h as f64 * gy).round());
+            let size = (size.0 as usize, size.1 as usize);
+            let mut kept = self.relief.lock().unwrap_or_else(|e| e.into_inner());
+            if kept.as_ref().is_none_or(|r| r.key != key || r.size != size) {
+                *kept = Some(Relief::new(key, &g, size));
             }
+            let relief = kept.as_mut().expect("just made");
+            // Once a minute, as the light in dots.
+            let sun = minute.map(|m| sun::subsolar(m as f64 * 60.0));
+            (size, relief.painted(sun, paper, theme))
+        });
+        if relief.is_none() {
+            self.land_in_dots(&mut dots, key, &g, time.zip(minute), theme);
         }
-        let light = land_cache
-            .light
-            .as_ref()
-            .filter(|(lm, _)| Some(*lm) == minute)
-            .map(|(_, l)| l);
-
-        let greyline_sea = lerp_color(theme.map_greyline, theme.map_night, 0.55);
-        for i in 0..w * h {
-            let Some(_) = land_cache.places[i] else {
-                continue;
-            };
-            let (x, y) = ((i % w) as i64, (i / w) as i64);
-            let l = light.map_or(Light::Day, |l| l[i]);
-            if land_cache.land[i] {
-                // Every dot of the land, and the coast a shade brighter so
-                // the outline reads first. A checker of every other dot was
-                // tried first: in a terminal font's thin braille the night
-                // side of the world all but vanished.
-                let (p, c) = match l {
-                    Light::Day => (P_LAND, theme.map_land),
-                    Light::Twilight => (P_LAND, theme.map_greyline),
-                    Light::Night => (P_NIGHT, theme.map_night),
-                };
-                let c = if land_cache.coast[i] {
-                    lerp_color(c, theme.value, 0.4)
-                } else {
-                    c
-                };
-                dots.set(x, y, p, c);
-            } else if l == Light::Twilight && x % 4 == 0 && y % 4 == 0 {
-                dots.set(x, y, P_SEA_TWILIGHT, greyline_sea);
-            }
-        }
-        let lit = light.is_some();
-        drop(cache);
 
         // The edge of the world, where it shows: the antipode's ring.
         let edge_r = g.proj.radius(sphere::ANTIPODE_KM);
@@ -427,7 +612,7 @@ impl Panel for Ft8MapPanel {
         // ray crosses shows the ray's dots alone, so it reads as one thin
         // line. Drawn into the map's canvas it took the colour of every cell
         // it touched, land dots and all, and became a ragged band.
-        let mut rays = Dots::new(cols, rows);
+        let mut rays = Dots::new(cols, rows).fine(grain);
         for (s, a, (px, py)) in &on_map {
             if layers.rays && *a == Age::Now {
                 let c = lerp_color(ink(s, *a, theme), theme.map_night, 0.2);
@@ -460,8 +645,40 @@ impl Panel for Ft8MapPanel {
                 }
             }
         }
-        dots.render(buf, area);
-        rays.render(buf, area);
+        // Oldest first, so the freshest is drawn on top.
+        on_map.sort_by_key(|(s, a, _)| {
+            (
+                std::cmp::Reverse(*a as u8),
+                s.called_you,
+                Some(s.call.as_str()) == selected,
+            )
+        });
+        for (s, a, at) in &on_map {
+            let (mark, colour) = if Some(s.call.as_str()) == selected {
+                (Mark::Ringed, theme.border_focused)
+            } else if *a == Age::Old {
+                (Mark::Small, ink(s, *a, theme))
+            } else {
+                (Mark::Disc, ink(s, *a, theme))
+            };
+            rays.mark(*at, mark, P_MARK, colour);
+        }
+        rays.mark(g.dot(0.0, 0.0), Mark::Diamond, P_MARK, theme.map_home);
+        let pictured = picture(&[&dots, &rays], buf, map, canvas, |ink| {
+            if let Some(((across, down), (id, runs))) = &relief {
+                let x = |px: usize| px as f64 * w as f64 / (across - 1).max(1) as f64;
+                let y = |py: usize| py as f64 * h as f64 / (down - 1).max(1) as f64;
+                ink.known(*id, &|ink: &mut dyn Ink| {
+                    for &(from, to, row, colour) in runs.iter() {
+                        ink.block((x(from), y(row)), (x(to), y(row)), colour);
+                    }
+                });
+            }
+        });
+        if !pictured {
+            dots.render(buf, area);
+            rays.render(buf, area);
+        }
 
         let put = |buf: &mut Buffer, x: i64, y: i64, text: &str, style: Style| {
             for (k, ch) in text.chars().enumerate() {
@@ -507,14 +724,6 @@ impl Panel for Ft8MapPanel {
             field_names(buf, &g, cols, rows, theme, &put);
         }
 
-        // Oldest first, so the freshest is drawn on top.
-        on_map.sort_by_key(|(s, a, _)| {
-            (
-                std::cmp::Reverse(*a as u8),
-                s.called_you,
-                Some(s.call.as_str()) == selected,
-            )
-        });
         let (hx, hy) = cell(g.dot(0.0, 0.0));
         for (s, a, p) in &on_map {
             let (x, y) = cell(*p);
@@ -529,24 +738,18 @@ impl Panel for Ft8MapPanel {
             } else {
                 ("\u{25cf}", ink(s, *a, theme))
             };
-            put(
-                buf,
-                x,
-                y,
-                ch,
-                Style::default().fg(color).add_modifier(Modifier::BOLD),
-            );
+            if !pictured {
+                let style = Style::default().fg(color).add_modifier(Modifier::BOLD);
+                put(buf, x, y, ch, style);
+            }
             used.push((y, x, x));
         }
-        put(
-            buf,
-            hx,
-            hy,
-            "\u{25c6}",
-            Style::default()
+        if !pictured {
+            let style = Style::default()
                 .fg(theme.map_home)
-                .add_modifier(Modifier::BOLD),
-        );
+                .add_modifier(Modifier::BOLD);
+            put(buf, hx, hy, "\u{25c6}", style);
+        }
         used.push((hy, hx, hx));
 
         // Names: the selected, then whoever called you, then the freshest,
@@ -639,6 +842,9 @@ impl Panel for Ft8MapPanel {
             put(buf, hx + 2, hy, &loc, Style::default().fg(theme.map_home));
         }
 
+        if let Some(canvas) = canvas.filter(|_| pictured) {
+            canvas.labelled(buf, map);
+        }
         if legend {
             draw_legend(buf, area, theme, lit);
         }
@@ -694,23 +900,18 @@ fn line_whole(dots: &mut Dots, a: (f64, f64), b: (f64, f64), p: u8, c: Color) {
     let n = dx.abs().max(dy.abs()).ceil().max(1.0) as usize;
     for k in 0..=n {
         let t = k as f64 / n as f64;
-        dots.set(
-            (a.0 + dx * t).floor() as i64,
-            (a.1 + dy * t).floor() as i64,
-            p,
-            c,
-        );
+        dots.point((a.0 + dx * t, a.1 + dy * t), p, c);
     }
 }
 
 /// A circle of radius `r` (in edge units) about the middle, every `every`th
 /// dot.
 fn circle(dots: &mut Dots, g: &Geometry, r: f64, p: u8, c: Color, every: usize) {
-    let n = ((std::f64::consts::TAU * r * g.half) * 1.5).max(8.0) as usize;
+    let n = ((std::f64::consts::TAU * r * g.half.0) * 1.5).max(8.0) as usize;
     for k in (0..n).step_by(every) {
         let t = k as f64 / n as f64 * std::f64::consts::TAU;
         let (x, y) = g.dot(r * t.sin(), r * t.cos());
-        dots.set(x as i64, y as i64, p, c);
+        dots.point((x, y), p, c);
     }
 }
 
@@ -721,12 +922,7 @@ fn line(dots: &mut Dots, a: (f64, f64), b: (f64, f64), p: u8, c: Color) {
     let n = dx.abs().max(dy.abs()).round() as usize;
     for k in 2..n.saturating_sub(1) {
         let t = k as f64 / n as f64;
-        dots.set(
-            (a.0 + dx * t).floor() as i64,
-            (a.1 + dy * t).floor() as i64,
-            p,
-            c,
-        );
+        dots.point((a.0 + dx * t, a.1 + dy * t), p, c);
     }
 }
 
@@ -737,7 +933,7 @@ fn grid(dots: &mut Dots, g: &Geometry, c: Color) {
         if k.is_multiple_of(3) {
             let (x, y) = g.place_dot((lat, lon));
             if x.is_finite() && y.is_finite() {
-                dots.set(x as i64, y as i64, P_GRID, c);
+                dots.point((x, y), P_GRID, c);
             }
         }
     };
@@ -1243,5 +1439,43 @@ pub(crate) mod tests {
         for line in draw(Ft8MapPanel::new(), 112, 37, &evening()) {
             println!("{line}");
         }
+    }
+
+    /// The world and the marks are the picture, the calls and the legend are
+    /// characters.
+    #[test]
+    fn in_pixels_the_calls_are_over_the_world() {
+        let m = evening();
+        let (pixels, places) = crate::ui::fixture::on_canvas(Ft8MapPanel::new(), 112, 37, &m);
+        assert_eq!(places.len(), 1);
+        let t: String = pixels.content.iter().map(|c| c.symbol()).collect();
+        for call in ["JA1VQD", "VK3FTX", "W2XK", "PY2WQS", "greyline"] {
+            assert!(t.contains(call), "{call}: {t}");
+        }
+    }
+
+    /// The same minute is the same picture, and the next minute's sun another;
+    /// without the sun all of the land is in the day's ink.
+    #[test]
+    fn the_land_in_pixels_changes_with_the_sun_alone() {
+        let g = Geometry {
+            proj: Azimuthal::new((47.5, 19.0), Scale::Log),
+            cx: 60.0,
+            cy: 60.0,
+            half: (60.0, 60.0),
+            off: (0.0, 0.0),
+        };
+        let theme = crate::Theme::sdr();
+        let mut relief = Relief::new((60, 30, 0, 0, 0, 0, 0), &g, (200, 200));
+        let noon = Some((-23.0, 0.0));
+        let (id, runs) = relief.painted(noon, [0; 3], &theme);
+        let again = relief.painted(noon, [0; 3], &theme);
+        assert_eq!(again.0, id);
+        assert!(Arc::ptr_eq(&again.1, &runs), "kept, not worked out again");
+        assert!(runs.iter().any(|r| r.3 == theme.map_night));
+        assert_ne!(relief.painted(Some((-23.0, -0.25)), [0; 3], &theme).0, id);
+        let (_, dark) = relief.painted(None, [0; 3], &theme);
+        assert!(dark.iter().all(|r| r.3 != theme.map_night));
+        assert!(dark.iter().any(|r| r.3 == theme.map_land));
     }
 }

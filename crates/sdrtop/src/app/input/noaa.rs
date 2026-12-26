@@ -297,9 +297,72 @@ mod tests {
                 SIZE,
                 &d.screen,
                 Some(&d.core),
-                &d.layout
+                &d.layout,
+                None
             ));
             assert_eq!(khz(&d), want);
+        }
+    }
+
+    /// On a map in pixels the marks are where its cells' real shape puts them,
+    /// and a click finds them there.
+    #[test]
+    fn a_click_on_the_map_in_pixels_is_the_channel_drawn_there() {
+        use crate::ui::picture::Canvas;
+        let d = desk();
+        let canvas = Canvas::drawing(SIZE.as_size());
+        let backend = ratatui::backend::TestBackend::new(SIZE.width, SIZE.height);
+        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        let map = {
+            let m = metrics(&d.screen);
+            let view = m.view().with_canvas(&canvas);
+            let drawn = |f: &mut ratatui::Frame| d.layout.draw(f, &view, &crate::Theme::sdr());
+            terminal.draw(drawn).unwrap();
+            d.layout.area_of("noaa_map", SIZE, &view).unwrap()
+        };
+        assert!(canvas.places().iter().any(|p| map.intersects(*p)));
+        let screen = terminal.backend().buffer();
+        let row = |y: u16| -> String {
+            let across = map.left()..map.right();
+            across.map(|x| screen[(x, y)].symbol()).collect()
+        };
+        // Its mark, two cells before the name, and the name's two ends: a map
+        // a little off still has the middles of most names.
+        let sites = [
+            "1 Springfield",
+            "2 Princeton",
+            "3 Odell",
+            "4 Peoria",
+            "5 Macomb",
+            "6 Bloomington",
+            "7 Champaign",
+        ];
+        for (site, want) in sites.into_iter().zip((162_400..).step_by(25)) {
+            let (first, row) = (map.top()..map.bottom())
+                .find_map(|y| {
+                    let line = row(y);
+                    let before = line[..line.find(site)?].chars().count();
+                    Some((map.x + before as u16, y))
+                })
+                .expect(site);
+            for column in [first - 2, first, first + site.len() as u16 - 1] {
+                let event = MouseEvent {
+                    kind: MouseEventKind::Down(MouseButton::Left),
+                    column,
+                    row,
+                    modifiers: KeyModifiers::NONE,
+                };
+                let canvas = Some(&canvas);
+                super::super::handle_mouse(
+                    event,
+                    SIZE,
+                    &d.screen,
+                    Some(&d.core),
+                    &d.layout,
+                    canvas,
+                );
+                assert_eq!(khz(&d), want, "{site} at {column},{row}");
+            }
         }
     }
 }

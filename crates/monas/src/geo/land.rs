@@ -23,11 +23,9 @@ const MAGIC: &[u8; 8] = b"SDRLAND1";
 
 static EMBEDDED: &[u8] = include_bytes!("land.bin");
 
-/// One ring: its points (longitude, latitude in degrees) and bounding box.
+/// One ring: its points, longitude and latitude in degrees.
 struct Ring {
     points: Vec<(f32, f32)>,
-    lon: (f32, f32),
-    lat: (f32, f32),
 }
 
 fn rings() -> &'static [Ring] {
@@ -53,40 +51,49 @@ fn parse(bytes: &[u8]) -> Option<Vec<Ring>> {
             let lat = u16_at(&mut at)? as i16;
             points.push((f32::from(lon) / 100.0, f32::from(lat) / 100.0));
         }
-        let fold = |f: fn(&(f32, f32)) -> f32| {
-            points
-                .iter()
-                .map(f)
-                .fold((f32::MAX, f32::MIN), |(a, b), v| (a.min(v), b.max(v)))
-        };
-        let lon = fold(|p| p.0);
-        let lat = fold(|p| p.1);
-        out.push(Ring { points, lon, lat });
+        out.push(Ring { points });
     }
     (at == rest.len()).then_some(out)
+}
+
+/// Two points of a ring next to each other.
+type Edge = ((f32, f32), (f32, f32));
+
+/// How many bands of latitude a degree is cut into.
+const BANDS_A_DEGREE: f32 = 4.0;
+
+fn band(lat: f32) -> usize {
+    ((lat.clamp(-90.0, 90.0) + 90.0) * BANDS_A_DEGREE) as usize
+}
+
+/// The rings' edges by the bands of latitude they are in: a map asks about
+/// every one of its pixels, and few edges are at any one latitude.
+fn edges() -> &'static [Vec<Edge>] {
+    static EDGES: OnceLock<Vec<Vec<Edge>>> = OnceLock::new();
+    EDGES.get_or_init(|| {
+        let mut out = vec![Vec::new(); band(90.0) + 1];
+        for points in rings().iter().map(|r| &r.points) {
+            let before = points.iter().cycle().skip(points.len().saturating_sub(1));
+            for (&a, &b) in points.iter().zip(before) {
+                // One along a parallel is never crossed.
+                if a.1 != b.1 {
+                    let (low, high) = (band(a.1.min(b.1)), band(a.1.max(b.1)));
+                    out[low..=high].iter_mut().for_each(|v| v.push((a, b)));
+                }
+            }
+        }
+        out
+    })
 }
 
 /// Whether a place is on land.
 pub fn on_land(lat: f64, lon: f64) -> bool {
     let (x, y) = (lon as f32, lat as f32);
-    let mut inside = false;
-    for r in rings() {
-        if x < r.lon.0 || x > r.lon.1 || y < r.lat.0 || y > r.lat.1 {
-            continue;
-        }
-        // Even-odd ray casting towards the east.
-        let pts = &r.points;
-        let mut j = pts.len() - 1;
-        for i in 0..pts.len() {
-            let (xi, yi) = pts[i];
-            let (xj, yj) = pts[j];
-            if (yi > y) != (yj > y) && x < xi + (y - yi) * (xj - xi) / (yj - yi) {
-                inside = !inside;
-            }
-            j = i;
-        }
-    }
-    inside
+    // Even-odd ray casting towards the east.
+    let crossed = edges()[band(y)].iter().filter(|((xi, yi), (xj, yj))| {
+        (*yi > y) != (*yj > y) && x < xi + (y - yi) * (xj - xi) / (yj - yi)
+    });
+    crossed.count() % 2 == 1
 }
 
 /// The GeoJSON of Natural Earth's land to the embedded format.
@@ -178,6 +185,33 @@ mod tests {
             ("the Caspian", 42.0, 50.5),
         ] {
             assert!(!on_land(lat, lon), "{name}");
+        }
+    }
+
+    /// The bands leave no edge out: every place reads as it does with every
+    /// edge of every ring looked at.
+    #[test]
+    fn the_bands_change_nothing() {
+        let whole = |lat: f64, lon: f64| {
+            let (x, y) = (lon as f32, lat as f32);
+            let mut inside = false;
+            for r in rings() {
+                for (i, &(xi, yi)) in r.points.iter().enumerate() {
+                    let before = i.checked_sub(1).unwrap_or(r.points.len() - 1);
+                    let (xj, yj) = r.points[before];
+                    if (yi > y) != (yj > y) && x < xi + (y - yi) * (xj - xi) / (yj - yi) {
+                        inside = !inside;
+                    }
+                }
+            }
+            inside
+        };
+        for i in 0..=360 {
+            for k in 0..=100 {
+                let lat = f64::from(i) / 2.0 - 90.0;
+                let lon = f64::from(k) * 3.6 - 180.0;
+                assert_eq!(on_land(lat, lon), whole(lat, lon), "{lat} {lon}");
+            }
         }
     }
 

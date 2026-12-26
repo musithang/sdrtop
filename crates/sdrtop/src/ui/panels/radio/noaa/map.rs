@@ -28,7 +28,8 @@ use crate::ui::panels::radio::adsb::map::{ring_step, Map};
 use crate::ui::panels::radio::adsb::{centred, Taken};
 use crate::ui::panels::radio::listen::hero::fit;
 use crate::ui::panels::radio::listen::put;
-use crate::ui::widgets::dots::Dots;
+use crate::ui::picture::{Ink, STEPS};
+use crate::ui::widgets::dots::{picture, Dots, Mark};
 
 pub struct NoaaMapPanel;
 
@@ -43,6 +44,7 @@ const GLOW: (f64, f64) = (4.0, 0.28);
 /// The dots' ranks: a line over a dot over a ring.
 const P_LISTED: u8 = 2;
 const P_LINE: u8 = 3;
+const P_MARK: u8 = 4;
 const DASH: (usize, usize) = (2, 2);
 
 /// A place `km` off at `bearing_deg`, km east and north.
@@ -158,31 +160,63 @@ fn drawable(inner: Rect) -> bool {
     inner.width >= 24 && inner.height >= FOOT + 6
 }
 
-/// The levels' glow, two to a cell: the strongest where they meet.
-fn glow(buf: &mut Buffer, field: Rect, map: &Map, r: &Noaa, theme: &crate::Theme) {
-    let depth = ColorDepth::detect();
+/// A channel's level on the map: where, in dots, how strong, and how far it
+/// glows in dots.
+struct Lamp {
+    at: (f64, f64),
+    db: f64,
+    radius: f64,
+}
+
+/// How much less a glow is at its rim than in its middle.
+const RIM: f64 = 0.8;
+
+fn lights(field: Rect, map: &Map, r: &Noaa) -> Vec<Lamp> {
     let scale = (f64::from(field.height) / GLOW_ROWS).clamp(0.4, 1.0);
-    let lights: Vec<((f64, f64), f64, f64)> = r
-        .channels
+    r.channels
         .iter()
         .filter_map(|c| {
             let l = c.likely.value()?;
             let db = c.level_db.value().copied().filter(|&db| db > 0.0)?;
             let db = db.min(f64::from(TOP_DB));
-            Some((
-                map.dot(east_north(l.km, l.bearing_deg)),
+            Some(Lamp {
+                at: map.dot(east_north(l.km, l.bearing_deg)),
                 db,
-                scale * (GLOW.0 + GLOW.1 * db),
-            ))
+                radius: scale * (GLOW.0 + GLOW.1 * db),
+            })
         })
-        .collect();
+        .collect()
+}
+
+/// The glow as discs, the weaker first, so that where two meet the stronger
+/// is seen.
+fn glow_in_pixels(ink: &mut dyn Ink, lights: &[Lamp], grain: (f64, f64), theme: &crate::Theme) {
+    let top = f64::from(TOP_DB);
+    for step in 0..STEPS {
+        let db = top * step as f64 / STEPS as f64;
+        let colour = heat(db as f32, theme, ColorDepth::TrueColor);
+        for l in lights {
+            // Out to where it has fallen to this.
+            let share = (1.0 - db / l.db) / RIM;
+            if share > 0.0 {
+                let reach = l.radius * share.min(1.0).sqrt();
+                // As far across as up, in pixels.
+                ink.disc(l.at, (reach * grain.1 / grain.0, reach), colour);
+            }
+        }
+    }
+}
+
+/// The levels' glow, two to a cell: the strongest where they meet.
+fn glow(buf: &mut Buffer, field: Rect, lights: &[Lamp], theme: &crate::Theme) {
+    let depth = ColorDepth::detect();
     let at = |x: u16, half: u16| {
         let (dx, dy) = (f64::from(x) * 2.0 + 1.0, f64::from(half) * 2.0 + 1.0);
         lights
             .iter()
-            .filter_map(|&((cx, cy), db, radius)| {
-                let d = (dx - cx).hypot(dy - cy) / radius;
-                (d < 1.0).then_some(db * (1.0 - 0.8 * d * d))
+            .filter_map(|l| {
+                let d = (dx - l.at.0).hypot(dy - l.at.1) / l.radius;
+                (d < 1.0).then_some(l.db * (1.0 - RIM * d * d))
             })
             .reduce(f64::max)
             .map(|db| heat(db as f32, theme, depth))
@@ -265,7 +299,8 @@ impl Panel for NoaaMapPanel {
         }
         let r = readings(state).readings;
         let field = field(inner);
-        let map = Map::new(field, range_km(&r, state.ui.noaa_range_km));
+        let grain = state.canvas().and_then(|c| c.grain(field));
+        let map = Map::new(field, range_km(&r, state.ui.noaa_range_km), grain);
         let (column, row) = (i32::from(column), i32::from(row));
         let places = places(&map, field, &r);
         // On a name, else the nearest mark a cell or two off.
@@ -325,15 +360,18 @@ impl Panel for NoaaMapPanel {
             }
         };
         let field = field(inner);
-        let map = Map::new(field, range_km(&r, state.ui.noaa_range_km));
+        let canvas = state.canvas();
+        let grain = canvas.and_then(|c| c.grain(field));
+        let map = Map::new(field, range_km(&r, state.ui.noaa_range_km), grain);
         let listened = r
             .listened
             .value()
             .and_then(|n| r.channels.get(usize::from(*n) - 1));
-        glow(buf, field, &map, &r, theme);
+        let lights = lights(field, &map, &r);
 
         // The rings, the others listed, the way to aim for the one listened to.
-        let mut dots = Dots::parted(usize::from(field.width), usize::from(field.height));
+        let mut dots =
+            Dots::parted(usize::from(field.width), usize::from(field.height)).fine(grain);
         let step = ring_step(map.range_km());
         let mut km = step;
         while km <= map.range_km() * 1.42 {
@@ -341,14 +379,27 @@ impl Panel for NoaaMapPanel {
             km += step;
         }
         for l in listed {
-            let (x, y) = map.dot(east_north(l.km, l.bearing_deg));
-            dots.set(x as i64, y as i64, P_LISTED, theme.value);
+            dots.point(
+                map.dot(east_north(l.km, l.bearing_deg)),
+                P_LISTED,
+                theme.value,
+            );
         }
         if let Some(l) = listened.and_then(|c| c.likely.value()) {
             let way = [0.0, map.range_km() * 1.5].map(|km| map.dot(east_north(km, l.bearing_deg)));
             dots.curve(way, Some(DASH), P_LINE, theme.border_accent);
         }
-        dots.render(buf, field);
+        for l in r.channels.iter().filter_map(|c| c.likely.value()) {
+            let at = map.dot(east_north(l.km, l.bearing_deg));
+            dots.mark(at, Mark::Disc, P_MARK, theme.value);
+        }
+        let pictured = picture(&[&dots], buf, field, canvas, |ink| {
+            glow_in_pixels(ink, &lights, grain.unwrap_or((1.0, 1.0)), theme);
+        });
+        if !pictured {
+            glow(buf, field, &lights, theme);
+            dots.render(buf, field);
+        }
 
         // The rings' distances, where nothing worth more stands: half of
         // one under a name reads as another number.
@@ -379,13 +430,16 @@ impl Panel for NoaaMapPanel {
                 over(buf, field, (*x, *y), words, style);
             }
         }
-        for p in &places {
+        for p in places.iter().filter(|_| !pictured) {
             over(buf, field, p.at, "●", value);
         }
         let home = Style::default()
             .fg(theme.map_home)
             .add_modifier(Modifier::BOLD);
         over(buf, field, (hx, hy), "+", home);
+        if let Some(canvas) = canvas.filter(|_| pictured) {
+            canvas.labelled(buf, field);
+        }
 
         // The foot: what is measured here and what is only listed.
         let foot = inner.bottom() - 2;
@@ -470,7 +524,7 @@ mod tests {
         for (w, h) in [(51, 21), (40, 12), (30, 8)] {
             let field = Rect::new(3, 2, w, h);
             for range in [50, 100, 125, 200, 400] {
-                let map = Map::new(field, f64::from(range));
+                let map = Map::new(field, f64::from(range), None);
                 let mut cells = std::collections::HashSet::new();
                 for p in places(&map, field, &r) {
                     assert!(cells.insert(p.at) || range > 200);
@@ -514,7 +568,7 @@ mod tests {
         let inner = Rect::new(1, 1, WIDTH - 2, 24);
         let r = readings(&v).readings;
         let field = field(inner);
-        for p in places(&Map::new(field, range_km(&r, 0)), field, &r) {
+        for p in places(&Map::new(field, range_km(&r, 0), None), field, &r) {
             let (nx, ny, _) = p.name.unwrap();
             for (x, y) in [p.at, (nx, ny)] {
                 let hit = NoaaMapPanel.hit(inner, Bond::None, x as u16, y as u16, &v, false);
@@ -532,6 +586,36 @@ mod tests {
         let m = tuned();
         for (w, h) in [(1, 1), (30, 9), (26, 11), (53, 14), (90, 60)] {
             draw_view(NoaaMapPanel, w, h, &View::new(&m, &ui(191, 41)));
+        }
+    }
+
+    /// The glow, the rings and the marks are the picture, the names are over
+    /// it, whole.
+    #[test]
+    fn in_pixels_the_names_are_over_the_map() {
+        let (pixels, places) =
+            crate::ui::fixture::on_canvas_with(NoaaMapPanel, WIDTH, 26, &tuned(), &ui(191, 41));
+        assert_eq!(places.len(), 1);
+        let t: String = pixels.content.iter().map(|c| c.symbol()).collect();
+        for site in SITES {
+            assert!(t.contains(site), "{site}: {t}");
+        }
+        assert_eq!(t.matches('●').count(), 1, "the foot's alone: {t}");
+        assert!(!t.contains('▀'), "{t}");
+    }
+
+    /// As far north as east, whatever shape the cells are.
+    #[test]
+    fn in_pixels_a_ring_is_round() {
+        for grain in [(3.5, 4.25), (5.0, 4.0)] {
+            let map = Map::new(Rect::new(0, 0, 50, 20), 100.0, Some(grain));
+            let (home, east, north) = (
+                map.dot((0.0, 0.0)),
+                map.dot((60.0, 0.0)),
+                map.dot((0.0, 60.0)),
+            );
+            let (across, up) = ((east.0 - home.0) * grain.0, (home.1 - north.1) * grain.1);
+            assert!((across - up).abs() < 1e-9, "{across} {up}");
         }
     }
 }

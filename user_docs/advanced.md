@@ -273,8 +273,7 @@ first group, tell me how it went.
   finer: 160 bands instead of 32 and a column every 12.5 ms instead of 50, so a
   melody is a line and not a chessboard. On **Ham voice** the band and the loupe
   under it have twice the history each, and the seven waterfalls of **NOAA
-  Weather Radio** draw the same stretch of time twice as finely. The maps are
-  still characters.
+  Weather Radio** draw the same stretch of time twice as finely.
 - The **spectrum** and the **sweep** are pictures too, in all three draw styles,
   with the passband and the squelch line in them. They need one thing more: the
   color behind your terminal's text, or they would sit in a box of their own.
@@ -285,6 +284,13 @@ first group, tell me how it went.
   image-rejection scope, the FM multiplex and the callback strip chart. They
   need that color too. The constellation's circle is now a circle in any
   font.
+- And the **maps**: the world on FT8, the aircraft map and the sky on ADS-B,
+  the transmitters around you on NOAA Weather Radio, and the path to a Wi-Fi
+  router. The coasts are as fine as my data has them, which is not very: Natural
+  Earth at 1:110 million, so don't navigate by it. The aircraft point where they
+  are really going instead of at the nearest of eight arrows. The names are still
+  characters, on small patches of background, because that part a terminal does
+  better than I do.
 
 ---
 

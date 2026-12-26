@@ -281,6 +281,7 @@ impl App {
                             &self.screen,
                             self.core.as_ref(),
                             &self.engine,
+                            Some(&self.canvas),
                         )
                 }
                 AppEvent::Tick => true,

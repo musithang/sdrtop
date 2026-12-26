@@ -25,6 +25,7 @@ use crate::signal::wifi::dsss::path::{tone_hz, TONES};
 use crate::state::paths::Level;
 use crate::state::SdrMetrics;
 use crate::ui::panel::{FeedSpan, Panel, PanelChrome, Staleness};
+use crate::ui::picture::{faded, Canvas};
 use crate::ui::widgets::dots::Dots;
 
 pub struct NetWifiPathPanel;
@@ -108,7 +109,7 @@ pub(super) fn mhz_axis(
     }
 }
 
-fn draw(buf: &mut Buffer, area: Rect, state: &SdrMetrics, theme: &crate::Theme) {
+fn draw(buf: &mut Buffer, area: Rect, state: &crate::ui::View<'_>, theme: &crate::Theme) {
     if area.width <= GUTTER + 2 || area.height < 2 {
         return;
     }
@@ -135,6 +136,13 @@ fn draw(buf: &mut Buffer, area: Rect, state: &SdrMetrics, theme: &crate::Theme) 
         put(buf, x0 + 2, y, "no beacon in the last second", label, area);
         return;
     };
+    let plot = Rect::new(x0, area.y, width, rows);
+    if state
+        .canvas()
+        .is_some_and(|c| picture(buf, plot, levels, c, theme))
+    {
+        return;
+    }
     let mut dots = Dots::parted(usize::from(width), usize::from(rows));
     let across = dots.width();
     let mut line = Vec::with_capacity(across);
@@ -153,7 +161,45 @@ fn draw(buf: &mut Buffer, area: Rect, state: &SdrMetrics, theme: &crate::Theme) 
     for piece in pieces.into_iter().filter(|p| !p.is_empty()) {
         dots.curve(piece, None, 3, theme.net_wifi);
     }
-    dots.render(buf, Rect::new(x0, area.y, width, rows));
+    dots.render(buf, plot);
+}
+
+/// The same in pixels: the band of 1 sigma, the rules and the line, a value to
+/// each pixel across.
+fn picture(
+    buf: &mut Buffer,
+    plot: Rect,
+    levels: &[Option<Level>; TONES],
+    canvas: &Canvas,
+    theme: &crate::Theme,
+) -> bool {
+    let (Some((grain, _)), Some(paper)) = (canvas.grain(plot), canvas.paper()) else {
+        return false;
+    };
+    let across = (f64::from(plot.width) * 2.0 * grain) as usize;
+    let x = [0.0, across as f64 - 1.0];
+    canvas.plot(buf, plot, x, [SCALE.0, SCALE.1], |ink| {
+        // What is off the scale is left out, not drawn along its edge.
+        let on = |&(db, _): &(f64, f64)| (SCALE.0..=SCALE.1).contains(&db);
+        let at = |x: usize| {
+            let level = between(levels, x, across).filter(on);
+            level.map(|(db, sigma)| (x as f64, db, sigma))
+        };
+        for (x, db, sigma) in (0..across).filter_map(at) {
+            ink.block((x, db - sigma), (x, db + sigma), faded(theme.label, paper));
+        }
+        for db in [0.0, -10.0, -20.0] {
+            for x in (0..across).step_by(12) {
+                let x = x as f64;
+                ink.line((x, db), (x + 2.0, db), theme.border_dim);
+            }
+        }
+        for x in 1..across {
+            if let (Some((x0, a, _)), Some((x1, b, _))) = (at(x - 1), at(x)) {
+                ink.line((x0, a), (x1, b), theme.net_wifi);
+            }
+        }
+    })
 }
 
 impl Panel for NetWifiPathPanel {
@@ -343,5 +389,21 @@ mod tests {
             }
             assert!(l.contains("name, 9 chars"), "{l}");
         }
+    }
+
+    /// The line is a picture and the scale beside and under it is not.
+    #[test]
+    fn in_pixels_the_scale_stays() {
+        let m = on_paths(sample(12, |_| 0.3, |_| true));
+        let (pixels, places) = crate::ui::fixture::on_canvas(NetWifiPathPanel, 100, 12, &m);
+        assert_eq!(places.len(), 1);
+        let l: String = pixels.content.iter().map(|c| c.symbol()).collect();
+        assert_eq!(dots(&l), 0, "{l}");
+        for words in ["0 dB", "0 MHz", "1 of 2 \u{b7} channel 11"] {
+            assert!(l.contains(words), "{words}: {l}");
+        }
+        let silent = on_paths(sample(20, |_| 0.3, |s| s < 17.0));
+        let (_, places) = crate::ui::fixture::on_canvas(NetWifiPathPanel, 100, 12, &silent);
+        assert!(places.is_empty(), "no beacon, no picture");
     }
 }

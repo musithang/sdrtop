@@ -126,6 +126,7 @@ pub fn handle_mouse(
     state: &crate::ui::Screen,
     core: Option<&crate::engine::Engine>,
     engine: &ui::LayoutEngine,
+    canvas: Option<&ui::picture::Canvas>,
 ) -> bool {
     use crate::ui::panel::Target;
     let right = event.kind == MouseEventKind::Down(MouseButton::Right);
@@ -140,7 +141,12 @@ pub fn handle_mouse(
         if m.ui.input_mode != InputMode::Normal || m.ui.menu.is_some() {
             return false;
         }
-        engine.hit(size, event.column, event.row, &m.view())
+        // With the pictures: a map in pixels has its marks elsewhere.
+        let view = match canvas {
+            Some(canvas) => m.view().with_canvas(canvas),
+            None => m.view(),
+        };
+        engine.hit(size, event.column, event.row, &view)
     }) else {
         return false;
     };
@@ -557,7 +563,8 @@ mod mouse_tests {
                 SIZE,
                 &d.screen,
                 Some(&d.core),
-                &d.layout
+                &d.layout,
+                None
             ));
             let snapped = (hz / 100_000.0).round() as u64 * 100_000;
             assert_eq!(tuned(&d), vec![snapped], "{panel}");
@@ -579,6 +586,7 @@ mod mouse_tests {
             &d.screen,
             Some(&d.core),
             &d.layout,
+            None,
         );
         handle_mouse(
             at(MouseEventKind::ScrollUp, column, row),
@@ -586,6 +594,7 @@ mod mouse_tests {
             &d.screen,
             Some(&d.core),
             &d.layout,
+            None,
         );
         handle_mouse(
             at(MouseEventKind::ScrollDown, column, row),
@@ -593,6 +602,7 @@ mod mouse_tests {
             &d.screen,
             Some(&d.core),
             &d.layout,
+            None,
         );
         assert_eq!(tuned(&d), vec![100_100_000, 100_200_000, 100_100_000]);
     }
@@ -618,7 +628,7 @@ mod mouse_tests {
         ];
         for event in nothing {
             assert!(
-                !handle_mouse(event, SIZE, &d.screen, Some(&d.core), &d.layout),
+                !handle_mouse(event, SIZE, &d.screen, Some(&d.core), &d.layout, None),
                 "{event:?}"
             );
         }
@@ -628,7 +638,8 @@ mod mouse_tests {
             SIZE,
             &d.screen,
             Some(&d.core),
-            &d.layout
+            &d.layout,
+            None
         ));
         assert!(tuned(&d).is_empty());
     }

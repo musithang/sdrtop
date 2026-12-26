@@ -32,6 +32,16 @@ pub trait Ink {
         self.line((x, from.1), (x, to.1), colour);
     }
 
+    /// Everything within `reach` of `at`, given across and up. In characters
+    /// the point alone.
+    fn disc(&mut self, at: At, _reach: At, colour: Color) {
+        self.dot(at, colour);
+    }
+
+    /// What `draw` draws, the same whenever `id` is: a part with a great many
+    /// strokes is known by its number and not looked through.
+    fn known(&mut self, id: u64, draw: &dyn Fn(&mut dyn Ink));
+
     /// What follows covers whole characters of what went before. Pixels
     /// cover each other as they are.
     fn layer(&mut self) {}
@@ -55,6 +65,10 @@ impl Ink for Context<'_> {
         });
     }
 
+    fn known(&mut self, _id: u64, draw: &dyn Fn(&mut dyn Ink)) {
+        draw(self);
+    }
+
     fn layer(&mut self) {
         Context::layer(self);
     }
@@ -72,6 +86,17 @@ pub(super) struct Units {
 impl Units {
     fn across(&self, x: f64) -> Option<usize> {
         place(x, self.x, self.size.0)
+    }
+
+    /// A length across and one up, in pixels.
+    pub fn long(&self, of: At) -> (f64, f64) {
+        let pixels = |v: f64, over: [f64; 2], all: usize| {
+            (v / (over[1] - over[0])).abs() * (all.max(1) - 1) as f64
+        };
+        (
+            pixels(of.0, self.x, self.size.0),
+            pixels(of.1, self.y, self.size.1),
+        )
     }
 
     /// Counted from the top left.
@@ -143,6 +168,23 @@ impl Sheet {
         }
     }
 
+    /// A disc reaching so many pixels across and up.
+    fn round(&mut self, at: At, reach: (f64, f64), colour: Color) {
+        let Some((x, y)) = self.units.pixel(at) else {
+            return;
+        };
+        let index = self.index(colour);
+        let (wide, high) = self.units.size;
+        let down = reach.1.round() as usize;
+        for line in y.saturating_sub(down)..=(y + down).min(high - 1) {
+            // Half a pixel more, or it has corners.
+            let off = line.abs_diff(y) as f64 / (reach.1 + 0.5);
+            let half = ((1.0 - off * off).max(0.0).sqrt() * (reach.0 + 0.5)) as usize;
+            let ends = x.saturating_sub(half)..=(x + half).min(wide - 1);
+            self.picture.pixels[line * wide..][ends].fill(index);
+        }
+    }
+
     /// The colour's number, a new one while there is room for it. After that
     /// it is the last one there was room for.
     fn index(&mut self, colour: Color) -> u8 {
@@ -196,19 +238,16 @@ impl Ink for Sheet {
 
     /// A disc.
     fn mark(&mut self, at: At, colour: Color) {
-        let Some((x, y)) = self.units.pixel(at) else {
-            return;
-        };
-        let index = self.index(colour);
-        let (wide, high) = self.units.size;
-        let reach = self.reach;
-        for line in y.saturating_sub(reach)..=(y + reach).min(high - 1) {
-            let off = line.abs_diff(y);
-            // Half a pixel more, or it has corners.
-            let half = ((reach * reach + reach - off * off) as f64).sqrt() as usize;
-            let ends = x.saturating_sub(half)..=(x + half).min(wide - 1);
-            self.picture.pixels[line * wide..][ends].fill(index);
-        }
+        let reach = self.reach as f64;
+        self.round(at, (reach, reach), colour);
+    }
+
+    fn disc(&mut self, at: At, reach: At, colour: Color) {
+        self.round(at, self.units.long(reach), colour);
+    }
+
+    fn known(&mut self, _id: u64, draw: &dyn Fn(&mut dyn Ink)) {
+        draw(self);
     }
 
     fn block(&mut self, from: At, to: At, colour: Color) {
@@ -379,6 +418,21 @@ mod tests {
     }
 
     /// A picture has room for so many colours; the rest is not lost.
+    /// As high as wide, though the way to dots and back loses a hair.
+    #[test]
+    fn a_disc_is_round() {
+        let mut s = Sheet::new((41, 41), 17, [0; 3], [0.0, 7.0], [0.0, 7.0]).expect("a sheet");
+        let (across, up) = s.units.long((1.0, 1.0));
+        s.disc((3.5, 3.5), (2.999 / across, 2.999 / up), RED);
+        let red = |x: usize, y: usize| s.picture.pixels[y * 41 + x] != 0;
+        for k in 0..41 {
+            for j in 0..41 {
+                assert_eq!(red(k, j), red(j, k), "{k},{j}");
+            }
+        }
+        assert!(red(20, 17) && !red(20, 16));
+    }
+
     #[test]
     fn there_is_no_running_out_of_colours() {
         let mut s = sheet(300, 1, 17);

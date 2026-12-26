@@ -314,7 +314,7 @@ mod tests {
             row: r.y + dy,
             modifiers: KeyModifiers::NONE,
         };
-        super::super::handle_mouse(event, SIZE, &d.screen, Some(&d.core), &d.layout)
+        super::super::handle_mouse(event, SIZE, &d.screen, Some(&d.core), &d.layout, None)
     }
 
     fn click(d: &Desk, panel: &str, dx: u16, dy: u16) -> bool {

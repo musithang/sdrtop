@@ -24,7 +24,7 @@ use super::{km, put, Course, Taken};
 use crate::engine::view::adsb::{Plane, FORECAST, NO_STATION};
 use crate::geo::sky::east_north;
 use crate::ui::panel::{Panel, PanelChrome, Staleness};
-use crate::ui::widgets::dots::Dots;
+use crate::ui::widgets::dots::{picture, Dots, Mark};
 
 pub struct AdsbMapPanel;
 
@@ -41,6 +41,7 @@ const P_RING: u8 = 1;
 const P_TAIL: u8 = 2;
 const P_AHEAD: u8 = 3;
 const P_CHOSEN: u8 = 4;
+const P_MARK: u8 = 5;
 
 impl Panel for AdsbMapPanel {
     fn name(&self) -> &'static str {
@@ -85,7 +86,9 @@ impl Panel for AdsbMapPanel {
         if inner.width < 10 || inner.height < 4 {
             return None;
         }
-        let map = Map::new(field(inner), f64::from(state.adsb.view.range_km.max(1)));
+        let field = field(inner);
+        let grain = state.canvas().and_then(|c| c.grain(field));
+        let map = Map::new(field, f64::from(state.adsb.view.range_km.max(1)), grain);
         let planes = super::aircraft(state).readings.aircraft;
         let marks = planes.iter().filter_map(|p| {
             let pos = p.position.value()?;
@@ -129,10 +132,13 @@ impl Panel for AdsbMapPanel {
         let planes = super::aircraft(state).readings.aircraft;
         let chosen = super::chosen(state, &planes).map(|p| p.icao.clone());
         let field = field(inner);
-        let map = Map::new(field, f64::from(state.adsb.view.range_km.max(1)));
+        let canvas = state.canvas();
+        let grain = canvas.and_then(|c| c.grain(field));
+        let map = Map::new(field, f64::from(state.adsb.view.range_km.max(1)), grain);
 
         // Dots first: rings, tails, the course ahead.
-        let mut dots = Dots::parted(usize::from(field.width), usize::from(field.height));
+        let mut dots =
+            Dots::parted(usize::from(field.width), usize::from(field.height)).fine(grain);
         let step = ring_step(map.range_km);
         let mut r = step;
         while r <= map.range_km * 1.42 {
@@ -159,7 +165,31 @@ impl Panel for AdsbMapPanel {
                 }
             }
         }
-        dots.render(buf, field);
+        // In pixels the marks are in the picture, along their exact course.
+        for p in &planes {
+            let Some(pos) = p.position.value() else {
+                continue;
+            };
+            let is_chosen = chosen.as_deref() == Some(p.icao.as_str());
+            let colour = if is_chosen {
+                theme.value_hi
+            } else if pos.fresh {
+                theme.value
+            } else {
+                theme.label
+            };
+            let shape = match p.course.value() {
+                _ if !pos.fresh => Mark::Hollow,
+                Some(course) => Mark::Arrow(course.degrees),
+                None => Mark::Disc,
+            };
+            let at = map.dot(east_north(home, (pos.latitude_deg, pos.longitude_deg)));
+            dots.mark(at, shape, P_MARK + u8::from(is_chosen), colour);
+        }
+        let pictured = picture(&[&dots], buf, field, canvas, |_| {});
+        if !pictured {
+            dots.render(buf, field);
+        }
 
         // Then text: the rings' distances, north, the station, the marks
         // and the names, the chosen one placed first.
@@ -215,7 +245,9 @@ impl Panel for AdsbMapPanel {
             } else {
                 quiet
             };
-            put(buf, inner, x as u16, y as u16, &mark(p).to_string(), style);
+            if !pictured {
+                put(buf, inner, x as u16, y as u16, &mark(p).to_string(), style);
+            }
             taken.take(x, y, 1);
             named.push((x, y, p.name(), style, is_chosen));
         }
@@ -267,6 +299,10 @@ impl Panel for AdsbMapPanel {
             let t = format!("{r:.0} km");
             label(&mut taken, buf, cx + 1, y, &t, grid);
             r += step;
+        }
+
+        if let Some(canvas) = canvas.filter(|_| pictured) {
+            canvas.labelled(buf, field);
         }
 
         // The foot: what a ring is, and what the dots ahead are.
@@ -367,20 +403,24 @@ fn wrap(text: &str, width: u16) -> Vec<String> {
 }
 
 /// The map's geometry: the station at the middle, the range at the
-/// nearer edge. Braille dots are about square (two across and four down a
-/// cell twice as tall as wide), so one scale serves both axes.
+/// nearer edge. Braille dots are taken to be square (two across and four down
+/// a cell twice as tall as wide), so one scale serves both axes; where the
+/// terminal draws pixels it said how large a cell is, and each has its own.
 pub(crate) struct Map {
     area: Rect,
     range_km: f64,
     /// The middle, in dots.
     cx: f64,
     cy: f64,
-    /// Dots per km.
-    scale: f64,
+    /// Dots per km, across and up.
+    scale: (f64, f64),
 }
 
 impl Map {
-    pub(crate) fn new(area: Rect, range_km: f64) -> Self {
+    /// `grain` is how many pixels a dot is worth, where the map is drawn in
+    /// them.
+    pub(crate) fn new(area: Rect, range_km: f64, grain: Option<(f64, f64)>) -> Self {
+        let (gx, gy) = grain.unwrap_or((1.0, 1.0));
         let w = f64::from(area.width) * 2.0;
         let h = f64::from(area.height) * 4.0;
         Self {
@@ -388,7 +428,10 @@ impl Map {
             range_km,
             cx: w / 2.0,
             cy: h / 2.0,
-            scale: (w / 2.0).min(h / 2.0) / range_km,
+            scale: {
+                let pixels = (w * gx / 2.0).min(h * gy / 2.0) / range_km;
+                (pixels / gx, pixels / gy)
+            },
         }
     }
 
@@ -398,7 +441,7 @@ impl Map {
 
     /// A place, km east and north, in dots.
     pub(crate) fn dot(&self, (e, n): (f64, f64)) -> (f64, f64) {
-        (self.cx + e * self.scale, self.cy - n * self.scale)
+        (self.cx + e * self.scale.0, self.cy - n * self.scale.1)
     }
 
     /// A place, km east and north, as a cell of the buffer.
@@ -419,10 +462,9 @@ impl Map {
 
     /// A ring of ground distance.
     pub(crate) fn ring(&self, dots: &mut Dots, km: f64, c: Color) {
-        let r = km * self.scale;
         let around = (0..=360).map(|deg| {
             let a = f64::from(deg).to_radians();
-            (self.cx + r * a.sin(), self.cy - r * a.cos())
+            self.dot((km * a.sin(), km * a.cos()))
         });
         dots.curve(around, None, P_RING, c);
     }
@@ -443,7 +485,7 @@ impl Map {
         p: &Plane,
         theme: &crate::Theme,
     ) {
-        let (dx, dy) = (at.0 * self.scale, -at.1 * self.scale);
+        let (dx, dy) = (at.0 * self.scale.0, -at.1 * self.scale.1);
         // Scale the direction to the nearer edge, in dots, inside a margin.
         let hx = self.cx - 2.0;
         let hy = self.cy - 4.0;
@@ -491,7 +533,7 @@ mod tests {
             let view = crate::ui::View::of(&m);
             let planes = super::super::aircraft(&view).readings.aircraft;
             let home = view.home.position().unwrap();
-            let map = Map::new(field(inner), f64::from(view.adsb.view.range_km));
+            let map = Map::new(field(inner), f64::from(view.adsb.view.range_km), None);
             let thy = planes.iter().find(|p| p.name() == "THY1MJ").unwrap();
             let pos = thy.position.value().unwrap();
             let (x, y) = map.cell(east_north(home, (pos.latitude_deg, pos.longitude_deg)));
@@ -581,5 +623,23 @@ mod tests {
             "{all}"
         );
         assert!(!all.contains('+'), "{all}");
+    }
+
+    /// The marks and the lines are the picture, the names are over it.
+    #[test]
+    fn in_pixels_the_names_are_over_the_map() {
+        let _clock = sample::at_noon();
+        let m = sample::busy();
+        let (pixels, places) = crate::ui::fixture::on_canvas(AdsbMapPanel, 100, 30, &m);
+        assert_eq!(places.len(), 1);
+        let t: String = pixels.content.iter().map(|c| c.symbol()).collect();
+        assert!(t.contains("RYR8KX"), "{t}");
+        let braille = |c: &str| ("\u{2801}"..="\u{28ff}").contains(&c);
+        let place = places[0];
+        for y in place.top()..place.bottom() {
+            for x in place.left()..place.right() {
+                assert!(!braille(pixels[(x, y)].symbol()), "{x},{y}");
+            }
+        }
     }
 }

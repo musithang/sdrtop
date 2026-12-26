@@ -61,6 +61,14 @@ impl Ink for Print {
     fn block(&mut self, from: At, to: At, colour: Color) {
         self.stroke(3, &[from, to], colour);
     }
+    fn disc(&mut self, at: At, reach: At, colour: Color) {
+        self.stroke(4, &[at], colour);
+        let (across, up) = self.units.long(reach);
+        (across as usize, up as usize).hash(&mut self.strokes);
+    }
+    fn known(&mut self, id: u64, _draw: &dyn Fn(&mut dyn Ink)) {
+        (5u8, id).hash(&mut self.strokes);
+    }
 }
 
 impl Canvas {
@@ -68,6 +76,13 @@ impl Canvas {
     /// A plot is mostly background, so the terminal has to have said which.
     pub fn plots(&self, area: Rect, screen: Rect) -> Option<(u16, u16)> {
         self.paper().and_then(|_| self.offers(area, screen))
+    }
+
+    /// How many pixels a braille dot over `area` is worth, across and down,
+    /// where a plot there is drawn in pixels.
+    pub fn grain(&self, area: Rect) -> Option<(f64, f64)> {
+        let (wide, high) = self.plots(area, self.screen()?)?;
+        Some((f64::from(wide) / 2.0, f64::from(high) / 4.0))
     }
 
     /// A plot in pixels over `area`, from `x[0]` at its left edge to `x[1]`

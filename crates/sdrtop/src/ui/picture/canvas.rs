@@ -149,6 +149,12 @@ impl Canvas {
         self.said.paper()
     }
 
+    /// The screen as the frame began on it.
+    pub(super) fn screen(&self) -> Option<Rect> {
+        let cells = self.pictures.borrow().screen?.columns_rows;
+        Some(Rect::new(0, 0, cells.width, cells.height))
+    }
+
     /// Whether the picture is seen through this cell, nothing having been
     /// written on it.
     pub fn seen_through(cell: &buffer::Cell) -> bool {

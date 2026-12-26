@@ -232,7 +232,7 @@ mod tests {
             row: r.y + dy,
             modifiers: KeyModifiers::NONE,
         };
-        super::super::handle_mouse(event, SIZE, &d.screen, Some(&d.core), &d.layout)
+        super::super::handle_mouse(event, SIZE, &d.screen, Some(&d.core), &d.layout, None)
     }
 
     #[test]

@@ -360,7 +360,8 @@ mod tests {
             SIZE,
             &d.screen,
             Some(&d.core),
-            &d.layout
+            &d.layout,
+            None
         ));
         let (hz, mode, _) = listened(&d);
         assert_eq!(hz % 100_000, 0, "{hz} is off the grid");
@@ -396,7 +397,7 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let changed =
-                super::super::handle_mouse(event, SIZE, &d.screen, Some(&d.core), &d.layout);
+                super::super::handle_mouse(event, SIZE, &d.screen, Some(&d.core), &d.layout, None);
             let _ = tx.send((changed, listened(&d)));
         });
         let (changed, (hz, mode, _)) = rx
