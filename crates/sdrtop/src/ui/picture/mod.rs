@@ -12,12 +12,14 @@ mod ask;
 mod canvas;
 mod heat;
 mod ink;
+mod plot;
 mod sixel;
 
 pub use ask::{ask, Refused, Said};
 pub use canvas::Canvas;
 pub use heat::{picture_of, rgb, Rows, Scale, STEPS};
-pub use ink::{Ink, Sheet};
+pub use ink::{At, Ink, Sheet};
+pub use plot::{even, plot, Label};
 
 /// The most colours a picture may have: what a pixel's index can name, and
 /// what the terminals that draw sixel keep.

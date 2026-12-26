@@ -77,7 +77,7 @@ impl Panel for IqHistogramPanel {
         let z = Zones::of(hist);
         let n_bins = BINS.min(rows[0].width as usize);
 
-        chart::draw(f, rows[0], hist, n_bins, theme);
+        chart::draw(f, rows[0], hist, n_bins, state.canvas(), theme);
         axis::draw(f, rows[1], rows[0].width, n_bins, theme);
         readout::breakdown(f, rows[2], &z, theme);
         readout::papr(f, rows[3], hist, z.total, theme);
@@ -120,6 +120,21 @@ mod tests {
         assert!(draw(IqHistogramPanel, 44, 12, &healthy)
             .join("\n")
             .contains("Dynamic range OK"));
+    }
+
+    /// In pixels the columns are a picture over the zones' names, and the
+    /// text under it is as it was.
+    #[test]
+    fn in_pixels_only_the_columns_are_a_picture() {
+        let m = with_hist(|i| (i as u64 + 1) * 30);
+        let (buf, places) = crate::ui::fixture::on_canvas(IqHistogramPanel, 60, 12, &m);
+        let text = draw(IqHistogramPanel, 60, 12, &m);
+        assert_eq!(places, [Rect::new(1, 1, 58, 6)]);
+        for (y, line) in text.iter().enumerate().skip(7) {
+            let got: String = (0..60).map(|x| buf[(x, y as u16)].symbol()).collect();
+            assert_eq!(got.trim_end(), line.trim_end());
+        }
+        assert!(places[0].positions().all(|at| buf[at].symbol() == " "));
     }
 
     /// The three zone shares are of one histogram, so they have to add up.

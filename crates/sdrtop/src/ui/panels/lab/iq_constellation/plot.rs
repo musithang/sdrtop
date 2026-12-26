@@ -16,25 +16,23 @@
 //! so is the clip of a radio that clips before its converter. A fixed frame
 //! of full scale put a -33 dBFS signal into a single dot.
 //!
-//! Everything drawn here is computed before the paint closure is built and
-//! moved into it: the closure runs inside `Canvas`, so it owns plain data
-//! rather than borrowing the metrics snapshot.
+//! A terminal that draws pictures says how large its cells are, and there the
+//! square is one of pixels.
 
 use std::f64::consts::PI;
 
-use ratatui::{
-    layout::Rect,
-    style::{Color, Style},
-    text::{Line, Span},
-    widgets::canvas::{Canvas, Context, Line as CanvasLine, Points},
-    Frame,
-};
+use ratatui::{layout::Rect, style::Color, Frame};
 
 use super::cloud::HEAT;
 use super::CIRCLE_SEGS;
+use crate::ui::picture::{even, plot, Canvas, Ink, Label};
 
 /// The rings, outermost first, 6 dB apart.
 const RINGS: usize = 3;
+
+/// How many times more pieces a circle is drawn in where they are pixels long:
+/// their ends fall on whole pixels, and longer ones make it a polygon.
+const FINER: usize = 8;
 
 /// What the canvas draws besides the cloud.
 pub(super) struct Face {
@@ -59,129 +57,101 @@ pub(super) fn radius(dbfs: f64) -> f64 {
 pub(super) fn draw(
     f: &mut Frame,
     area: Rect,
-    layers: Vec<Vec<(f64, f64)>>,
+    layers: &[Vec<(f64, f64)>],
     face: &Face,
+    canvas: Option<&Canvas>,
     theme: &crate::Theme,
 ) {
     let r = radius(face.outer_db);
-    let ring_col = theme.border_dim;
-    let crit = theme.status_crit;
-    let label_col = theme.label;
-    let ellipse_col = theme.border_focused;
-    let dc_col = theme.status_warn;
-    let full_scale_in_view = face.outer_db >= 0.0;
-    let rings: Vec<(f64, String)> = (0..RINGS)
-        .map(|k| {
-            let db = face.outer_db - 6.0 * k as f64;
-            (radius(db), format!("{:.0}", db + 0.0))
-        })
+    // Whole cells do not always make a square of pixels: what is over goes to
+    // the longer side, and a circle stays one.
+    let cell = canvas.and_then(|c| c.plots(area, f.area()));
+    let (x, y) = match cell {
+        Some(cell) => even([-r, r], [-r, r], area, cell),
+        None => ([-r, r], [-r, r]),
+    };
+    // Each ring's level where it crosses the diagonal, clear of both axes.
+    let mut labels: Vec<Label> = rings(face)
+        .map(|(rad, db)| ((rad * 0.72, rad * 0.72), format!("{db:.0}"), theme.label))
         .collect();
+    labels.push(((r * 0.92, -r * 0.08), "I".to_string(), theme.label));
+    labels.push(((r * 0.03, r * 0.95), "Q".to_string(), theme.label));
+    plot(f, area, canvas, x, y, &labels, |ink| {
+        self::ink(
+            ink,
+            layers,
+            face,
+            if cell.is_some() { FINER } else { 1 },
+            theme,
+        );
+    });
+}
+
+/// Each ring's radius and its level in dBFS, the outermost first.
+fn rings(face: &Face) -> impl Iterator<Item = (f64, f64)> + '_ {
+    (0..RINGS).map(|k| {
+        let db = face.outer_db - 6.0 * k as f64;
+        (radius(db), db + 0.0)
+    })
+}
+
+fn ink(
+    ink: &mut dyn Ink,
+    layers: &[Vec<(f64, f64)>],
+    face: &Face,
+    finer: usize,
+    theme: &crate::Theme,
+) {
+    let r = radius(face.outer_db);
+    let (faint, crit) = (theme.border_dim, theme.status_crit);
+    ink.line((-r, 0.0), (r, 0.0), faint);
+    ink.line((0.0, -r), (0.0, r), faint);
+    for (k, (rad, _)) in rings(face).enumerate() {
+        let full_scale = k == 0 && face.outer_db >= 0.0;
+        let colour = if full_scale { crit } else { faint };
+        // A hair inside, so the outer ring is not cut by the edge.
+        circle(ink, rad * 0.999, colour, k > 0, finer);
+    }
     // A clip inside the view; full scale is the outer ring itself.
-    let clip = face.clip_db.filter(|&c| c < face.outer_db).map(radius);
-    let (ellipse, (dc_i, dc_q)) = (face.ellipse, face.dc);
+    if let Some(clip) = face.clip_db.filter(|&c| c < face.outer_db) {
+        circle(ink, radius(clip), crit, true, finer);
+    }
 
-    f.render_widget(
-        Canvas::default()
-            .x_bounds([-r, r])
-            .y_bounds([-r, r])
-            .paint(move |ctx| {
-                ctx.draw(&CanvasLine {
-                    x1: -r,
-                    y1: 0.0,
-                    x2: r,
-                    y2: 0.0,
-                    color: ring_col,
-                });
-                ctx.draw(&CanvasLine {
-                    x1: 0.0,
-                    y1: -r,
-                    x2: 0.0,
-                    y2: r,
-                    color: ring_col,
-                });
-                for (k, (rad, _)) in rings.iter().enumerate() {
-                    // A hair inside, so the outer ring is not cut by the edge.
-                    let col = if k == 0 && full_scale_in_view {
-                        crit
-                    } else {
-                        ring_col
-                    };
-                    circle(ctx, rad * 0.999, col, k > 0);
-                }
-                if let Some(c) = clip {
-                    circle(ctx, c, crit, true);
-                }
+    // Sparse (cool) layers first, the dense (hot) core on top.
+    for (layer, colour) in layers.iter().zip(HEAT) {
+        for &at in layer {
+            ink.dot(at, colour);
+        }
+    }
 
-                // Sparse (cool) layers first, the dense (hot) core on top.
-                for (k, layer) in layers.iter().enumerate() {
-                    ctx.draw(&Points {
-                        coords: layer,
-                        color: HEAT[k],
-                    });
-                }
+    if let Some((cx, cy, a, b, th)) = face.ellipse {
+        let (ct, st) = (th.cos(), th.sin());
+        let n = CIRCLE_SEGS * finer;
+        let at = |k: usize| {
+            let t = 2.0 * PI * k as f64 / n as f64;
+            let (ex, ey) = (a * t.cos(), b * t.sin());
+            (cx + ex * ct - ey * st, cy + ex * st + ey * ct)
+        };
+        for k in 0..n {
+            ink.line(at(k), at(k + 1), theme.border_focused);
+        }
+    }
 
-                if let Some((cx, cy, a, b, th)) = ellipse {
-                    let (ct, st) = (th.cos(), th.sin());
-                    let mut prev: Option<(f64, f64)> = None;
-                    for k in 0..=CIRCLE_SEGS {
-                        let t = 2.0 * PI * k as f64 / CIRCLE_SEGS as f64;
-                        let (ex, ey) = (a * t.cos(), b * t.sin());
-                        let p = (cx + ex * ct - ey * st, cy + ex * st + ey * ct);
-                        if let Some((px, py)) = prev {
-                            ctx.draw(&CanvasLine {
-                                x1: px,
-                                y1: py,
-                                x2: p.0,
-                                y2: p.1,
-                                color: ellipse_col,
-                            });
-                        }
-                        prev = Some(p);
-                    }
-                }
-
-                // The DC offset, crosshair arms in proportion to the view.
-                let arm = r * 0.05;
-                ctx.draw(&CanvasLine {
-                    x1: dc_i - arm,
-                    y1: dc_q,
-                    x2: dc_i + arm,
-                    y2: dc_q,
-                    color: dc_col,
-                });
-                ctx.draw(&CanvasLine {
-                    x1: dc_i,
-                    y1: dc_q - arm,
-                    x2: dc_i,
-                    y2: dc_q + arm,
-                    color: dc_col,
-                });
-
-                let text = |s: String| Line::from(Span::styled(s, Style::default().fg(label_col)));
-                // Each ring's level where it crosses the diagonal, clear of
-                // both axes.
-                for (rad, db) in &rings {
-                    ctx.print(rad * 0.72, rad * 0.72, text(db.clone()));
-                }
-                ctx.print(r * 0.92, -r * 0.08, text("I".to_string()));
-                ctx.print(r * 0.03, r * 0.95, text("Q".to_string()));
-            }),
-        area,
-    );
+    // The DC offset, crosshair arms in proportion to the view.
+    let arm = r * 0.05;
+    let (i, q) = face.dc;
+    ink.line((i - arm, q), (i + arm, q), theme.status_warn);
+    ink.line((i, q - arm), (i, q + arm), theme.status_warn);
 }
 
 /// A circle about the origin, dashed where asked.
-fn circle(ctx: &mut Context, rad: f64, color: Color, dashed: bool) {
-    let n = 2 * CIRCLE_SEGS;
-    for k in (0..n).filter(|k| !dashed || k % 2 == 0) {
-        let a0 = 2.0 * PI * k as f64 / n as f64;
-        let a1 = 2.0 * PI * (k + 1) as f64 / n as f64;
-        ctx.draw(&CanvasLine {
-            x1: rad * a0.cos(),
-            y1: rad * a0.sin(),
-            x2: rad * a1.cos(),
-            y2: rad * a1.sin(),
-            color,
-        });
+fn circle(ink: &mut dyn Ink, rad: f64, colour: Color, dashed: bool, finer: usize) {
+    let n = 2 * CIRCLE_SEGS * finer;
+    let at = |k: usize| {
+        let a = 2.0 * PI * k as f64 / n as f64;
+        (rad * a.cos(), rad * a.sin())
+    };
+    for k in (0..n).filter(|k| !dashed || (k / finer).is_multiple_of(2)) {
+        ink.line(at(k), at(k + 1), colour);
     }
 }

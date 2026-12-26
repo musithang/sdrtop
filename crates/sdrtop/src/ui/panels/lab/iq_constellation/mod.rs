@@ -73,7 +73,10 @@ impl Panel for IqConstellationPanel {
             .map(|&(i, q)| (i as f64, q as f64))
             .collect();
 
-        let (square, side_area) = carve(inner);
+        let canvas = state.canvas();
+        // In characters a cell is taken to be twice as tall as it is wide.
+        let cell = canvas.and_then(|c| c.plots(inner, f.area()));
+        let (square, side_area) = carve(inner, cell.unwrap_or((1, 2)));
         // The RX poll's scale, held against flicker; before its first window,
         // the one these points want.
         let outer_db = state
@@ -93,7 +96,8 @@ impl Panel for IqConstellationPanel {
             ellipse: fit::fit_ellipse(&coords),
             dc: (state.iq.dc_offset_i as f64, state.iq.dc_offset_q as f64),
         };
-        plot::draw(f, square, cloud::density_layers(&coords, r), &face, theme);
+        let layers = cloud::density_layers(&coords, r);
+        plot::draw(f, square, &layers, &face, canvas, theme);
 
         if let Some(area) = side_area {
             let bins = side::profile_bins(area.width as usize);
@@ -112,14 +116,15 @@ impl Panel for IqConstellationPanel {
     }
 }
 
-/// The square for the canvas, two columns a row, at the left; the column
-/// beside it when there is room for one.
-fn carve(inner: Rect) -> (Rect, Option<Rect>) {
+/// The square for the canvas, on cells of `cell` across and down, at the left;
+/// the column beside it when there is room for one.
+fn carve(inner: Rect, cell: (u16, u16)) -> (Rect, Option<Rect>) {
     let room = inner.width.saturating_sub(SIDE_W + 1);
     let with_side = room >= 16;
     let across = if with_side { room } else { inner.width };
-    let w = (2 * inner.height).min(across) & !1;
-    let h = (w / 2).min(inner.height);
+    let (wide, high) = (u32::from(cell.0).max(1), u32::from(cell.1).max(1));
+    let w = (u32::from(inner.height) * high / wide).min(u32::from(across)) as u16 & !1;
+    let h = ((u32::from(w) * wide / high) as u16).min(inner.height);
     let square = Rect {
         x: inner.x,
         y: inner.y + (inner.height - h) / 2,
@@ -193,13 +198,38 @@ mod tests {
     #[test]
     fn the_canvas_is_square_and_the_column_takes_the_rest() {
         let inner = Rect::new(0, 0, 75, 24);
-        let (square, side) = carve(inner);
+        let (square, side) = carve(inner, (1, 2));
         assert_eq!((square.width, square.height), (48, 24));
         assert_eq!(side.unwrap().width, 26);
         // Too narrow for both: the square has the panel alone.
-        let (square, side) = carve(Rect::new(0, 0, 30, 20));
+        let (square, side) = carve(Rect::new(0, 0, 30, 20), (1, 2));
         assert!(side.is_none());
         assert_eq!(square.width, 2 * square.height);
+    }
+
+    /// The square is one of pixels on a terminal that draws them: 24 rows of
+    /// 17 are as long as 58 columns of 7.
+    #[test]
+    fn in_pixels_it_is_as_square_as_the_cells_allow() {
+        let (square, _) = carve(Rect::new(0, 0, 100, 24), (7, 17));
+        assert_eq!((square.width, square.height), (58, 23));
+        let (_, places) =
+            crate::ui::fixture::on_canvas(IqConstellationPanel, 102, 26, &with_ring(0.15));
+        assert_eq!(places.len(), 1);
+        let off = (f64::from(places[0].width) * 7.0) / (f64::from(places[0].height) * 17.0);
+        assert!((off - 1.0).abs() < 0.05, "{places:?}");
+    }
+
+    /// The levels on the rings and the axes' names are text over the picture.
+    #[test]
+    fn in_pixels_the_rings_keep_their_levels() {
+        let (buf, places) =
+            crate::ui::fixture::on_canvas(IqConstellationPanel, 77, 26, &with_ring(0.15));
+        let on_it: String = places[0].positions().map(|at| buf[at].symbol()).collect();
+        for want in ["-9", "-15", "-21", "I", "Q"] {
+            assert!(on_it.contains(want), "{want:?} in {on_it:?}");
+        }
+        assert!(!on_it.contains(|c| ('\u{2800}'..='\u{28ff}').contains(&c)));
     }
 
     /// **Zoomed to the cloud, the scale written on it**: a ring at -16 dBFS

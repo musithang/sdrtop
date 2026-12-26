@@ -1,20 +1,67 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 MusiThang <viktor.laszlo92@protonmail.com>
 
-//! A two-series time plot in braille: both ends of a piconet on one time
+//! A two-series time plot, in braille or in pixels: both ends of a piconet on one time
 //! axis and one scale, so the bench can say at a glance whether the master
 //! and the slave read alike and whether either is moving.
 
 use ratatui::{
+    buffer::Buffer,
+    layout::Rect,
     style::{Color, Style},
     text::{Line, Span},
 };
+
+use crate::ui::picture::{Canvas, Ink};
 
 /// One end's points for a plot: (seconds before now, value), oldest first,
 /// each the mean of a few consecutive packets of that end.
 pub(super) struct Series {
     pub points: Vec<(f64, f64)>,
     pub ink: Color,
+}
+
+/// The traces of a plot for a terminal that draws them in pixels, over the
+/// braille ones: where, from the plot's own top left, and what.
+pub(super) struct Trace {
+    /// Moved by whatever the plot is put under or beside.
+    pub left: usize,
+    pub top: usize,
+    cols: usize,
+    rows: usize,
+    span: f64,
+    scale: [f64; 2],
+    /// In the order they are drawn.
+    ends: Vec<Series>,
+}
+
+impl Trace {
+    /// Draw them on the plot, `origin` being where its lines were written.
+    pub fn draw(&self, buf: &mut Buffer, origin: Rect, canvas: &Canvas) {
+        let place = Rect {
+            x: origin.x.saturating_add(self.left as u16),
+            y: origin.y.saturating_add(self.top as u16),
+            width: self.cols as u16,
+            height: self.rows as u16,
+        };
+        if place.intersection(origin) != place {
+            return;
+        }
+        canvas.plot(buf, place, [-self.span, 0.0], self.scale, |ink| {
+            self.ink(ink);
+        });
+    }
+
+    fn ink(&self, ink: &mut dyn Ink) {
+        for end in &self.ends {
+            for w in end.points.windows(2) {
+                ink.line((-w[0].0, w[0].1), (-w[1].0, w[1].1), end.ink);
+            }
+            for &(ago, value) in &end.points {
+                ink.dot((-ago, value), end.ink);
+            }
+        }
+    }
 }
 
 /// The fewest points an end needs to be drawn: fewer is a guess at a shape.
@@ -30,7 +77,7 @@ const DOT: [[u8; 4]; 2] = [[0x01, 0x02, 0x04, 0x40], [0x08, 0x10, 0x20, 0x80]];
 /// still sets the scale). The scale's ends are labelled on the left with
 /// `places` decimals; one axis row under it says how far back it reaches
 /// (`-60 s ... now`). The span is the oldest point either end has, at most
-/// `max_span_s`. Empty when neither end has four points, or the width
+/// `max_span_s`. Nothing when neither end has four points, or the width
 /// leaves no room to plot.
 pub(super) fn time_plot(
     series: [&Series; 2],
@@ -39,14 +86,14 @@ pub(super) fn time_plot(
     places: usize,
     max_span_s: f64,
     theme: &crate::Theme,
-) -> Vec<Line<'static>> {
+) -> Option<(Vec<Line<'static>>, Trace)> {
     let drawn: Vec<&Series> = series
         .iter()
         .copied()
         .filter(|s| s.points.len() >= MIN_POINTS)
         .collect();
     if drawn.is_empty() || rows == 0 {
-        return Vec::new();
+        return None;
     }
     let oldest = drawn
         .iter()
@@ -67,7 +114,7 @@ pub(super) fn time_plot(
             (lo.min(p.1), hi.max(p.1))
         });
     if !lo.is_finite() {
-        return Vec::new();
+        return None;
     }
     // A flat trace still needs a scale: one step of the printed places
     // either side.
@@ -80,7 +127,7 @@ pub(super) fn time_plot(
     let lw = top.chars().count().max(bottom.chars().count());
     let plot = width.saturating_sub(lw + 2);
     if plot < MIN_POINTS {
-        return Vec::new();
+        return None;
     }
 
     let (dots_x, dots_y) = (plot * 2, rows * 4);
@@ -167,12 +214,40 @@ pub(super) fn time_plot(
         Span::styled("─".repeat(dashes), axis),
         Span::styled(" now".to_string(), label),
     ]));
-    out
+    let trace = Trace {
+        left: lw + 2,
+        top: 0,
+        cols: plot,
+        rows,
+        span,
+        scale: [lo, hi],
+        ends: drawn
+            .iter()
+            .rev()
+            .map(|s| Series {
+                points: within(s),
+                ink: s.ink,
+            })
+            .collect(),
+    };
+    Some((out, trace))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn lines(
+        series: [&Series; 2],
+        rows: usize,
+        width: usize,
+        places: usize,
+        theme: &crate::Theme,
+    ) -> Vec<Line<'static>> {
+        time_plot(series, rows, width, places, 60.0, theme)
+            .map(|(lines, _)| lines)
+            .unwrap_or_default()
+    }
 
     fn text(line: &Line<'static>) -> String {
         line.spans.iter().map(|s| s.content.to_string()).collect()
@@ -201,7 +276,7 @@ mod tests {
     fn both_ends_share_one_scale() {
         let theme = crate::Theme::sdr();
         let (m, s) = (theme.series_color(1), theme.value);
-        let out = time_plot([&flat(0.310, m), &flat(0.333, s)], 6, 60, 3, 60.0, &theme);
+        let out = lines([&flat(0.310, m), &flat(0.333, s)], 6, 60, 3, &theme);
         assert_eq!(out.len(), 7, "six rows and the axis");
         assert!(text(&out[0]).contains("0.333"), "{}", text(&out[0]));
         assert!(text(&out[5]).contains("0.310"), "{}", text(&out[5]));
@@ -242,7 +317,7 @@ mod tests {
             points: Vec::new(),
             ink: theme.value,
         };
-        let out = time_plot([&one, &none], 4, 50, 1, 60.0, &theme);
+        let out = lines([&one, &none], 4, 50, 1, &theme);
         let top = cells(&out[0]);
         let lit: Vec<usize> = top
             .iter()
@@ -271,7 +346,7 @@ mod tests {
     fn each_end_wears_its_colour() {
         let theme = crate::Theme::sdr();
         let (m, s) = (theme.series_color(1), theme.value);
-        let out = time_plot([&flat(2.0, m), &flat(2.0, s)], 3, 40, 1, 60.0, &theme);
+        let out = lines([&flat(2.0, m), &flat(2.0, s)], 3, 40, 1, &theme);
         let lit: Vec<_> = out[..3]
             .iter()
             .flat_map(cells)
@@ -293,7 +368,7 @@ mod tests {
             points: Vec::new(),
             ink: theme.value,
         };
-        assert!(time_plot([&few, &none], 6, 60, 1, 60.0, &theme).is_empty());
+        assert!(lines([&few, &none], 6, 60, 1, &theme).is_empty());
     }
 
     /// No row is wider than it was given, at any width.
@@ -302,7 +377,7 @@ mod tests {
         let theme = crate::Theme::sdr();
         let (m, s) = (theme.series_color(1), theme.value);
         for w in [20usize, 40, 62, 90] {
-            for line in time_plot([&flat(0.310, m), &flat(0.333, s)], 6, w, 3, 60.0, &theme) {
+            for line in lines([&flat(0.310, m), &flat(0.333, s)], 6, w, 3, &theme) {
                 assert!(line.width() <= w, "{w}: {}", text(&line));
             }
         }

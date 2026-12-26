@@ -19,6 +19,22 @@ pub type At = (f64, f64);
 pub trait Ink {
     fn line(&mut self, from: At, to: At, colour: Color);
     fn dot(&mut self, at: At, colour: Color);
+
+    /// A point to be read by itself, larger than a dot where there is room.
+    fn mark(&mut self, at: At, colour: Color) {
+        self.dot(at, colour);
+    }
+
+    /// Everything between two corners. In characters, which are too coarse
+    /// for its sides, a line up its middle.
+    fn block(&mut self, from: At, to: At, colour: Color) {
+        let x = (from.0 + to.0) / 2.0;
+        self.line((x, from.1), (x, to.1), colour);
+    }
+
+    /// What follows covers whole characters of what went before. Pixels
+    /// cover each other as they are.
+    fn layer(&mut self) {}
 }
 
 impl Ink for Context<'_> {
@@ -38,6 +54,31 @@ impl Ink for Context<'_> {
             color: colour,
         });
     }
+
+    fn layer(&mut self) {
+        Context::layer(self);
+    }
+}
+
+/// A plot's units on so many pixels.
+#[derive(Clone, Copy)]
+pub(super) struct Units {
+    /// Pixels across and down.
+    pub size: (usize, usize),
+    pub x: [f64; 2],
+    pub y: [f64; 2],
+}
+
+impl Units {
+    fn across(&self, x: f64) -> Option<usize> {
+        place(x, self.x, self.size.0)
+    }
+
+    /// Counted from the top left.
+    pub fn pixel(&self, at: At) -> Option<(usize, usize)> {
+        let up = place(at.1, self.y, self.size.1)?;
+        Some((self.across(at.0)?, self.size.1 - 1 - up))
+    }
 }
 
 /// A picture with units: `x` from its left edge to its right one, `y` from
@@ -46,11 +87,12 @@ pub struct Sheet {
     picture: Picture,
     /// The colours in use, as they were asked for. The first is the paper.
     known: Vec<Color>,
-    x: [f64; 2],
-    y: [f64; 2],
+    units: Units,
     /// How many pixels wide a line is: a hair on a small cell, still seen on
     /// a large one.
     thick: usize,
+    /// How far a mark reaches from its middle.
+    reach: usize,
 }
 
 impl Sheet {
@@ -65,9 +107,9 @@ impl Sheet {
         Some(Self {
             picture: Picture::new(size.0, size.1, vec![paper])?,
             known: vec![Color::Reset],
-            x,
-            y,
+            units: Units { size, x, y },
             thick: usize::from(cell / 16).max(1),
+            reach: usize::from(cell / 5).max(1),
         })
     }
 
@@ -77,7 +119,7 @@ impl Sheet {
 
     /// Everything between two places across, from top to foot.
     pub fn pane(&mut self, from: f64, to: f64, colour: Color) {
-        let (Some(a), Some(b)) = (self.across(from), self.across(to)) else {
+        let (Some(a), Some(b)) = (self.units.across(from), self.units.across(to)) else {
             return;
         };
         let index = self.index(colour);
@@ -89,7 +131,7 @@ impl Sheet {
 
     /// A line along the sheet's sides, broken.
     pub fn dashes(&mut self, from: At, to: At, colour: Color) {
-        let (Some(a), Some(b)) = (self.pixel(from), self.pixel(to)) else {
+        let (Some(a), Some(b)) = (self.units.pixel(from), self.units.pixel(to)) else {
             return;
         };
         let index = self.index(colour);
@@ -116,15 +158,6 @@ impl Sheet {
         at as u8
     }
 
-    fn across(&self, x: f64) -> Option<usize> {
-        place(x, self.x, self.picture.width)
-    }
-
-    fn pixel(&self, at: At) -> Option<(usize, usize)> {
-        let up = place(at.1, self.y, self.picture.height)?;
-        Some((self.across(at.0)?, self.picture.height - 1 - up))
-    }
-
     /// A square of `side` pixels, its middle at (`x`, `y`), kept on the sheet.
     fn stamp(&mut self, x: usize, y: usize, side: usize, index: u8) {
         let (wide, high) = (self.picture.width, self.picture.height);
@@ -139,7 +172,7 @@ impl Sheet {
 
 impl Ink for Sheet {
     fn line(&mut self, from: At, to: At, colour: Color) {
-        let (Some(a), Some(b)) = (self.pixel(from), self.pixel(to)) else {
+        let (Some(a), Some(b)) = (self.units.pixel(from), self.units.pixel(to)) else {
             return;
         };
         let index = self.index(colour);
@@ -155,9 +188,37 @@ impl Ink for Sheet {
 
     /// Twice as wide as a line, or it would not be seen for the lines.
     fn dot(&mut self, at: At, colour: Color) {
-        if let Some((x, y)) = self.pixel(at) {
+        if let Some((x, y)) = self.units.pixel(at) {
             let index = self.index(colour);
             self.stamp(x, y, 2 * self.thick, index);
+        }
+    }
+
+    /// A disc.
+    fn mark(&mut self, at: At, colour: Color) {
+        let Some((x, y)) = self.units.pixel(at) else {
+            return;
+        };
+        let index = self.index(colour);
+        let (wide, high) = self.units.size;
+        let reach = self.reach;
+        for line in y.saturating_sub(reach)..=(y + reach).min(high - 1) {
+            let off = line.abs_diff(y);
+            // Half a pixel more, or it has corners.
+            let half = ((reach * reach + reach - off * off) as f64).sqrt() as usize;
+            let ends = x.saturating_sub(half)..=(x + half).min(wide - 1);
+            self.picture.pixels[line * wide..][ends].fill(index);
+        }
+    }
+
+    fn block(&mut self, from: At, to: At, colour: Color) {
+        let (Some(a), Some(b)) = (self.units.pixel(from), self.units.pixel(to)) else {
+            return;
+        };
+        let index = self.index(colour);
+        for line in a.1.min(b.1)..=a.1.max(b.1) {
+            let start = line * self.picture.width;
+            self.picture.pixels[start + a.0.min(b.0)..=start + a.0.max(b.0)].fill(index);
         }
     }
 }
@@ -220,7 +281,7 @@ mod tests {
             }
         }
         fn s_pixel(to: At) -> (usize, usize) {
-            sheet(40, 60, 17).pixel(to).unwrap()
+            sheet(40, 60, 17).units.pixel(to).unwrap()
         }
     }
 
@@ -256,6 +317,25 @@ mod tests {
         s.pane(2.0, 6.0, BLUE);
         s.line((0.0, 0.0), (10.0, 0.0), RED);
         assert_eq!(seen(s), ["222222", "011100"]);
+    }
+
+    #[test]
+    fn a_mark_is_a_disc_and_cut_at_the_edge() {
+        let mut s = sheet(11, 11, 17);
+        s.mark((5.0, -50.0), RED);
+        let rows = seen(s);
+        let wide: Vec<usize> = rows.iter().map(|r| r.matches('1').count()).collect();
+        assert_eq!(wide, [0, 0, 3, 5, 7, 7, 7, 5, 3, 0, 0]);
+        let mut s = sheet(11, 11, 17);
+        s.mark((0.0, 0.0), RED);
+        assert_eq!(seen(s)[0], "11110000000");
+    }
+
+    #[test]
+    fn a_block_is_filled_from_corner_to_corner() {
+        let mut s = sheet(6, 3, 17);
+        s.block((2.0, -100.0), (6.0, -50.0), RED);
+        assert_eq!(seen(s), ["000000", "011100", "011100"]);
     }
 
     /// A picture has room for so many colours; the rest is not lost.

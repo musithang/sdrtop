@@ -33,9 +33,7 @@
 use ratatui::{
     layout::Rect,
     style::{Color, Modifier, Style},
-    symbols::Marker,
     text::{Line, Span},
-    widgets::canvas::{Canvas, Line as CanvasLine, Points},
     Frame,
 };
 
@@ -43,6 +41,7 @@ use super::clock_error::{full_scale, limit_ppm, meter_ink, verdict, Verdict};
 use crate::signal::dsp::uncertainty::Uncertain;
 use crate::signal::net::census::Device;
 use crate::state::{Provenance, SdrMetrics};
+use crate::ui::picture::{even, plot, Canvas, Ink, Label};
 use crate::ui::widgets::bigdigits::glyph;
 use crate::ui::widgets::reading::Reading;
 
@@ -68,7 +67,7 @@ const MIN_SCALE_PPM: f64 = 10.0;
 /// Seconds in a day, for the watch line.
 const SECONDS_PER_DAY: f64 = 86_400.0;
 
-/// What the dial needs, owned, so the paint closure can take it.
+/// What the dial needs.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Dial {
     ppm: Uncertain,
@@ -88,104 +87,92 @@ impl Dial {
 
     /// Draw it into `area`, which the caller has sized to [`DIAL_COLS`] by
     /// [`DIAL_ROWS`] and kept clear of text.
-    pub(super) fn render(&self, f: &mut Frame, area: Rect, theme: &crate::Theme) {
-        let d = *self;
-        let (ok, warn, crit, accent, dim, label, hi) = (
-            theme.status_ok,
-            theme.status_warn,
-            theme.status_crit,
-            theme.border_accent,
-            theme.border_dim,
-            theme.label,
-            theme.value_hi,
-        );
-        let at = |r: f64, a: f64| (r * a.cos(), r * a.sin());
-        let canvas = Canvas::default()
-            .marker(Marker::Braille)
-            .x_bounds([-1.42, 1.42])
-            .y_bounds([-0.12, 1.42])
-            .paint(move |ctx| {
-                // The scale: a band three dots deep, coloured by zone.
-                let steps = 400;
-                let mut zones: [Vec<(f64, f64)>; 4] = Default::default();
-                for i in 0..=steps {
-                    let v = -d.scale + 2.0 * d.scale * i as f64 / steps as f64;
-                    let a = d.angle(v);
-                    let zone = match d.limit {
-                        None => 3,
-                        Some((inside, _)) if v.abs() <= inside => 0,
-                        Some((_, outside)) if v.abs() <= outside => 1,
-                        Some(_) => 2,
-                    };
-                    for r in [1.0, 0.97, 0.94] {
-                        zones[zone].push(at(r, a));
-                    }
-                }
-                for (z, ink) in [(0, ok), (1, warn), (2, crit), (3, accent)] {
-                    ctx.draw(&Points {
-                        coords: &zones[z],
-                        color: ink,
-                    });
-                }
-                // Ticks outside the band at every quarter, the labelled
-                // halves longer.
-                for k in -4..=4i32 {
-                    let a = d.angle(d.scale * k as f64 / 4.0);
-                    let (x1, y1) = at(1.05, a);
-                    let (x2, y2) = at(if k % 2 == 0 { 1.15 } else { 1.09 }, a);
-                    ctx.draw(&CanvasLine {
-                        x1,
-                        y1,
-                        x2,
-                        y2,
-                        color: dim,
-                    });
-                }
-                ctx.layer();
-                // The needle: two strokes side by side, so it reads as a
-                // pointer and not a scratch, and a hub over its root.
-                let a = d.angle(d.ppm.value());
-                let (nx, ny) = (-a.sin() * 0.012, a.cos() * 0.012);
-                let (tx, ty) = at(0.88, a);
-                for s in [-1.0, 1.0] {
-                    ctx.draw(&CanvasLine {
-                        x1: s * nx,
-                        y1: s * ny,
-                        x2: tx + s * nx,
-                        y2: ty + s * ny,
-                        color: d.needle,
-                    });
-                }
-                let hub: Vec<(f64, f64)> = (0..60)
-                    .flat_map(|i| {
-                        let t = i as f64 / 60.0 * std::f64::consts::TAU;
-                        [0.03, 0.06, 0.09].map(|r| (r * t.cos(), (r * t.sin()).max(0.0)))
-                    })
-                    .collect();
-                ctx.draw(&Points {
-                    coords: &hub,
-                    color: hi,
-                });
-                ctx.layer();
-                // The scale's figures, outside the ticks.
-                let style = Style::default().fg(label);
-                let half = d.scale / 2.0;
-                for (v, text) in [
-                    (-d.scale, format!("-{:.0}", d.scale)),
-                    (-half, format!("-{half:.0}")),
-                    (0.0, "0".to_string()),
-                    (half, format!("+{half:.0}")),
-                    (d.scale, format!("+{:.0}", d.scale)),
-                ] {
-                    let (x, y) = at(1.3, d.angle(v));
-                    // Centred on its tick: a column is this much of the x
-                    // range, so shift by half the text's width.
-                    let w = text.chars().count() as f64 * (2.84 / DIAL_COLS as f64);
-                    ctx.print(x - w / 2.0, y, Span::styled(text, style));
-                }
-            });
-        f.render_widget(canvas, area);
+    pub(super) fn render(
+        &self,
+        f: &mut Frame,
+        area: Rect,
+        canvas: Option<&Canvas>,
+        theme: &crate::Theme,
+    ) {
+        let (x, y) = ([-1.42, 1.42], [-0.12, 1.42]);
+        let cell = canvas.and_then(|c| c.plots(area, f.area()));
+        let (x, y) = cell.map_or((x, y), |cell| even(x, y, area, cell));
+        // The scale's figures, outside the ticks.
+        let half = self.scale / 2.0;
+        let labels = [
+            (-self.scale, format!("-{:.0}", self.scale)),
+            (-half, format!("-{half:.0}")),
+            (0.0, "0".to_string()),
+            (half, format!("+{half:.0}")),
+            (self.scale, format!("+{:.0}", self.scale)),
+        ]
+        .map(|(v, text)| -> Label {
+            let (at, up) = polar(1.3, self.angle(v));
+            // Centred on its tick: a column is this much of the x range, so
+            // shift by half the text's width.
+            let w = text.chars().count() as f64 * ((x[1] - x[0]) / DIAL_COLS as f64);
+            ((at - w / 2.0, up), text, theme.label)
+        });
+        plot(f, area, canvas, x, y, &labels, |ink| {
+            self.ink(ink, cell.is_some(), theme);
+        });
     }
+
+    /// The scale, the needle and its hub. What is a few braille dots deep is
+    /// filled in where the ink is `fine`.
+    fn ink(&self, ink: &mut dyn Ink, fine: bool, theme: &crate::Theme) {
+        // The scale: a band three dots deep, coloured by zone.
+        let (band, needle, hub): (&[f64], &[f64], &[f64]) = if fine {
+            (
+                &[0.94, 0.95, 0.96, 0.97, 0.98, 0.99, 1.0],
+                &[-1.0, -0.5, 0.0, 0.5, 1.0],
+                &[0.0, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08, 0.09],
+            )
+        } else {
+            (&[1.0, 0.97, 0.94], &[-1.0, 1.0], &[0.03, 0.06, 0.09])
+        };
+        let steps = 400;
+        for i in 0..=steps {
+            let v = -self.scale + 2.0 * self.scale * i as f64 / steps as f64;
+            let colour = match self.limit {
+                None => theme.border_accent,
+                Some((inside, _)) if v.abs() <= inside => theme.status_ok,
+                Some((_, outside)) if v.abs() <= outside => theme.status_warn,
+                Some(_) => theme.status_crit,
+            };
+            for &r in band {
+                ink.dot(polar(r, self.angle(v)), colour);
+            }
+        }
+        // Ticks outside the band at every quarter, the labelled halves
+        // longer.
+        for k in -4..=4i32 {
+            let a = self.angle(self.scale * k as f64 / 4.0);
+            let end = if k % 2 == 0 { 1.15 } else { 1.09 };
+            ink.line(polar(1.05, a), polar(end, a), theme.border_dim);
+        }
+        ink.layer();
+        // The needle: strokes side by side, so it reads as a pointer and not
+        // a scratch, and a hub over its root.
+        let a = self.angle(self.ppm.value());
+        let (nx, ny) = (-a.sin() * 0.012, a.cos() * 0.012);
+        let (tx, ty) = polar(0.88, a);
+        for s in needle {
+            ink.line((s * nx, s * ny), (tx + s * nx, ty + s * ny), self.needle);
+        }
+        for i in 0..60 {
+            let t = i as f64 / 60.0 * std::f64::consts::TAU;
+            for &r in hub {
+                let (x, y) = polar(r, t);
+                ink.dot((x, y.max(0.0)), theme.value_hi);
+            }
+        }
+    }
+}
+
+/// The point `r` from the needle's root, at angle `a`.
+fn polar(r: f64, a: f64) -> (f64, f64) {
+    (r * a.cos(), r * a.sin())
 }
 
 /// `worst`, `2nd worst`, `11th worst`, `21st worst`.

@@ -20,6 +20,7 @@ use crate::signal::ft8::modulate::{SYMBOLS, SYMBOL_SECONDS, TONE_SPACING};
 use crate::state::ft8::DecodeEntry;
 use crate::ui::panel::{Panel, PanelChrome, Staleness};
 use crate::ui::panels::radio::ft8::{put, signed};
+use crate::ui::picture::{Canvas, Ink};
 
 pub struct Ft8TrackPanel;
 
@@ -73,11 +74,46 @@ impl Panel for Ft8TrackPanel {
             say(buf, area, "too small for the track", theme);
             return;
         }
-        draw(buf, area, &d, theme);
+        draw(buf, area, &d, state.canvas(), theme);
     }
 }
 
-fn draw(buf: &mut ratatui::buffer::Buffer, area: Rect, d: &DecodeEntry, t: &crate::Theme) {
+/// The track in pixels over `plot`, a row's middle being where its label's
+/// is. Points past the plot are left to their arrows. `false` where it is to
+/// be drawn in characters.
+fn pictured(
+    buf: &mut ratatui::buffer::Buffer,
+    plot: Rect,
+    d: &DecodeEntry,
+    canvas: Option<&Canvas>,
+    t: &crate::Theme,
+) -> bool {
+    let p = &d.decode.physics;
+    let length = SYMBOLS as f64 * SYMBOL_SECONDS;
+    let rows = f64::from(plot.height);
+    let edge = SPAN_HZ * rows / (rows - 1.0).max(1.0);
+    let line = |at: f64| (at, on_the_line(p.f0, p.drift, at) - p.f0);
+    let draw = |ink: &mut dyn Ink| {
+        ink.line(line(0.0), line(length), t.border_default);
+        for pt in &d.decode.trace.f0_track {
+            let hz = pt.hz - p.f0;
+            if pt.sigma >= TRACKED_SIGMA_HZ || hz.abs() > SPAN_HZ {
+                continue;
+            }
+            ink.line((pt.at, hz - pt.sigma), (pt.at, hz + pt.sigma), t.value);
+            ink.mark((pt.at, hz), t.value_hi);
+        }
+    };
+    canvas.is_some_and(|c| c.plot(buf, plot, [0.0, length], [-edge, edge], draw))
+}
+
+fn draw(
+    buf: &mut ratatui::buffer::Buffer,
+    area: Rect,
+    d: &DecodeEntry,
+    canvas: Option<&Canvas>,
+    t: &crate::Theme,
+) {
     let tr = &d.decode.trace;
     let p = &d.decode.physics;
     let label = Style::default().fg(t.label);
@@ -109,6 +145,8 @@ fn draw(buf: &mut ratatui::buffer::Buffer, area: Rect, d: &DecodeEntry, t: &crat
     for (hz, text) in ticks {
         put(buf, area, area.x + 1, area.y + row_of(hz), text, label);
     }
+    let plot = Rect::new(x0, area.y, plot_w, rows).intersection(area);
+    let pictured = pictured(buf, plot, d, canvas, t);
     // The fitted line, its drift as a slope: tone 0 at every braille dot
     // across, four dots to a row, so a small drift reads as a gentle slope
     // rather than a step.
@@ -124,7 +162,7 @@ fn draw(buf: &mut ratatui::buffer::Buffer, area: Rect, d: &DecodeEntry, t: &crat
     }
     for (r, row) in dots.iter().enumerate() {
         for (c, &b) in row.iter().enumerate() {
-            if b != 0 {
+            if b != 0 && !pictured {
                 let ch = char::from_u32(0x2800 + u32::from(b)).unwrap_or(' ');
                 put(
                     buf,
@@ -146,6 +184,9 @@ fn draw(buf: &mut ratatui::buffer::Buffer, area: Rect, d: &DecodeEntry, t: &crat
         }
         let col = col_of(pt.at);
         let hz = pt.hz - p.f0;
+        if pictured && hz.abs() <= SPAN_HZ {
+            continue;
+        }
         let (top, bottom) = (row_of(hz + pt.sigma), row_of(hz - pt.sigma));
         for r in top..=bottom {
             put(buf, area, col, area.y + r, "│", value);
@@ -165,6 +206,9 @@ fn draw(buf: &mut ratatui::buffer::Buffer, area: Rect, d: &DecodeEntry, t: &crat
             mark,
             Style::default().fg(t.value_hi),
         );
+    }
+    if let Some(canvas) = canvas.filter(|_| pictured) {
+        canvas.labelled(buf, plot);
     }
     // Time across.
     let axis = area.y + room;
@@ -213,7 +257,7 @@ fn draw(buf: &mut ratatui::buffer::Buffer, area: Rect, d: &DecodeEntry, t: &crat
             area,
             x,
             key,
-            "⠒⠒",
+            if pictured { "──" } else { "⠒⠒" },
             Style::default().fg(t.border_default),
         );
         put(buf, area, x + 1, key, "fitted f0 and drift", label);
@@ -278,6 +322,32 @@ mod tests {
         assert!(lines.contains("1 too weak to place"), "{lines}");
         // Eight placed, and one in the key.
         assert_eq!(lines.matches('●').count(), 8 + 1, "{lines}");
+    }
+
+    /// In pixels the points and the line are a picture beside the scale, and
+    /// a point past the plot is still an arrow on its edge.
+    #[test]
+    fn in_pixels_the_points_are_in_the_picture() {
+        let mut m = SdrMetrics::fixture().streaming().ft8_traced();
+        let entry = m.ft8.decodes.back().unwrap().clone();
+        let mut d = (*entry).clone();
+        let mut trace = (*d.decode.trace).clone();
+        let p = d.decode.physics;
+        for (i, pt) in trace.f0_track.iter_mut().enumerate() {
+            pt.sigma = 0.05;
+            pt.hz = on_the_line(p.f0, p.drift, pt.at) + if i == 0 { 3.0 } else { 0.0 };
+        }
+        d.decode.trace = Arc::new(trace);
+        *m.ft8.decodes.back_mut().unwrap() = Arc::new(d);
+        m.ft8.view.selected = None;
+        let (buf, places) = crate::ui::fixture::on_canvas(Ft8TrackPanel, 63, 18, &m);
+        assert_eq!(places.len(), 1);
+        let on_it: String = places[0].positions().map(|at| buf[at].symbol()).collect();
+        assert_eq!(on_it.trim(), "▲", "{on_it:?}");
+        let beside: String = (1..places[0].x)
+            .map(|x| buf[(x, places[0].y)].symbol())
+            .collect();
+        assert_eq!(beside.trim(), "+2 Hz");
     }
 
     /// A small drift stays a gentle slope on f0's own row, whatever the

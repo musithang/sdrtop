@@ -33,7 +33,7 @@ use ratatui::{
 
 use super::bt_packets::selected;
 use super::bt_piconets::silence;
-use super::plot::{time_plot, Series};
+use super::plot::{time_plot, Series, Trace};
 use super::sections::{
     index_of, residual_shape, BR_DELTA_F1_KHZ, BR_INDEX, BR_RATIO, DELTA_F1_RESOLUTION_KHZ,
     DRIFT_LIMIT_KHZ, DRIFT_RATE_LIMIT, DRIFT_RATE_RESOLUTION, DRIFT_RESOLUTION_KHZ, F0_LIMIT_KHZ,
@@ -48,6 +48,39 @@ use crate::ui::widgets::limit::LimitRow;
 use crate::ui::widgets::reading::Reading;
 
 pub struct NetBtBenchPanel;
+
+/// The rows of a section, or of the bench, and the plots among them.
+#[derive(Default)]
+struct Rows {
+    lines: Vec<Line<'static>>,
+    traces: Vec<Trace>,
+}
+
+impl Rows {
+    /// `below` under what is here.
+    fn put_below(&mut self, below: Rows) {
+        let down = self.lines.len();
+        self.lines.extend(below.lines);
+        self.take_traces(below.traces, 0, down);
+    }
+
+    fn take_traces(&mut self, traces: Vec<Trace>, right: usize, down: usize) {
+        for mut trace in traces {
+            trace.left += right;
+            trace.top += down;
+            self.traces.push(trace);
+        }
+    }
+}
+
+impl From<Vec<Line<'static>>> for Rows {
+    fn from(lines: Vec<Line<'static>>) -> Self {
+        Self {
+            lines,
+            traces: Vec::new(),
+        }
+    }
+}
 
 /// `line` cut to `width` columns, span by span, so a row too wide for its
 /// column never runs into the next.
@@ -295,7 +328,7 @@ fn plot_lines(
     now: std::time::Instant,
     theme: &crate::Theme,
     value: impl Fn(&crate::signal::bt::piconet::BtPacket) -> Option<f64> + Copy,
-) -> Vec<Line<'static>> {
+) -> Rows {
     let group = group_for(p);
     let (m, s) = (
         series(p, Direction::Master, inks.master, group, now, value),
@@ -309,21 +342,23 @@ fn plot_lines(
         PLOT_SPAN_S,
         theme,
     );
-    if plot.is_empty() {
+    let Some((plot, trace)) = plot else {
         return vec![quiet(
             format!("{title}: too few packets for a plot yet"),
             theme,
-        )];
-    }
-    let mut out = vec![Line::from(Span::styled(
+        )]
+        .into();
+    };
+    let mut out = Rows::from(vec![Line::from(Span::styled(
         format!(" {title}, means of {group} packets"),
         Style::default().fg(theme.label),
-    ))];
-    out.extend(plot.into_iter().map(|l| {
+    ))]);
+    out.lines.extend(plot.into_iter().map(|l| {
         let mut spans = vec![Span::raw(" ")];
         spans.extend(l.spans);
         Line::from(spans)
     }));
+    out.take_traces(vec![trace], 1, 1);
     out
 }
 
@@ -336,7 +371,7 @@ fn modulation_lines(
     inks: Inks,
     plot_rows: usize,
     theme: &crate::Theme,
-) -> Vec<Line<'static>> {
+) -> Rows {
     let (m, s) = (&p.headers.sides.master, &p.headers.sides.slave);
     let index = |side: &Side| match index_of(&side.deviation) {
         Some(i) => Cell::Judged(LimitRow::new(
@@ -365,7 +400,7 @@ fn modulation_lines(
             _ => Cell::Missing("no alternating bits"),
         }
     };
-    let mut out = vec![crate::ui::chrome::section(
+    let mut out = Rows::from(vec![crate::ui::chrome::section(
         "modulation",
         &format!(
             "{} hdr · BR limits: Core 5.4 Vol 2 A 3.1.1",
@@ -373,8 +408,8 @@ fn modulation_lines(
         ),
         width,
         theme,
-    )];
-    out.extend(side_rows(
+    )]);
+    out.lines.extend(side_rows(
         "Mod index",
         index(m),
         index(s),
@@ -382,13 +417,15 @@ fn modulation_lines(
         inks,
         theme,
     ));
-    out.extend(side_rows("df1 avg", df1(m), df1(s), width, inks, theme));
-    out.extend(side_rows("df2/df1", ratio(m), ratio(s), width, inks, theme));
+    out.lines
+        .extend(side_rows("df1 avg", df1(m), df1(s), width, inks, theme));
+    out.lines
+        .extend(side_rows("df2/df1", ratio(m), ratio(s), width, inks, theme));
     if plot_rows > 0 {
         let index =
             |k: &crate::signal::bt::piconet::BtPacket| index_of(&k.deviation).map(|i| i.value());
         let now = std::time::Instant::now();
-        out.extend(plot_lines(
+        out.put_below(plot_lines(
             p, "index", 3, plot_rows, width, inks, now, theme, index,
         ));
     }
@@ -396,7 +433,7 @@ fn modulation_lines(
     // (`signal::net::measure`), a warning rather than a footnote.
     let busy = p.headers.deviation.neighbour_busy;
     if busy > 0 {
-        out.push(quiet(
+        out.lines.push(quiet(
             format!("{busy} headers not read: the next channel was busy at the time"),
             theme,
         ));
@@ -414,7 +451,7 @@ fn carrier_lines(
     inks: Inks,
     plot_rows: usize,
     theme: &crate::Theme,
-) -> Vec<Line<'static>> {
+) -> Rows {
     let (m, s) = (&p.headers.sides.master, &p.headers.sides.slave);
     let now = std::time::Instant::now();
     let f0 = |side: &Side| {
@@ -450,7 +487,7 @@ fn carrier_lines(
         )),
         None => Cell::Missing("not measured"),
     };
-    let mut out = vec![crate::ui::chrome::section(
+    let mut out = Rows::from(vec![crate::ui::chrome::section(
         "carrier",
         &format!(
             "{} hdr · BR limits: Core 5.4 Vol 2 A 3.1.3",
@@ -458,9 +495,10 @@ fn carrier_lines(
         ),
         width,
         theme,
-    )];
-    out.extend(side_rows("f0", f0(m), f0(s), width, inks, theme));
-    out.extend(side_rows(
+    )]);
+    out.lines
+        .extend(side_rows("f0", f0(m), f0(s), width, inks, theme));
+    out.lines.extend(side_rows(
         "Drift worst",
         drift(m),
         drift(s),
@@ -468,7 +506,7 @@ fn carrier_lines(
         inks,
         theme,
     ));
-    out.extend(side_rows(
+    out.lines.extend(side_rows(
         "Rate worst",
         rate(m),
         rate(s),
@@ -484,7 +522,7 @@ fn carrier_lines(
             let (ppm, _) = state.radio.corrected_ppm(k.f0_ppm?, now);
             Some(ppm.value() * hz as f64 / 1e9)
         };
-        out.extend(plot_lines(
+        out.put_below(plot_lines(
             p, "f0 kHz", 1, plot_rows, width, inks, now, theme, f0_of,
         ));
     }
@@ -676,13 +714,7 @@ fn legend(inks: Inks) -> Line<'static> {
 /// each section in order while it fits whole. A section left out is named
 /// on a last line, so a short panel says what a taller one would show
 /// rather than stopping mid-section, as the Piconets panel does.
-fn bench(
-    p: &Piconet,
-    state: &SdrMetrics,
-    iw: usize,
-    budget: usize,
-    theme: &crate::Theme,
-) -> Vec<Line<'static>> {
+fn bench(p: &Piconet, state: &SdrMetrics, iw: usize, budget: usize, theme: &crate::Theme) -> Rows {
     // Neither an inquiry nor a page is a piconet: no two ends to set side
     // by side, as the Piconets panel says of them.
     if let Kind::Inquiry(_) | Kind::Paged = p.kind() {
@@ -692,7 +724,8 @@ fn bench(
                 theme,
             ),
             iw,
-        )];
+        )]
+        .into();
     }
     let inks = Inks {
         master: state
@@ -716,45 +749,51 @@ fn bench(
     let rows = budget.saturating_sub(1 + note_rows);
     let mut plots_left = false;
     let mut cut = false;
-    let columns: Vec<Vec<Line<'static>>> = widths
+    let columns: Vec<Rows> = widths
         .iter()
         .enumerate()
         .map(|(k, &w)| {
             let build = |plot_rows: usize| match k {
                 0 => modulation_lines(p, w, inks, plot_rows, theme),
                 1 => carrier_lines(p, state, w, inks, plot_rows, theme),
-                _ => timing_lines(p, w, inks, plot_rows, theme),
+                _ => timing_lines(p, w, inks, plot_rows, theme).into(),
             };
             // The plots shrink first, then go; the readings stay whole
             // while they can.
             for plot_rows in PLOT_ROWS {
-                let lines = build(plot_rows);
-                if lines.len() <= rows {
-                    return lines;
+                let built = build(plot_rows);
+                if built.lines.len() <= rows {
+                    return built;
                 }
             }
             plots_left = true;
             let mut lean = build(0);
-            if lean.len() > rows {
+            if lean.lines.len() > rows {
                 cut = true;
-                lean.truncate(rows);
+                lean.lines.truncate(rows);
             }
             lean
         })
         .collect();
     let rule = Span::styled("│".to_string(), Style::default().fg(theme.border_dim));
-    let height = columns.iter().map(Vec::len).max().unwrap_or(0);
-    let mut out = vec![legend(inks)];
+    let height = columns.iter().map(|c| c.lines.len()).max().unwrap_or(0);
+    let mut out = Rows::from(vec![legend(inks)]);
     for r in 0..height {
         let mut spans = Vec::new();
         for (k, column) in columns.iter().enumerate() {
             if k > 0 {
                 spans.push(rule.clone());
             }
-            let line = column.get(r).cloned().unwrap_or_default();
+            let line = column.lines.get(r).cloned().unwrap_or_default();
             spans.extend(exactly(fit(line, widths[k]).spans, widths[k]));
         }
-        out.push(Line::from(spans));
+        out.lines.push(Line::from(spans));
+    }
+    let mut right = 0;
+    for (column, w) in columns.into_iter().zip(&widths) {
+        out.take_traces(column.traces, right, 1);
+        // The rule between the columns too.
+        right += w + 1;
     }
     let mut notes = Vec::new();
     if n < names.len() {
@@ -765,16 +804,17 @@ fn bench(
     } else if plots_left {
         notes.push("plots on a taller panel".to_string());
     }
-    if !notes.is_empty() && out.len() < budget {
-        let room = budget - out.len();
+    if !notes.is_empty() && out.lines.len() < budget {
+        let room = budget - out.lines.len();
         for chunk in crate::ui::chrome::wrap(&notes.join("; "), iw.saturating_sub(1), room) {
-            out.push(Line::from(Span::styled(
+            out.lines.push(Line::from(Span::styled(
                 format!(" {chunk}"),
                 Style::default().fg(theme.label),
             )));
         }
     }
-    out.into_iter().map(|l| fit(l, iw)).collect()
+    out.lines = out.lines.into_iter().map(|l| fit(l, iw)).collect();
+    out
 }
 
 impl Panel for NetBtBenchPanel {
@@ -842,8 +882,13 @@ impl Panel for NetBtBenchPanel {
             f.render_widget(Paragraph::new(lines), inner);
             return;
         };
-        let lines = bench(p, state, width, inner.height as usize, theme);
-        f.render_widget(Paragraph::new(lines), inner);
+        let bench = bench(p, state, width, inner.height as usize, theme);
+        f.render_widget(Paragraph::new(bench.lines), inner);
+        if let Some(canvas) = state.canvas() {
+            for trace in &bench.traces {
+                trace.draw(f.buffer_mut(), inner, canvas);
+            }
+        }
     }
 }
 
@@ -1157,6 +1202,22 @@ mod tests {
             .expect(&text);
         assert!(label(&f0[at + 1]) > 2.5, "{text}");
         assert!(label(&f0[at + 6]) < -13.0, "{text}");
+
+        // In pixels each trace is a picture exactly over its braille, and
+        // the rest of the screen is as it was.
+        let (buf, places) = crate::ui::fixture::on_canvas(NetBtBenchPanel, 191, 40, &m);
+        assert_eq!(places.len(), 2, "{places:?}");
+        for (y, line) in out.iter().enumerate() {
+            for (x, c) in line.chars().enumerate() {
+                let at = ratatui::layout::Position::new(x as u16, y as u16);
+                let pictured = places.iter().any(|p| p.contains(at));
+                let braille = ('\u{2800}'..='\u{28ff}').contains(&c);
+                assert_eq!(pictured, braille, "{c:?} at {at:?}");
+                if !pictured {
+                    assert_eq!(buf[at].symbol(), c.to_string(), "at {at:?}");
+                }
+            }
+        }
     }
 
     /// Too narrow for two columns, each reading goes on a line of its own,

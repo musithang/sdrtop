@@ -871,7 +871,7 @@ impl Panel for NetCensusPanel {
                 height: clock_dial::DIAL_ROWS as u16,
             }
             .intersection(inner);
-            d.render(f, area, theme);
+            d.render(f, area, state.canvas(), theme);
         }
     }
 }
@@ -1213,6 +1213,31 @@ mod tests {
             .collect();
         m.net.census.selection.selected = Some(rows[0].0);
         m
+    }
+
+    /// In pixels the dial is a picture with its figures on it, and nothing
+    /// beside it moves.
+    #[test]
+    fn in_pixels_the_dial_keeps_its_figures_and_its_place() {
+        let m = room_of_nine();
+        let text = draw(NetCensusPanel, 191, 28, &m);
+        let (buf, places) = crate::ui::fixture::on_canvas(NetCensusPanel, 191, 28, &m);
+        assert_eq!(places.len(), 1);
+        let p = places[0];
+        assert_eq!(
+            (usize::from(p.width), usize::from(p.height)),
+            (clock_dial::DIAL_COLS, clock_dial::DIAL_ROWS)
+        );
+        let on_it: String = p.positions().map(|at| buf[at].symbol()).collect();
+        for want in ["-10", "-5", "0", "+5", "+10"] {
+            assert!(on_it.contains(want), "{want:?} in {on_it:?}");
+        }
+        assert!(!on_it.contains(|c| ('\u{2801}'..='\u{28ff}').contains(&c)));
+        for (y, line) in (p.y..p.bottom()).zip(&text[usize::from(p.y)..]) {
+            let got: String = (p.right()..191).map(|x| buf[(x, y)].symbol()).collect();
+            let want: String = line.chars().skip(usize::from(p.right())).collect();
+            assert_eq!(got.trim_end(), want.trim_end());
+        }
     }
 
     /// Wide enough, the detail sits beside the dial rather than under it,
