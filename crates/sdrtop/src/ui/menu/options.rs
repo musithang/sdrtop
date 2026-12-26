@@ -113,7 +113,7 @@ fn lines(
     out.push(Line::from(""));
     out.push(heading("  Display", iw, theme));
     let about = match m.ui.graphics_refused {
-        None => "The waterfall in pixels, by sixel, instead of characters.",
+        None => "Waterfalls, plots and maps in pixels, by sixel.",
         Some(refused) => refused.why(),
     };
     for row in chrome::wrap(about, iw.saturating_sub(2), 3) {

@@ -20,8 +20,8 @@ use ratatui::{
 use super::path::{between, mhz_axis, path_silence, GUTTER};
 use super::{plate, put};
 use crate::state::paths::{PathSecond, Picture, PICTURE_S};
-use crate::state::SdrMetrics;
 use crate::ui::panel::{FeedSpan, Panel, PanelChrome, Staleness};
+use crate::ui::picture::{Canvas, Rows};
 use crate::ui::widgets::charts::lerp_color;
 
 pub struct NetWifiPathMapPanel;
@@ -39,21 +39,28 @@ fn shade(db: f64, sigma: f64, theme: &crate::Theme) -> Color {
     } else {
         theme.diff_less
     };
-    lerp_color(theme.diff_none, full, (db.abs() / FULL_DB).min(1.0).sqrt())
+    // In steps too fine to see, so that a picture has colours enough.
+    let k = (db.abs() / FULL_DB).min(1.0).sqrt();
+    lerp_color(theme.diff_none, full, (k * 48.0).round() / 48.0)
 }
 
 /// One second's colour at column `x` of `width`; `half` alternates the
 /// hatch from one second to the next.
 fn colour(s: &PathSecond, x: u16, width: u16, half: usize, theme: &crate::Theme) -> Color {
+    hatched(s, x, width, usize::from(x) + half, theme)
+}
+
+/// The same with where the hatch stands given: lit where `hatch` is even.
+fn hatched(s: &PathSecond, x: u16, width: u16, hatch: usize, theme: &crate::Theme) -> Color {
     let tones = s.since.as_ref().map(|s| &s.tones);
     match tones.and_then(|t| between(t, usize::from(x), usize::from(width))) {
         Some((db, sigma)) => shade(db, sigma, theme),
-        None if (usize::from(x) + half).is_multiple_of(2) => theme.border_dim,
+        None if hatch.is_multiple_of(2) => theme.border_dim,
         None => theme.diff_none,
     }
 }
 
-fn draw(buf: &mut Buffer, area: Rect, state: &SdrMetrics, theme: &crate::Theme) {
+fn draw(buf: &mut Buffer, area: Rect, state: &crate::ui::View<'_>, theme: &crate::Theme) {
     if area.width <= GUTTER + 2 || area.height < 3 {
         return;
     }
@@ -83,27 +90,76 @@ fn draw(buf: &mut Buffer, area: Rect, state: &SdrMetrics, theme: &crate::Theme) 
         }
     };
     // The seconds held against this picture, the newest first.
-    let mut held = p.seconds.iter().rev().take_while(|s| s.at >= from);
-    for r in 0..rows {
-        let (Some(upper), lower) = (held.next(), held.next()) else {
-            break;
+    let held = p
+        .seconds
+        .iter()
+        .rev()
+        .take_while(|s| s.at >= from)
+        .map(|s| &**s);
+    let held: Vec<&PathSecond> = held.collect();
+    let plot = Rect::new(x0, area.y, width, rows);
+    let grain = state.canvas().and_then(|c| Some((c, c.grain(plot)?)));
+    let layout = grain.map_or(Rows::HALVES, |(_, (_, dot))| {
+        Rows::pixels((dot * 4.0) as u16)
+    });
+    let shown = held.len().min(layout.over(rows));
+    for ago in (0..shown).step_by(10) {
+        // The cell the second begins in.
+        let r = (ago * layout.row() / layout.cell()) as u16;
+        let said = match ago {
+            0 => "   now".to_string(),
+            _ => format!("{:>4} s", format!("-{ago}")),
         };
-        let ago = 2 * r;
-        if r == 0 {
-            put(buf, area.x, area.y, "   now", label, area);
-        } else if ago.is_multiple_of(10) {
-            let ago = format!("-{ago}");
-            put(buf, area.x, area.y + r, &format!("{ago:>4} s"), label, area);
-        }
+        put(buf, area.x, area.y + r, &said, label, area);
+    }
+    if let Some((canvas, (dot, _))) = grain {
+        let across = (f64::from(width) * 2.0 * dot) as u16;
+        picture(buf, plot, &held[..shown], (layout, across), canvas, theme);
+        return;
+    }
+    for (r, pair) in (0..rows).zip(held.chunks(2)) {
         for x in 0..width {
             let cell = &mut buf[(x0 + x, area.y + r)];
             cell.set_char('\u{2580}');
-            cell.set_fg(colour(upper, x, width, 0, theme));
-            if let Some(lower) = lower {
+            cell.set_fg(colour(pair[0], x, width, 0, theme));
+            if let Some(lower) = pair.get(1) {
                 cell.set_bg(colour(lower, x, width, 1, theme));
             }
         }
     }
+}
+
+/// The seconds in pixels, a value to each one across.
+fn picture(
+    buf: &mut Buffer,
+    plot: Rect,
+    held: &[&PathSecond],
+    (layout, across): (Rows, u16),
+    canvas: &Canvas,
+    theme: &crate::Theme,
+) {
+    let down = usize::from(plot.height) * layout.cell();
+    let thick = layout.row();
+    let (x, y) = ([0.0, f64::from(across) - 1.0], [down as f64 - 1.0, 0.0]);
+    canvas.plot(buf, plot, x, y, |ink| {
+        for (i, second) in held.iter().enumerate() {
+            let top = i * thick;
+            let (top, bottom) = (top as f64, (top + thick - 1).min(down - 1) as f64);
+            // The hatch is as wide as a second is thick.
+            let of = |x: u16| {
+                let hatch = usize::from(x) / thick + i;
+                hatched(second, x, across, hatch, theme)
+            };
+            let mut from = 0;
+            for x in 1..=across {
+                if x == across || of(x) != of(from) {
+                    let ends = (f64::from(from), f64::from(x - 1));
+                    ink.block((ends.0, top), (ends.1, bottom), of(from));
+                    from = x;
+                }
+            }
+        }
+    });
 }
 
 /// What the colours say, on the last row.
@@ -157,6 +213,7 @@ mod tests {
     use super::super::path::on_paths;
     use super::*;
     use crate::signal::net::paths::sample;
+    use crate::state::SdrMetrics;
     use crate::ui::fixture::{draw as drawn, draw_buffer};
 
     /// The colours of a row's upper and lower halves, inside the frame.
@@ -236,5 +293,24 @@ mod tests {
         let mut m = on_paths(sample(12, |_| 0.3, |_| true));
         m.net.mode = crate::state::NetMode::Survey;
         assert!(said(&m).contains("NOT LOCKED ON A CHANNEL"));
+    }
+
+    /// In pixels a second is a quarter of a row, and the labels say so.
+    #[test]
+    fn in_pixels_the_seconds_are_labelled_where_they_are() {
+        let m = on_paths(sample(
+            60,
+            |s| if s < 40.0 { 0.3 } else { 2.5 },
+            |s| s < 50.0 || s > 53.0,
+        ));
+        let (pixels, places) = crate::ui::fixture::on_canvas(NetWifiPathMapPanel, 100, 16, &m);
+        assert_eq!(places.len(), 1);
+        let row = |y: u16| -> String { (0..100).map(|x| pixels[(x, y)].symbol()).collect() };
+        assert!(row(1).contains("now"), "{}", row(1));
+        // Ten seconds of four pixels each: 40, in the third row of 17.
+        assert!(row(3).contains("-10 s"), "{}", row(3));
+        assert!(row(5).contains("-20 s"), "{}", row(5));
+        assert!((0..16).all(|y| !row(y).contains('\u{2580}')));
+        assert!(row(14).contains("stronger"), "{}", row(14));
     }
 }

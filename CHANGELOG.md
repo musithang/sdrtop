@@ -25,6 +25,7 @@ field falls back to a default rather than refusing to start.
 - The spectrum and the sweep in pixels too, with the passband and the squelch line, where the terminal says what its background colour is.
 - The Lab's plots in pixels too: the I/Q constellation and histogram, the FT8 frequency track, reach, noise floor and SNR against distance, a piconet's traces, the clock dial, the image-rejection scope, the FM multiplex and the callback strip chart (#32).
 - The maps in pixels too: FT8, the ADS-B map and sky, the NOAA Weather Radio transmitters around you, and the path to a Wi-Fi router (#32).
+- The two heatmaps in pixels too, twice as far back in the same height: Coexistence, and the Wi-Fi path against the kept picture (#32).
 - The same for the waterfall under BAND on Shortwave and Walkie-talkies, for SOUND on the Listen screens, and for the waterfalls on Ham voice and NOAA Weather Radio (#32).
 
 ### Fixed

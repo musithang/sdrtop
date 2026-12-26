@@ -45,7 +45,8 @@ use super::band_axis;
 use super::band_axis::bonded_frame;
 use crate::state::{SdrMetrics, COLUMN_INTERVAL};
 use crate::ui::panel::{Bond, Bonding, FeedSpan, Panel, PanelChrome, Staleness};
-use crate::ui::widgets::canvas::{fold, row, Duty};
+use crate::ui::picture::{Canvas, Rows, STEPS};
+use crate::ui::widgets::canvas::{band_range, fold, ink, row, Duty};
 use ratatui::widgets::Borders;
 
 pub struct NetCoexistPanel;
@@ -308,7 +309,13 @@ impl Panel for NetCoexistPanel {
 
 /// The canvas and what is under it, into `inner`. `ruler` is false when the
 /// panel is bonded and the seam above already carries it.
-fn draw(f: &mut Frame, inner: Rect, state: &SdrMetrics, theme: &crate::Theme, ruler: bool) {
+fn draw(
+    f: &mut Frame,
+    inner: Rect,
+    state: &crate::ui::View<'_>,
+    theme: &crate::Theme,
+    ruler: bool,
+) {
     let axis_rows = if ruler { AXIS_ROWS } else { AXIS_ROWS - 1 };
     if inner.width == 0 || inner.height <= axis_rows {
         return;
@@ -342,7 +349,17 @@ fn draw(f: &mut Frame, inner: Rect, state: &SdrMetrics, theme: &crate::Theme, ru
         .net
         .band_scrub
         .and_then(|id| state.net.band.back_of(id));
-    let visible = rows * 2;
+    let canvas_area = Rect {
+        height: rows as u16,
+        ..inner
+    };
+    let grain = state
+        .canvas()
+        .and_then(|c| Some((c, c.grain(canvas_area)?)));
+    let layout = grain.map_or(Rows::HALVES, |(_, (_, dot))| {
+        Rows::pixels((dot * 4.0) as u16)
+    });
+    let visible = layout.at(rows);
     let offset = cursor.map_or(0, |b| (b + 1).saturating_sub(visible));
     // Coloured against the band's duty scale, the one the profile above is
     // drawn and labelled on: at a fixed 100 % an ordinary room sat in the
@@ -356,10 +373,13 @@ fn draw(f: &mut Frame, inner: Rect, state: &SdrMetrics, theme: &crate::Theme, ru
                 .collect()
         })
         .collect();
-    let mut lines: Vec<Line<'static>> = moments
-        .chunks(2)
-        .map(|pair| row(&pair[0], &pair[1], theme))
-        .collect();
+    let mut lines: Vec<Line<'static>> = match grain {
+        Some(_) => vec![Line::default(); rows],
+        None => moments
+            .chunks(2)
+            .map(|pair| row(&pair[0], &pair[1], theme))
+            .collect(),
+    };
 
     // The marks, each on the half of its row that is its moment, keeping that
     // half's duty colour behind it so the energy still shows.
@@ -367,7 +387,7 @@ fn draw(f: &mut Frame, inner: Rect, state: &SdrMetrics, theme: &crate::Theme, ru
         .into_iter()
         .filter_map(|(s, x, p)| Some((s.checked_sub(offset)?, x, p)))
         .collect();
-    for &(step, x, proto) in &placed {
+    for &(step, x, proto) in placed.iter().filter(|_| grain.is_none()) {
         let Some(span) = lines.get_mut(step / 2).and_then(|l| l.spans.get_mut(x)) else {
             continue;
         };
@@ -386,7 +406,7 @@ fn draw(f: &mut Frame, inner: Rect, state: &SdrMetrics, theme: &crate::Theme, ru
     // the canvas, so it hides no cell. Drawn over the frame the engine or the
     // bond already drew, one column left of the canvas.
     if let Some(back) = cursor {
-        let row = (back - offset) / 2;
+        let row = layout.cells(back - offset + 1) - 1;
         if row < rows && inner.x > 0 {
             f.render_widget(
                 Paragraph::new(Span::styled(
@@ -422,6 +442,91 @@ fn draw(f: &mut Frame, inner: Rect, state: &SdrMetrics, theme: &crate::Theme, ru
     ];
     lines.push(footer(width, span_s, keys, scale, theme));
     f.render_widget(Paragraph::new(lines), inner);
+    if let Some((canvas, _)) = grain {
+        let heat = Heat {
+            history: &history,
+            offset,
+            scale,
+            layout,
+        };
+        heat.picture(f.buffer_mut(), canvas_area, state, canvas, theme);
+    }
+}
+
+/// The canvas as a picture: each megahertz as wide as it is, and the moments
+/// as thin as the waterfall's rows.
+struct Heat<'a> {
+    history: &'a [Vec<f32>],
+    offset: usize,
+    scale: f64,
+    layout: Rows,
+}
+
+impl Heat<'_> {
+    fn picture(
+        &self,
+        buf: &mut ratatui::buffer::Buffer,
+        area: Rect,
+        state: &crate::ui::View<'_>,
+        canvas: &Canvas,
+        theme: &crate::Theme,
+    ) {
+        let Some((dot, _)) = canvas.grain(area) else {
+            return;
+        };
+        let across = (f64::from(area.width) * 2.0 * dot) as usize;
+        let down = usize::from(area.height) * self.layout.cell();
+        let thick = self.layout.row();
+        let moments = self.layout.over(area.height);
+        let marks = marks(state, self.offset + moments, across);
+        let step = |duty: f32| {
+            let of = (STEPS - 1) as f32;
+            ((duty / self.scale as f32).min(1.0) * of).round() / of
+        };
+        // Counted in pixels both ways.
+        let (x, y) = ([0.0, across as f64 - 1.0], [down as f64 - 1.0, 0.0]);
+        let rows = |moment: usize| {
+            let top = moment * thick;
+            (top as f64, (top + thick - 1).min(down - 1) as f64)
+        };
+        canvas.plot(buf, area, x, y, |ink_on| {
+            for moment in 0..moments {
+                let (top, bottom) = rows(moment);
+                let at = self.history.len().checked_sub(1 + self.offset + moment);
+                let Some(cells) = at.map(|i| &self.history[i]).filter(|c| !c.is_empty()) else {
+                    let end = (x[1], bottom);
+                    ink_on.block((0.0, top), end, ink(None, theme));
+                    continue;
+                };
+                for (cell, &duty) in cells.iter().enumerate() {
+                    // A negative is a cell nobody looked at.
+                    let duty = Some(duty).filter(|d| *d >= 0.0).map(step);
+                    let wide = band_range(across, cells.len(), cell);
+                    let (from, to) = (wide.start as f64, wide.end as f64 - 1.0);
+                    ink_on.block((from, top), (to, bottom), ink(duty, theme));
+                }
+            }
+            // A mark in the middle of its megahertz, at its moment.
+            let half = across as f64 / crate::signal::net::occupancy::CELLS as f64 / 2.0;
+            let size = (thick as f64 / 2.0).max(1.0);
+            for &(moment, x, proto) in &marks {
+                let Some(moment) = moment.checked_sub(self.offset) else {
+                    continue;
+                };
+                let (top, bottom) = rows(moment);
+                let at = (x as f64 + half, (top + bottom) / 2.0);
+                let colour = proto.colour(theme);
+                match proto {
+                    Proto::Ble => ink_on.disc(at, (size, size), colour),
+                    Proto::Bt => ink_on.block(
+                        (at.0 - size, at.1 - size),
+                        (at.0 + size, at.1 + size),
+                        colour,
+                    ),
+                }
+            }
+        });
+    }
 }
 
 #[cfg(test)]
@@ -790,6 +895,77 @@ mod tests {
                 for line in draw(NetCoexistPanel, w, h, &with(vec![column(40); 10])) {
                     assert!(line.chars().count() <= w as usize, "{w}x{h}: {line:?}");
                 }
+            }
+        }
+    }
+
+    /// The heat is a picture, twice as far back in the same height; the scale
+    /// under it says how far, and no block or mark is left in characters.
+    #[test]
+    fn in_pixels_it_reaches_twice_as_far_back() {
+        let m = with(vec![column(40); 240]);
+        let (pixels, places) = crate::ui::fixture::on_canvas(NetCoexistPanel, 120, 24, &m);
+        assert_eq!(places.len(), 1);
+        let t: String = pixels.content.iter().map(|c| c.symbol()).collect();
+        assert!(!t.contains('\u{2580}'), "{t}");
+        // Twenty rows of 17 pixels, four to a moment, half a second each.
+        assert!(t.contains("42 s down"), "{t}");
+        let plain = draw(NetCoexistPanel, 120, 24, &m).join("");
+        assert!(plain.contains("20 s down"), "{plain}");
+    }
+
+    /// An ordinary evening: two access points, advertisements on their three
+    /// channels and a headset hopping between them.
+    fn evening() -> SdrMetrics {
+        use std::time::Duration;
+        let noise = |a: usize, b: usize| ((a * 7919 + b * 104_729) % 97) as f32 / 97.0;
+        let moment = |t: usize| -> Vec<f32> {
+            let duty = |cell: usize| {
+                let near = |mid: usize| cell.abs_diff(mid) <= 9;
+                match (near(37), near(62)) {
+                    (true, _) => 0.25 + 0.5 * noise(t, 1),
+                    (_, true) => 0.6 * noise(t, 2) * noise(t / 6, 3),
+                    _ if cell > 78 => -1.0,
+                    _ => 0.06 * noise(t, cell),
+                }
+            };
+            (0..occupancy::CELLS).map(duty).collect()
+        };
+        let mut m = with((0..240).map(moment).collect());
+        let now = std::time::Instant::now();
+        m.net.band.last_column = Some(now);
+        m.net.band.columns_taken = 240;
+        for i in 0..60 {
+            let seen = now - Duration::from_millis(650 * i);
+            m.net
+                .ble_packets
+                .push_back(packet(37 + (i % 3) as u8, true, seen));
+            m.net.bt_hops.push_back(crate::state::BtHop {
+                channel: (i * 23 % 79) as u8,
+                lap: 0x5a3c71,
+                seen,
+                at_us: 0.0,
+                stream: 0,
+                header: None,
+            });
+        }
+        m
+    }
+
+    /// The marks are in the picture and counted under it, and the cursor
+    /// stands beside its moment, the canvas scrolled to it when it must.
+    #[test]
+    fn in_pixels_the_cursor_is_beside_its_moment() {
+        let mut m = evening();
+        for (back, row) in [(100, 20), (70, 17), (0, 1)] {
+            m.net.band_scrub = m.net.band.id_back(back);
+            let (pixels, places) = crate::ui::fixture::on_canvas(NetCoexistPanel, 120, 24, &m);
+            assert_eq!(places.len(), 1);
+            let marked = (0..24).find(|&y| pixels[(0, y)].symbol() == "\u{25b6}");
+            assert_eq!(marked, Some(row), "{back} moments back");
+            if back == 0 {
+                let t: String = pixels.content.iter().map(|c| c.symbol()).collect();
+                assert!(t.contains("BLE 60") && t.contains("BT 60"), "{t}");
             }
         }
     }

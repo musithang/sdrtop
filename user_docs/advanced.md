@@ -244,7 +244,7 @@ and `TERM=xterm-256color` fixes most of it.
 
 ---
 
-## The waterfall in pixels
+## Pictures in pixels
 
 sdrtop draws with characters, because every terminal has those. Some terminals
 can also draw pictures, with something called sixel that DEC came up with in the
@@ -284,6 +284,9 @@ first group, tell me how it went.
   two traces, the dial of a Bluetooth clock, the image-rejection scope, the FM
   multiplex and the callback strip chart. They need that color too. The
   constellation's circle is now a circle in any font.
+- The two **heatmaps** as well: Coexistence in the 2.4 GHz survey, and the Wi-Fi
+  path against the kept picture. Both reach twice as far back in the same
+  height.
 - And the **maps**: the world on FT8, the aircraft map and the sky on ADS-B,
   the transmitters around you on NOAA Weather Radio, and the path to a Wi-Fi
   router. The coasts are as fine as my data has them, which is not very: Natural

@@ -50,7 +50,7 @@ recall_hz    = [0, 0, 0]   # Command Rail recall slots. 0 means empty
 
 [display]
 active_preset      = "command_rail"  # which layout to open on
-graphics           = "off"           # off · sixel: the waterfall in pixels
+graphics           = "off"           # off · sixel: pictures in pixels
 waterfall_max_rows = 512             # rows of history the waterfall keeps
 waterfall_palette  = "classic"       # classic · amber · ice · phosphor
 spectrum_style     = "braille"       # braille · fill · scatter
@@ -208,7 +208,7 @@ something other than LNA or VGA had to pretend.
 they're otherwise only reachable through `p` in waterfall focus and `d` in
 spectrum focus, and both persist once you've picked one. `graphics` is the
 menu's **Options › Display › Pictures**; what it needs from your terminal is in
-[Advanced usage](advanced.md#the-waterfall-in-pixels).
+[Advanced usage](advanced.md#pictures-in-pixels).
 
 **`[theme]`** takes a base palette plus optional per-field overrides. See
 [Themes](themes.md).
