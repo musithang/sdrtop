@@ -21,18 +21,33 @@
 //! farthest station of each quarter hour, by name. A band change and the sun
 //! crossing the horizon at your station are dated marks across the plot.
 
-use ratatui::{layout::Rect, style::Style, Frame};
+use ratatui::{
+    layout::Rect,
+    style::{Color, Style},
+    Frame,
+};
 
 use super::{hanging, placed, say, snr_colour, window, Pixels, Placed, SNR_RANGE};
 use crate::state::ft8::{CycleMark, CycleOutcome};
 use crate::state::SdrMetrics;
 use crate::ui::panel::{Panel, PanelChrome, Staleness};
 use crate::ui::panels::radio::ft8::{km, put};
+use crate::ui::picture::{Canvas, Ink};
 
 pub struct Ft8ReachPanel;
 
 /// World's distance scale.
 pub const KM_RANGE: (f64, f64) = (100.0, 20_000.0);
+
+/// The distances ruled across the plot, km, and their labels.
+const DISTANCES: [(f64, &str); 6] = [
+    (20_000.0, "20 000"),
+    (10_000.0, "10 000"),
+    (3_000.0, " 3 000"),
+    (1_000.0, " 1 000"),
+    (300.0, "   300"),
+    (100.0, "   100"),
+];
 
 /// The label column, and the room on the right for the units.
 const LEFT: u16 = 9;
@@ -122,8 +137,16 @@ impl Panel for Ft8ReachPanel {
         let hour: Vec<&CycleMark> = state.ft8.cycle_hour.iter().collect();
 
         let placed = placed(state);
+        let mut pictured = false;
         match &placed {
-            Some((pts, _)) => draw_plot(buf, plot, x0, cols, pts, t0, span, theme),
+            Some((pts, _)) => {
+                draw_plot(buf, plot, x0, cols, pts, t0, span, theme);
+                let within = Rect::new(x0, plot.y, cols, rows);
+                let dated = dated(&hour, state, t0, t1, theme);
+                pictured = state
+                    .canvas()
+                    .is_some_and(|c| picture(buf, within, pts, &dated, (t0, span), c, theme));
+            }
             None => say(
                 buf,
                 plot,
@@ -131,7 +154,10 @@ impl Panel for Ft8ReachPanel {
                 theme,
             ),
         }
-        marks(buf, plot, x0, cols, &hour, state, t0, t1, &col_of, theme);
+        if !pictured {
+            let dated = dated(&hour, state, t0, t1, theme);
+            marks(buf, plot, x0, cols, &dated, &col_of);
+        }
         let mut y = area.y + rows;
         axis(buf, area, y, x0, cols, t0, t1, &col_of, theme);
         y += AXIS;
@@ -140,7 +166,17 @@ impl Panel for Ft8ReachPanel {
             y += ACTIVITY;
         }
         if with_floor {
-            floor(buf, area, y, x0, cols, &hour, &col_of, theme);
+            floor(
+                buf,
+                area,
+                y,
+                x0,
+                cols,
+                &hour,
+                &col_of,
+                state.canvas(),
+                theme,
+            );
             y += FLOOR;
         }
         if let Some((pts, _)) = &placed {
@@ -165,14 +201,7 @@ fn draw_plot(
     let rows = plot.height;
     let row_of = |km: f64| ((1.0 - km_frac(km)) * f64::from(rows - 1)).round() as u16;
     let mut labelled = Vec::new();
-    for (d, text) in [
-        (20_000.0, "20 000"),
-        (10_000.0, "10 000"),
-        (3_000.0, " 3 000"),
-        (1_000.0, " 1 000"),
-        (300.0, "   300"),
-        (100.0, "   100"),
-    ] {
+    for (d, text) in DISTANCES {
         let r = row_of(d);
         if labelled.contains(&r) {
             continue;
@@ -224,33 +253,74 @@ fn draw_plot(
     }
 }
 
-/// Dated marks across the plot: a change of band, and the sun crossing the
-/// horizon at your station. Drawn only over empty cells.
-#[allow(clippy::too_many_arguments)]
+/// The plot in pixels over its own cells: each decode at its second and its
+/// distance, the weaker first. `false` where it stays in characters.
+fn picture(
+    buf: &mut ratatui::buffer::Buffer,
+    plot: Rect,
+    pts: &[Placed],
+    dated: &[(f64, Color)],
+    (t0, span): (f64, f64),
+    canvas: &Canvas,
+    t: &crate::Theme,
+) -> bool {
+    let rows = f64::from(plot.height);
+    // A distance is level with the middle of its label's row.
+    let y = |km: f64| (1.0 - km_frac(km)) * (rows - 1.0) + 0.5;
+    let mut weaker_first: Vec<&Placed> = pts.iter().collect();
+    weaker_first.sort_by(|a, b| a.snr.total_cmp(&b.snr));
+    canvas.plot(buf, plot, [0.0, span], [rows, 0.0], |ink| {
+        for (d, _) in DISTANCES {
+            let dash = span / f64::from(plot.width);
+            for k in 0..plot.width {
+                let x = f64::from(k) * dash;
+                ink.line((x, y(d)), (x + dash / 2.0, y(d)), t.border_dim);
+            }
+        }
+        for &(at, colour) in dated {
+            ink.line((at - t0, 0.0), (at - t0, rows), colour);
+        }
+        for p in &weaker_first {
+            ink.mark((p.unix - t0, y(p.km)), snr_colour(t, p.snr.round()));
+        }
+    })
+}
+
+/// What is marked across the plot: a change of band, and the sun crossing the
+/// horizon at your station.
+fn dated(
+    hour: &[&CycleMark],
+    m: &SdrMetrics,
+    t0: f64,
+    t1: f64,
+    t: &crate::Theme,
+) -> Vec<(f64, Color)> {
+    let mut out = Vec::new();
+    for w in hour.windows(2) {
+        if w[0].dial_hz != w[1].dial_hz {
+            out.push((w[1].start_unix, t.border_default));
+        }
+    }
+    if let Some(home) = m.home.position() {
+        out.extend(
+            sun_crossings(home, t0, t1)
+                .into_iter()
+                .map(|at| (at, t.map_greyline)),
+        );
+    }
+    out
+}
+
+/// The dated marks in characters, only over empty cells.
 fn marks(
     buf: &mut ratatui::buffer::Buffer,
     plot: Rect,
     x0: u16,
     cols: u16,
-    hour: &[&CycleMark],
-    m: &SdrMetrics,
-    t0: f64,
-    t1: f64,
+    dated: &[(f64, Color)],
     col_of: &dyn Fn(f64) -> u16,
-    t: &crate::Theme,
 ) {
-    let mut lines: Vec<(u16, ratatui::style::Color)> = Vec::new();
-    for w in hour.windows(2) {
-        if w[0].dial_hz != w[1].dial_hz {
-            lines.push((col_of(w[1].start_unix), t.border_default));
-        }
-    }
-    if let Some(home) = m.home.position() {
-        for at in sun_crossings(home, t0, t1) {
-            lines.push((col_of(at), t.map_greyline));
-        }
-    }
-    for (c, colour) in lines {
+    for (c, colour) in dated.iter().map(|&(at, colour)| (col_of(at), colour)) {
         if c >= cols {
             continue;
         }
@@ -393,6 +463,7 @@ fn floor(
     cols: u16,
     hour: &[&CycleMark],
     col_of: &dyn Fn(f64) -> u16,
+    canvas: Option<&Canvas>,
     t: &crate::Theme,
 ) {
     let n = usize::from(cols);
@@ -451,16 +522,40 @@ fn floor(
             px.set(c as u16, fy, *v);
         }
     }
-    px.draw(buf, area, x0, y, &|_| t.value);
+    // In pixels a line through the medians, broken where there is none and
+    // where the setting changed.
+    let strip = Rect::new(x0, y, cols, 3);
+    let edge = (hi - lo) / 10.0;
+    let draw = |ink: &mut dyn Ink| {
+        for c in (0..n).filter(|&c| changed[c]) {
+            ink.line((c as f64, lo - edge), (c as f64, hi + edge), t.border_dim);
+        }
+        for (c, v) in med.iter().enumerate() {
+            let Some(v) = *v else { continue };
+            ink.dot((c as f64, v), t.value);
+            let before = c.checked_sub(1).filter(|_| !changed[c]);
+            if let Some(b) = before.and_then(|b| med[b]) {
+                ink.line((c as f64 - 1.0, b), (c as f64, v), t.value);
+            }
+        }
+    };
+    let (across, up) = ([-0.5, n as f64 - 0.5], [lo - edge, hi + edge]);
+    let pictured = canvas.is_some_and(|c| c.plot(buf, strip, across, up, draw));
+    if !pictured {
+        px.draw(buf, area, x0, y, &|_| t.value);
+    }
     for c in 0..n {
         let x = x0 + c as u16;
         if held[c] {
             put(buf, area, x, y, "×", Style::default().fg(t.status_warn));
-        } else if changed[c] {
+        } else if changed[c] && !pictured {
             for r in 0..3 {
                 put(buf, area, x, y + r, "┊", dim);
             }
         }
+    }
+    if let Some(canvas) = canvas.filter(|_| pictured) {
+        canvas.labelled(buf, strip);
     }
     let segments = hour.last().map_or(0, |c| c.segment) - hour.first().map_or(0, |c| c.segment) + 1;
     put(buf, area, x0 + cols + 1, y, "dBFS/Hz", label);
@@ -652,5 +747,31 @@ mod tests {
                 .collect::<String>()
         };
         assert!(!row(y).contains('×'), "{}", row(y));
+    }
+
+    /// The two plots are pictures; the scales, the activity between them and
+    /// the crosses of what was held are characters.
+    #[test]
+    fn in_pixels_the_scales_and_the_crosses_stay() {
+        let m = SdrMetrics::fixture().streaming().ft8_hour();
+        let (pixels, places) = crate::ui::fixture::on_canvas(Ft8ReachPanel, 191, 26, &m);
+        assert_eq!(places.len(), 2, "{places:?}");
+        let row = |y: u16| -> String { (0..191).map(|x| pixels[(x, y)].symbol()).collect() };
+        let lines: Vec<String> = (0..26).map(row).collect();
+        for at in places.iter().flat_map(|p| p.positions()) {
+            let left = pixels[at].symbol();
+            assert!(!["▀", "▄", "┈", "┊"].contains(&left), "{at}: {left}");
+        }
+        let drawn = draw(Ft8ReachPanel, 191, 26, &m);
+        for (y, (is, was)) in lines.iter().zip(&drawn).enumerate() {
+            let inside = |x: usize| {
+                places
+                    .iter()
+                    .any(|p| p.contains((x as u16, y as u16).into()))
+            };
+            for (x, (a, b)) in is.chars().zip(was.chars()).enumerate() {
+                assert!(a == b || inside(x) && b != '×', "{x},{y}: {b} became {a}");
+            }
+        }
     }
 }

@@ -15,6 +15,7 @@ use super::reach::km_frac;
 use super::{placed, say, snr_colour, Pixels, Placed, SNR_RANGE};
 use crate::ui::panel::{Panel, PanelChrome, Staleness};
 use crate::ui::panels::radio::ft8::put;
+use crate::ui::picture::Ink;
 
 pub struct Ft8SkipPanel;
 
@@ -86,7 +87,24 @@ impl Panel for Ft8SkipPanel {
             let y = (k * f64::from(px.height() - 1)).round() as u16;
             px.set(x, y, *snr);
         }
-        px.draw(buf, area, x0, area.y, &|v| snr_colour(theme, v));
+        // In pixels each station at its own place, the weaker first.
+        let mut stations = best.clone();
+        stations.sort_by(|a, b| a.1.total_cmp(&b.1));
+        let (lo, hi) = SNR_RANGE;
+        // The scale's ends are level with the middle of their labels' rows.
+        let edge = (hi - lo) / f64::from(rows.max(2) - 1) / 2.0;
+        let draw = |ink: &mut dyn Ink| {
+            for &(km, snr) in &stations {
+                let x = km_frac(km) * f64::from(cols - 1);
+                ink.mark((x, snr.clamp(lo, hi)), snr_colour(theme, snr.round()));
+            }
+        };
+        let plot = Rect::new(x0, area.y, cols, rows);
+        let (across, up) = ([-0.5, f64::from(cols) - 0.5], [lo - edge, hi + edge]);
+        let canvas = state.canvas();
+        if !canvas.is_some_and(|c| c.plot(buf, plot, across, up, draw)) {
+            px.draw(buf, area, x0, area.y, &|v| snr_colour(theme, v));
+        }
         put(buf, area, area.x + 1, area.y, "  +6", label);
         put(buf, area, area.x + 1, area.y + rows / 2, "  -9", label);
         put(buf, area, area.x + 1, area.y + rows - 1, " -24", label);
@@ -146,5 +164,20 @@ mod tests {
         assert!(lines
             .join("\n")
             .contains(&format!("{n} stations, each its best")));
+    }
+
+    #[test]
+    fn in_pixels_only_the_stations_are_a_picture() {
+        let m = SdrMetrics::fixture().streaming().ft8_hour();
+        let (pixels, places) = crate::ui::fixture::on_canvas(Ft8SkipPanel, 64, 14, &m);
+        assert_eq!(places.len(), 1);
+        for (y, line) in draw(Ft8SkipPanel, 64, 14, &m).iter().enumerate() {
+            for (x, c) in line.chars().enumerate() {
+                let at = (x as u16, y as u16);
+                if !places[0].contains(at.into()) {
+                    assert_eq!(pixels[at].symbol(), c.to_string(), "{x},{y}: {line}");
+                }
+            }
+        }
     }
 }
