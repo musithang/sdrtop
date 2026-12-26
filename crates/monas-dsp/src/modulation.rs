@@ -49,14 +49,14 @@ pub const CLASSIFY_MIN_SNR_DB: f32 = 10.0;
 /// Not the 180 kHz of Carson's rule, and not the 200 kHz channel allocation. The
 /// 99 % occupied bandwidth of a real WFM broadcast measures far less than either,
 /// because the time-averaged spectrum of FM is strongly peaked at the carrier -
-/// 92.8 MHz on a stub antenna measures ~85 kHz, with 91 % of its power inside
-/// ±25 kHz. A weaker signal reads narrower still, since its skirts sink under the
-/// noise floor before the threshold that bounds the measurement window can see them.
+/// 92.8 MHz measures anything from 38 to 116 kHz as the programme changes. A
+/// weaker signal reads narrower still, since its skirts sink under the noise floor
+/// before the threshold that bounds the measurement window can see them.
 ///
-/// So the boundary sits well below the observed figure, and still far above narrow
-/// FM, which tops out near 16 kHz. There is a factor of five of empty space between
-/// the two populations; this is the middle of it.
-pub const WFM_MIN_BW_HZ: u64 = 50_000;
+/// The low end is the pilot's: two lines at +-19 kHz, 38 kHz apart, there while
+/// the programme is quiet. Of 247 readings of that station none was under it.
+/// Narrow FM stays inside its 25 kHz channel, so the boundary sits between the two.
+pub const WFM_MIN_BW_HZ: u64 = 34_000;
 
 /// Occupied bandwidth above which the energy at centre is not one signal at all.
 ///

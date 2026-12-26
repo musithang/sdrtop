@@ -410,6 +410,9 @@ mod tests {
         // Quiet programme material, or a weaker signal whose skirts sink under the
         // floor, still has to land on the same side of the line.
         assert_eq!(classify(41.0, 60_000), Modulation::Wfm);
+        // And in its pauses, when the pilot alone holds it open at +-19 kHz:
+        // the narrowest of 247 readings of the same station.
+        assert_eq!(classify(59.0, 38_250), Modulation::Wfm);
     }
 
     #[test]

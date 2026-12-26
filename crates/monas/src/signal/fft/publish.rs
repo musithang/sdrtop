@@ -12,15 +12,16 @@
 //! Split out so the boundary is visible in the file layout rather than in a
 //! comment, the way `tasks/rx/` makes its two lock blocks visible.
 
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use crate::state::{FftFrame, SdrMetrics};
+use crate::state::{classify, FftFrame, Modulation, SdrMetrics, CLASSIFY_MIN_SNR_DB};
 
 use super::analysis::Reading;
 use super::readout::CarrierPacing;
 use super::DB_FLOOR;
-use crate::signal::ballistics::{Ballistic, Settled, CLASS_HOLD, READOUT};
+use crate::signal::ballistics::{Ballistic, Settled, CLASS_HOLD, READOUT, SETTLE};
 
 /// Pace the drawn spectrum to the *visible* waterfall: each waterfall character
 /// row packs this many data rows (half-block ▀), so the spectrum refreshes once
@@ -39,7 +40,9 @@ pub(super) struct Pacing {
     /// The S-meter's ballistics, carried from frame to frame.
     s_meter: Ballistic,
     /// The modulation, held until a new class has held for two seconds.
-    modulation: Settled<crate::state::Modulation>,
+    modulation: Settled<Modulation>,
+    /// The carrier's widths over the last [`SETTLE`], which the class is of.
+    widths: VecDeque<(Instant, u64)>,
     /// The carrier figures, taken only from frames with a carrier.
     carrier: CarrierPacing,
     /// When the channel figures' frame was last taken.
@@ -53,6 +56,7 @@ impl Pacing {
             last_update: None,
             s_meter: Ballistic::new(DB_FLOOR),
             modulation: Settled::with_hold(CLASS_HOLD),
+            widths: VecDeque::new(),
             carrier: CarrierPacing::new(),
             readout_at: None,
         }
@@ -68,6 +72,33 @@ impl Pacing {
             || self
                 .last_update
                 .is_none_or(|last| now.duration_since(last).as_millis() >= guard_ms)
+    }
+
+    /// The class to show after a frame this far over the noise and this wide.
+    ///
+    /// The class is of the middle width of the last [`SETTLE`], not of this
+    /// frame's: one station measures 38 to 116 kHz as its programme goes, a
+    /// weak one 9 to 70, and a class taken from each frame alone never holds.
+    /// A frame with no carrier in it has no width and adds none.
+    fn class(&mut self, snr_db: f32, width_hz: u64, now: Instant) -> Modulation {
+        while self
+            .widths
+            .front()
+            .is_some_and(|(t, _)| now.saturating_duration_since(*t) > SETTLE)
+        {
+            self.widths.pop_front();
+        }
+        let class = if snr_db < CLASSIFY_MIN_SNR_DB || width_hz == 0 {
+            Modulation::Unknown
+        } else {
+            self.widths.push_back((now, width_hz));
+            let mut widths: Vec<u64> = self.widths.iter().map(|(_, w)| *w).collect();
+            let middle = widths.len() / 2;
+            classify(snr_db, *widths.select_nth_unstable(middle).1)
+        };
+        self.modulation
+            .update(Some(class).filter(|m| m.is_known()), now)
+            .unwrap_or(Modulation::Unknown)
     }
 
     fn mark(&mut self, now: Instant) {
@@ -114,10 +145,8 @@ pub(super) fn publish(
     let now = Instant::now();
     // The S-meter's ballistics, outside the lock: a float's worth of work.
     let s_meter = pacing.s_meter.update(snap.reading.channel_power_dbfs, now);
-    let modulation_settled = pacing
-        .modulation
-        .update(Some(snap.reading.modulation).filter(|m| m.is_known()), now)
-        .unwrap_or(crate::state::Modulation::Unknown);
+    let (snr_db, width_hz) = (snap.reading.peak_to_nf_db, snap.reading.occupied_bw_hz);
+    let modulation_settled = pacing.class(snr_db, width_hz, now);
     let carrier = pacing.carrier.update(snap.reading, modulation_settled, now);
     let Ok(mut m) = state.lock() else {
         return None;
@@ -345,6 +374,53 @@ mod tests {
         pacing.mark(now);
         assert_eq!(pacing.rows_since_spectrum, 0);
         assert!(!pacing.due(true, 500, now));
+    }
+
+    /// What is shown after each of `widths`, measured five times a second.
+    fn classes(widths: &[u64]) -> Vec<Modulation> {
+        let t0 = Instant::now();
+        let mut p = Pacing::new();
+        let at = |i: usize| t0 + Duration::from_millis(200 * i as u64);
+        let shown = |(i, &w): (usize, &u64)| p.class(16.0, w, at(i));
+        widths.iter().enumerate().map(shown).collect()
+    }
+
+    /// Two stations as they were measured on the air, one 60 dB over the noise
+    /// and one 16: each is broadcast FM within two seconds and stays so.
+    #[test]
+    fn a_station_is_broadcast_fm_and_stays_so() {
+        let strong = [
+            82, 60, 57, 42, 40, 58, 40, 43, 84, 50, 69, 108, 41, 83, 69, 75, 59, 89, 50, 41, 39,
+            61, 47, 52, 68, 105, 43, 39, 38, 39, 38, 39, 39, 40, 42, 112, 43, 78, 41, 39, 54,
+        ];
+        let weak = [
+            51, 51, 71, 37, 31, 31, 45, 42, 49, 34, 34, 45, 9, 67, 47, 47, 51, 48, 71, 61, 61, 12,
+        ];
+        for khz in [&strong[..], &weak[..]] {
+            let widths: Vec<u64> = khz.iter().map(|k| k * 1_000).collect();
+            let shown = classes(&widths);
+            assert!(
+                shown[10..].iter().all(|m| *m == Modulation::Wfm),
+                "{shown:?}"
+            );
+        }
+    }
+
+    /// A second's widths and no more: what was tuned away from does not speak
+    /// for what is there now, and a gap in the signal is not a width.
+    #[test]
+    fn a_class_is_of_the_last_second() {
+        let mut widths = vec![90_000; 20];
+        widths.extend([12_000; 20]);
+        let shown = classes(&widths);
+        assert_eq!(shown[19], Modulation::Wfm);
+        assert_eq!(shown[39], Modulation::Nfm);
+        // Bursts of narrow FM, half of the frames empty.
+        let bursts: Vec<u64> = (0..30)
+            .map(|i| if i % 4 < 2 { 12_000 } else { 0 })
+            .collect();
+        assert_eq!(classes(&bursts)[29], Modulation::Nfm);
+        assert_eq!(classes(&[0; 20])[19], Modulation::Unknown);
     }
 
     fn marker(freq_hz: u64, channel_bw_hz: u64, measured_bw_hz: Option<u64>) -> SpectrumMarker {

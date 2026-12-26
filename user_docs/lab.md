@@ -550,7 +550,8 @@ demodulation; it is a sentence describing numbers that are already on the panel.
 
 **A broadcast station reads narrower than its allocation, and that is correct.**
 Broadcast FM is allocated 200 kHz and designed around 180, but a real programme
-measures somewhere around 85 to 120 kHz of 99 % occupied bandwidth. The reason is
+measures less: my strongest local station wandered between 38 and 116 kHz of 99 %
+occupied bandwidth within a minute, without anybody touching anything. The reason is
 that the time-averaged spectrum of an FM signal is strongly peaked at the carrier:
 the deviation only reaches its extremes on loud passages, so most of the energy
 spends most of the time near the middle. The allocation is what the signal may
@@ -560,9 +561,12 @@ number, a spectrum analyser gives the second, and they are not supposed to match
 **It varies with sample rate.** The same station measured 101.6 kHz at 2 Msps and
 65.9 kHz at 5 Msps, because a wider span means coarser bins and a different view of
 the carrier's skirts. That is worth knowing before you compare two readings: they
-are only comparable at the same rate. It also drags the modulation badge with it,
-so a broadcast station on a very wide span can classify as `NFM`. If you are using
-the demod panel opposite, force the mode with `T` rather than trusting the badge.
+are only comparable at the same rate.
+
+**The badge goes by the middle width of the last second**, not by the latest one,
+and calls it broadcast from 34 kHz up: narrow FM stays under that, and the pilot
+of a stereo station, 19 kHz to each side, sits above it. A weak station close to the noise loses its
+skirts and can still read as `NFM`. Then force the mode with `T`.
 
 ---
 
@@ -688,10 +692,10 @@ While focused (`m`):
 - `P` snaps the channel onto the strongest carrier in view. The DC spike at centre
   is excluded, or it would snap to the radio's own LO leakage every time.
 - `0` re-centres the channel.
-- `T` forces the demodulator: auto → WFM → NFM → AM → auto. **You will usually want
-  this.** The automatic classifier measures occupied bandwidth across the whole
-  captured span, which on a wide span reads as WFM for nearly anything. That is
-  fine as a rough badge but too coarse to pick a demodulator. A forced mode is
+- `T` forces the demodulator: auto → WFM → NFM → AM → auto. The automatic
+  classifier goes by the width of the carrier at centre and nothing else: fine for
+  a broadcast station of decent strength, a guess for a weak one, and AM and narrow
+  data look alike to it. A forced mode is
   marked `✱` so a reading is never mistaken for the classifier's own conclusion.
 - `C` writes a snapshot of the current readings to the log.
 
