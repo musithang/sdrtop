@@ -281,8 +281,9 @@ first group, tell me how it went.
   sdrtop asks for it at the start. A terminal that won't tell keeps the
   characters there, and if you change its theme, restart sdrtop.
 - So are the **Lab plots**: the I/Q constellation and histogram, the FT8
-  frequency track, a piconet's two traces, and the dial of a Bluetooth clock.
-  They need that color too. The constellation's circle is now a circle in any
+  frequency track, a piconet's two traces, the dial of a Bluetooth clock, the
+  image-rejection scope, the FM multiplex and the callback strip chart. They
+  need that color too. The constellation's circle is now a circle in any
   font.
 
 ---

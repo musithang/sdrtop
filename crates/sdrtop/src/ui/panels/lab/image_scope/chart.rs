@@ -9,13 +9,19 @@
 //! bars and the axis, and colouring a column consistently across all three is
 //! what makes the mirror symmetry legible. Block cells give that column identity;
 //! a braille canvas would put two peaks in one cell.
+//!
+//! A picture in pixels can have both: it goes over the bars, finer than they
+//! are, with the carrier's column and its mirror's still a column wide.
 
 use ratatui::{
+    buffer::Buffer,
+    layout::Rect,
     style::{Color, Style},
     text::{Line, Span},
 };
 
 use super::tint::Tint;
+use crate::ui::picture::{ground, Canvas, Ink};
 
 /// The dBFS window: the floor 10 dB under its bottom, the strongest bin 5 dB
 /// under its top, both on 10 dB lines, never above full scale. A fixed
@@ -100,22 +106,112 @@ pub(super) struct Gap {
     pub label: String,
 }
 
+/// What the bars show, for a terminal that draws it in pixels over them.
+pub(super) struct Bars<'a> {
+    bins: &'a [f32],
+    bin_hz: f64,
+    win: &'a Window,
+    gap: Option<&'a Gap>,
+    /// The scale's foot and its top, dBFS.
+    scale: (f32, f32),
+    /// The columns the bars take, and the rows, the first of them under the
+    /// marker row.
+    pub size: (usize, usize),
+    carrier_col: Option<usize>,
+    image_col: Option<usize>,
+    /// Where the gap's figure is written: its column and its row.
+    label: Option<(usize, usize)>,
+}
+
+impl Bars<'_> {
+    /// Over the bars at `area`.
+    pub(super) fn picture(&self, buf: &mut Buffer, area: Rect, canvas: &Canvas, tint: &Tint) {
+        let (Some((cell, _)), Some(paper)) = (canvas.plots(area, buf.area), canvas.paper()) else {
+            return;
+        };
+        let cell = usize::from(cell);
+        let heights = self.levels(self.size.0 * cell);
+        let (bottom, top) = self.scale;
+        let x = [0.0, heights.len() as f64 - 1.0];
+        let y = [f64::from(bottom), f64::from(top)];
+        let pictured = canvas.plot(buf, area, x, y, |ink: &mut dyn Ink| {
+            ground(ink, &heights, bottom, paper, |i| {
+                if Some(i / cell) == self.carrier_col {
+                    tint.carrier
+                } else if Some(i / cell) == self.image_col {
+                    tint.image
+                } else {
+                    tint.base
+                }
+            });
+            // The carrier's level at its mirror, and the way down to it.
+            if let (Some(g), Some(m)) = (self.gap, self.image_col) {
+                let (carrier, image) = (f64::from(g.carrier_dbfs), f64::from(g.image_dbfs));
+                let place = |cells: usize| (cells * cell) as f64;
+                let middle = place(m) + cell as f64 / 2.0;
+                let left = place(m.saturating_sub(1));
+                ink.line((left, carrier), (place(m + 2), carrier), tint.carrier);
+                ink.line((middle, carrier), (middle, image), tint.label);
+            }
+        });
+        if !pictured {
+            return;
+        }
+        if let (Some(g), Some((col, row))) = (self.gap, self.label) {
+            let (x, y) = (area.x + col as u16, area.y + row as u16);
+            let room = usize::from(area.right().saturating_sub(x));
+            buf.set_stringn(x, y, &g.label, room, Style::default().fg(tint.label));
+        }
+        canvas.labelled(buf, area);
+    }
+
+    /// The level at each of `n` places across the window: the strongest bin
+    /// there, or between two bins the line from one to the other.
+    fn levels(&self, n: usize) -> Vec<f32> {
+        let all = self.bins.len();
+        // The bin, and what part of the way to the next, a place is at.
+        let bin = |place: f64| {
+            let hz = self.win.left_hz + place / n as f64 * self.win.width_hz();
+            (hz - self.win.center_hz) / self.bin_hz + all as f64 / 2.0
+        };
+        (0..n)
+            .map(|i| {
+                let (from, to) = (bin(i as f64), bin(i as f64 + 1.0));
+                let within = |b: f64| (b.ceil().max(0.0) as usize).min(all);
+                let there = self.bins.get(within(from)..within(to)).unwrap_or(&[]);
+                if !there.is_empty() {
+                    return there.iter().copied().fold(self.scale.0, f32::max);
+                }
+                let middle = (from + to) / 2.0;
+                if middle < 0.0 || middle > all as f64 - 1.0 {
+                    return self.scale.0;
+                }
+                let (a, b) = (middle.floor() as usize, middle.ceil() as usize);
+                let share = (middle - middle.floor()) as f32;
+                (self.bins[a] + (self.bins[b] - self.bins[a]) * share).max(self.scale.0)
+            })
+            .collect()
+    }
+}
+
 /// Render the marker row, the bar rows and the frequency-axis row into `out`.
 /// Draws nothing when the area is too small to be read.
+///
+/// Returns the bars, for a picture over them.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn draw(
+pub(super) fn draw<'a>(
     out: &mut Vec<Line<'static>>,
-    bins: &[f32],
+    bins: &'a [f32],
     rate: f64,
     floor: f32,
-    win: &Window,
-    gap: Option<&Gap>,
+    win: &'a Window,
+    gap: Option<&'a Gap>,
     chart_w: usize,
     chart_h: usize,
     tint: &Tint,
-) {
+) -> Option<Bars<'a>> {
     if chart_w < 8 || chart_h < 3 {
-        return;
+        return None;
     }
     let n = bins.len();
     let bin_hz = rate / n as f64;
@@ -173,6 +269,7 @@ pub(super) fn draw(
     // The carrier's level carried across to its mirror, and the gap between
     // the two drawn on the mirror's column with its size beside it: the image
     // rejection where it is, not two numbers to subtract.
+    let mut label = None;
     if let (Some(g), Some(m)) = (gap, image_col) {
         let from = (depth(g.carrier_dbfs) as usize).min(chart_h - 1);
         let to = (depth(g.image_dbfs) as usize).min(chart_h - 1);
@@ -188,6 +285,7 @@ pub(super) fn draw(
             m.saturating_sub(len + 1)
         };
         let mid = (from + to.max(from)) / 2;
+        label = Some((at, mid));
         for (k, ch) in g.label.chars().enumerate() {
             if let Some(cell) = grid[mid].get_mut(at + k) {
                 *cell = (ch, tint.label);
@@ -240,6 +338,17 @@ pub(super) fn draw(
         ),
     ]));
     out.push(Line::raw(""));
+    Some(Bars {
+        bins,
+        bin_hz,
+        win,
+        gap,
+        scale: (bottom, top),
+        size: (chart_w, chart_h),
+        carrier_col,
+        image_col,
+        label,
+    })
 }
 
 /// One chart row: its tick in the gutter (or the bare rule) and its cells as
@@ -337,6 +446,37 @@ mod tests {
         assert_eq!(last, 39, "just inside the right edge is the last column");
         // The LO sits at the middle of an LO-centred window.
         assert_eq!(w.col_of(w.center_hz, 40), Some(20));
+    }
+
+    /// Finer than the bins, the bars are the line from bin to bin; coarser,
+    /// the strongest bin in each place. A lone peak is never lost.
+    #[test]
+    fn the_picture_keeps_every_peak() {
+        let mut bins = vec![-100.0; 256];
+        bins[154] = -40.0;
+        let win = Window::new(100e6, 0.0, 1e6, 10e6);
+        for n in [40, 392, 3000] {
+            let bars = Bars {
+                bins: &bins,
+                bin_hz: 10e6 / 256.0,
+                win: &win,
+                gap: None,
+                scale: (-110.0, -30.0),
+                size: (56, 10),
+                carrier_col: None,
+                image_col: None,
+                label: None,
+            };
+            let levels = bars.levels(n);
+            assert_eq!(levels.len(), n);
+            let at = (0..n)
+                .max_by(|&a, &b| levels[a].total_cmp(&levels[b]))
+                .unwrap();
+            assert!(levels[at] > -45.0, "{n}: {}", levels[at]);
+            // Bin 154 is 26 bins above the centre of a 3 MHz window.
+            let want = (0.5 + 26.0 * 10e6 / 256.0 / 3e6) * n as f64;
+            assert!((at as f64 - want).abs() <= 1.0, "{n}: {at} for {want}");
+        }
     }
 
     /// The window is centred on the LO, and the mirror sits as far the other

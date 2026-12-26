@@ -223,6 +223,36 @@ impl Ink for Sheet {
     }
 }
 
+/// `colour` thinned with the paper, for the body under a bright top. A
+/// terminal's own colour has no parts to mix and stays as it is.
+pub fn faded(colour: Color, paper: [u8; 3]) -> Color {
+    let Some(ink) = rgb(colour) else {
+        return colour;
+    };
+    let [r, g, b] =
+        [0, 1, 2].map(|i| ((u16::from(ink[i]) * 2 + u16::from(paper[i]) * 3) / 5) as u8);
+    Color::Rgb(r, g, b)
+}
+
+/// The ground under `heights`, one to each step across from 0, thinned down to
+/// `foot` with its top drawn on it. For pixels, a height to each.
+pub fn ground(
+    ink: &mut dyn Ink,
+    heights: &[f32],
+    foot: f32,
+    paper: [u8; 3],
+    colour: impl Fn(usize) -> Color,
+) {
+    let at = |i: usize| (i as f64, f64::from(heights[i]));
+    for i in 0..heights.len() {
+        let foot = (i as f64, f64::from(foot));
+        ink.block(foot, at(i), faded(colour(i), paper));
+    }
+    for i in 0..heights.len() {
+        ink.line(at(i.saturating_sub(1)), at(i), colour(i));
+    }
+}
+
 /// The pixel of `all` that `v` falls on, the ends of `over` being the first
 /// and the last. What is outside is put at the end it is past; `None` for no
 /// number at all.
@@ -329,6 +359,16 @@ mod tests {
         let mut s = sheet(11, 11, 17);
         s.mark((0.0, 0.0), RED);
         assert_eq!(seen(s)[0], "11110000000");
+    }
+
+    #[test]
+    fn the_ground_is_thin_under_a_bright_top() {
+        let mut s = Sheet::new((3, 3), 17, [0; 3], [0.0, 2.0], [0.0, 2.0]).unwrap();
+        ground(&mut s, &[0.0, 1.0, 2.0], 0.0, [0; 3], |_| RED);
+        // 1 is the body, 2 its top.
+        assert_eq!(seen(s), ["002", "021", "211"]);
+        assert_eq!(faded(RED, [0; 3]), Color::Rgb(102, 0, 0));
+        assert_eq!(faded(Color::Red, [0; 3]), Color::Red);
     }
 
     #[test]

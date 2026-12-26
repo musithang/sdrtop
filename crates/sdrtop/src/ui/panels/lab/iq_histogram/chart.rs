@@ -9,10 +9,10 @@
 //! by zone, which is why the boundaries live in [`super::zones`] rather than as
 //! comparisons written out here.
 
-use ratatui::{layout::Rect, style::Color, widgets::canvas::Canvas as BrailleCanvas, Frame};
+use ratatui::{layout::Rect, widgets::canvas::Canvas as BrailleCanvas, Frame};
 
 use super::zones::{self, Zone, BINS};
-use crate::ui::picture::{rgb, Canvas, Ink};
+use crate::ui::picture::{faded, Canvas, Ink};
 
 /// What is left between a column and its bin's edge, as a part of the bin:
 /// enough that rounding to pixels does not close it on the narrowest chart.
@@ -62,15 +62,4 @@ pub(super) fn draw(
     };
     let braille = BrailleCanvas::default().x_bounds(x).y_bounds(y);
     f.render_widget(braille.paint(|ctx| outline(ctx)), area);
-}
-
-/// `colour` thinned with the paper, for the body under a bright top. A
-/// terminal's own colour has no parts to mix and stays as it is.
-fn faded(colour: Color, paper: [u8; 3]) -> Color {
-    let Some(ink) = rgb(colour) else {
-        return colour;
-    };
-    let [r, g, b] =
-        [0, 1, 2].map(|i| ((u16::from(ink[i]) * 2 + u16::from(paper[i]) * 3) / 5) as u8);
-    Color::Rgb(r, g, b)
 }

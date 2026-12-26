@@ -23,7 +23,7 @@ field falls back to a default rather than refusing to start.
 - The waterfall in pixels, on terminals that draw sixel: finer columns and twice the history on the same height. Off by default, under Options › Display › Pictures. Tried on foot; not inside tmux yet (#32).
 - SOUND in pixels hears five times the bands and four times the columns it did, so a melody is a line and not a row of blocks.
 - The spectrum and the sweep in pixels too, with the passband and the squelch line, where the terminal says what its background colour is.
-- The Lab's plots in pixels too: the I/Q constellation and histogram, the FT8 frequency track, a piconet's traces and the clock dial (#32).
+- The Lab's plots in pixels too: the I/Q constellation and histogram, the FT8 frequency track, a piconet's traces, the clock dial, the image-rejection scope, the FM multiplex and the callback strip chart (#32).
 - The same for the waterfall under BAND on Shortwave and Walkie-talkies, for SOUND on the Listen screens, and for the waterfalls on Ham voice and NOAA Weather Radio (#32).
 
 ### Fixed

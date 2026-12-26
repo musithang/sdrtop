@@ -104,7 +104,8 @@ impl Panel for TimingStripchartPanel {
             t.deadline_budget_us,
             t.cb_period_expected,
         );
-        chart::draw(f, rows[3], t, &reference, stale, theme);
+        let canvas = state.canvas();
+        chart::draw(f, rows[3], t, &reference, stale, canvas, theme);
         f.render_widget(
             Paragraph::new(captions::key_row(&reference, state.caps.delivery, theme)),
             rows[4],
@@ -188,6 +189,33 @@ mod tests {
         early.timing.cb_deviations_us[n - 4] = -400_000;
         let out = draw(TimingStripchartPanel, W, H, &early).join("\n");
         assert!(out.contains('\u{25BC}'), "no early-spike tag:\n{out}");
+    }
+
+    /// In pixels the strip is a picture beside its scale, and a spike off the
+    /// scale still has its tag where it had it.
+    #[test]
+    fn in_pixels_a_spike_keeps_its_tag() {
+        let mut m = live();
+        let n = m.timing.cb_deviations_us.len();
+        m.timing.cb_deviations_us[n - 4] = 400_000;
+        m.timing.cb_deviations_us[n - 9] = -400_000;
+        let text = draw(TimingStripchartPanel, W, H, &m);
+        let (buf, places) = crate::ui::fixture::on_canvas(TimingStripchartPanel, W, H, &m);
+        assert_eq!(places.len(), 1);
+        let mut tags = 0;
+        for (y, line) in text.iter().enumerate() {
+            for (x, c) in line.chars().enumerate() {
+                let at = ratatui::layout::Position::new(x as u16, y as u16);
+                let tag = matches!(c, '\u{25B2}' | '\u{25BC}');
+                tags += usize::from(tag);
+                if tag || !places[0].contains(at) {
+                    assert_eq!(buf[at].symbol(), c.to_string(), "at {at:?}");
+                } else {
+                    assert_eq!(buf[at].symbol(), " ", "at {at:?}");
+                }
+            }
+        }
+        assert_eq!(tags, 2, "{}", text.join("\n"));
     }
 
     /// The legend names the budget the guide line marks, so the two cannot say

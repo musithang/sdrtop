@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 MusiThang <viktor.laszlo92@protonmail.com>
 
-//! The strip itself: braille columns, coloured where they cross the budget, with
+//! The strip itself: columns in braille or in pixels, coloured where they cross the budget, with
 //! the deadline guide behind them and spike tags at the edges.
 //!
 //! Two braille columns fit in one character cell, so every text column carries
 //! **two** callbacks. That is why the per-column severity is the worse of a pair
 //! rather than one sample's - a cell that contains one late callback is late.
+//! In pixels each callback has a column, and a colour, of its own.
 
 use ratatui::{
+    buffer::Buffer,
     layout::Rect,
     style::Style,
     text::{Line, Span},
@@ -17,6 +19,7 @@ use ratatui::{
 };
 
 use crate::state::TimingState;
+use crate::ui::picture::{faded, Canvas, Ink};
 use crate::ui::widgets::charts::bipolar_braille_strip;
 
 use super::scale::{self, BLANK, GUTTER_W};
@@ -99,6 +102,7 @@ pub(super) fn draw(
     t: &TimingState,
     reference: &scale::Reference,
     stale: bool,
+    canvas: Option<&Canvas>,
     theme: &crate::Theme,
 ) {
     let chart_h = area.height as usize;
@@ -165,6 +169,70 @@ pub(super) fn draw(
         out.push(Line::from(spans));
     }
     f.render_widget(Paragraph::new(out), area);
+
+    if let Some(canvas) = canvas {
+        let plot = Rect {
+            x: area.x + GUTTER_W as u16,
+            width: cols as u16,
+            ..area
+        };
+        picture(
+            f.buffer_mut(),
+            plot,
+            window,
+            &columns,
+            reference,
+            canvas,
+            theme,
+        );
+    }
+}
+
+/// The strip in pixels over the braille one: each callback of `window` from
+/// zero to its deviation, the budget's guides behind them. What ran off the
+/// scale keeps its tag.
+fn picture(
+    buf: &mut Buffer,
+    plot: Rect,
+    window: &[i32],
+    columns: &Columns,
+    reference: &scale::Reference,
+    canvas: &Canvas,
+    theme: &crate::Theme,
+) {
+    let Some(paper) = canvas.paper() else {
+        return;
+    };
+    let slots = SAMPLES_PER_COL * usize::from(plot.width);
+    let full = f64::from(reference.full_scale_us);
+    let budget = reference.threshold_us;
+    let draw = |ink: &mut dyn Ink| {
+        for at in budget.into_iter().flat_map(|b| [b as f64, -(b as f64)]) {
+            for i in (0..slots).step_by(2) {
+                ink.line((i as f64, at), (i as f64 + 1.0, at), theme.border_dim);
+            }
+        }
+        for (i, &us) in window.iter().enumerate() {
+            let severity = budget.map_or(0, |b| dev_severity(u64::from(us.unsigned_abs()), b));
+            let colour = severity_color(severity, theme);
+            let (left, right) = (i as f64, i as f64 + 1.0);
+            ink.block((left, 0.0), (right, f64::from(us)), faded(colour, paper));
+            ink.line((left, f64::from(us)), (right, f64::from(us)), colour);
+        }
+        ink.line((0.0, 0.0), (window.len() as f64, 0.0), theme.value);
+    };
+    if !canvas.plot(buf, plot, [0.0, slots as f64], [-full, full], draw) {
+        return;
+    }
+    for (c, x) in (plot.x..plot.right()).enumerate() {
+        let (y, tag) = match columns.over_sign(c) {
+            0 => continue,
+            1 => (plot.y, "\u{25B2}"),
+            _ => (plot.bottom() - 1, "\u{25BC}"),
+        };
+        buf.set_string(x, y, tag, Style::default().fg(theme.status_crit));
+    }
+    canvas.labelled(buf, plot);
 }
 
 /// Nothing to plot yet. Centred vertically so it does not read as a data row.

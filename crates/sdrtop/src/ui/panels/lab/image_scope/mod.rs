@@ -111,7 +111,7 @@ impl Panel for ImageScopePanel {
         });
 
         let mut lines: Vec<Line> = Vec::new();
-        chart::draw(
+        let bars = chart::draw(
             &mut lines,
             bins,
             rate,
@@ -129,6 +129,18 @@ impl Panel for ImageScopePanel {
         // spread evenly, so a short pane keeps balanced breathing room. (chrome)
         crate::ui::chrome::collapse_spacers(&mut lines, ih);
         f.render_widget(Paragraph::new(lines), inner);
+        if let (Some(bars), Some(canvas)) = (bars, state.canvas()) {
+            // Beside the gutter, under the marker row.
+            let area = Rect {
+                x: inner.x + chart::GUTTER as u16 + 1,
+                y: inner.y + 1,
+                width: bars.size.0 as u16,
+                height: bars.size.1 as u16,
+            };
+            if area.intersection(inner) == area {
+                bars.picture(f.buffer_mut(), area, canvas, &tint);
+            }
+        }
     }
 }
 
@@ -183,6 +195,37 @@ mod tests {
             assert!(out.contains(want), "{want:?} in\n{out}");
         }
         assert!(!out.contains("DC spike") && !out.contains("supp"), "{out}");
+    }
+
+    /// In pixels the bars are a picture with the gap's figure on it; the
+    /// markers over it, the scale and the axis are where they were.
+    #[test]
+    fn in_pixels_the_scale_and_the_markers_stay() {
+        let mut m = SdrMetrics::fixture()
+            .streaming()
+            .with_carrier(1_000_000.0, 40.0);
+        let fr = m.waterfall.last_fft.as_mut().unwrap();
+        let mut bins = (*fr.bins_dbfs).clone();
+        bins[102] = -90.0;
+        fr.bins_dbfs = std::sync::Arc::new(bins);
+        let text = crate::ui::fixture::draw(ImageScopePanel, 61, 26, &m);
+        let (buf, places) = crate::ui::fixture::on_canvas(ImageScopePanel, 61, 26, &m);
+        assert_eq!(places.len(), 1);
+        let on_it: String = places[0].positions().map(|at| buf[at].symbol()).collect();
+        assert_eq!(on_it.trim(), "30 dB");
+        for (y, line) in text.iter().enumerate() {
+            for (x, c) in line.chars().enumerate() {
+                let at = ratatui::layout::Position::new(x as u16, y as u16);
+                let bar = ('\u{2581}'..='\u{2588}').contains(&c);
+                assert!(
+                    !bar || places[0].contains(at),
+                    "a bar beside the picture at {at:?}"
+                );
+                if !places[0].contains(at) {
+                    assert_eq!(buf[at].symbol(), c.to_string(), "at {at:?}");
+                }
+            }
+        }
     }
 
     /// **The mirror is looked for about the LO the radio reports.** With the

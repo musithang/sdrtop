@@ -171,7 +171,11 @@ impl Panel for FmDemodPanel {
         } else {
             chrome::fit_spacers(&mut lines, h);
         }
-        f.render_widget(Paragraph::new(lines), inner);
+        f.render_widget(Paragraph::new(lines.clone()), inner);
+        if let Some(canvas) = state.canvas() {
+            let buf = f.buffer_mut();
+            mpx::picture(buf, inner, &lines, trace_rows, state, canvas, theme);
+        }
     }
 }
 
@@ -316,6 +320,31 @@ mod tests {
         }));
         m.demod.rds_last_group = Some(std::time::Instant::now());
         m
+    }
+
+    /// In pixels the multiplex is a picture exactly over its braille, and
+    /// every other row is as it was.
+    #[test]
+    fn in_pixels_the_multiplex_is_in_its_place() {
+        let m = wfm_full();
+        for (w, h) in [(56, 40), (56, 24)] {
+            let text = crate::ui::fixture::draw(FmDemodPanel, w, h, &m);
+            let (buf, places) = crate::ui::fixture::on_canvas(FmDemodPanel, w, h, &m);
+            assert_eq!(places.len(), 1, "{w}x{h}");
+            let braille = |c: &char| ('\u{2801}'..='\u{28ff}').contains(c);
+            let mut seen = false;
+            for (y, line) in text.iter().enumerate() {
+                for (x, c) in line.chars().enumerate() {
+                    let at = ratatui::layout::Position::new(x as u16, y as u16);
+                    if places[0].contains(at) {
+                        seen |= braille(&c);
+                    } else {
+                        assert_eq!(buf[at].symbol(), c.to_string(), "at {at:?}");
+                    }
+                }
+            }
+            assert!(seen, "{}", text.join("\n"));
+        }
     }
 
     const WFM_LABELS: [&str; 4] = ["MPX BASEBAND", "PILOT / STEREO", "DEVIATION", "RDS"];

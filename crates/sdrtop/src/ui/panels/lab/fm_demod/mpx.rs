@@ -2,12 +2,14 @@
 // Copyright (C) 2026 MusiThang <viktor.laszlo92@protonmail.com>
 
 //! `MPX BASEBAND` - the 0-60 kHz composite the discriminator recovers, drawn as
-//! a braille trace with a tick row naming the three carriers inside it.
+//! a trace in braille or in pixels with a tick row naming the three carriers inside it.
 //!
 //! This is the one section whose height is a free choice, so the constants the
 //! panel sizes it with live here too.
 
 use ratatui::{
+    buffer::Buffer,
+    layout::Rect,
     style::Style,
     text::{Line, Span},
 };
@@ -15,6 +17,7 @@ use ratatui::{
 use crate::signal::demod::{MPX_SPAN_HZ, PILOT_HZ};
 use crate::state::{MpxFrame, SdrMetrics};
 use crate::ui::chrome;
+use crate::ui::picture::{ground, Canvas};
 
 use super::fmt::{lbl, no_reading};
 use super::stack::{Prio, Stack};
@@ -32,6 +35,51 @@ pub(super) const MPX_TRACE_SLACK_RESERVE: usize = 4;
 /// Dynamic range shown in the MPX trace, below the loudest component.
 const MPX_DISPLAY_RANGE_DB: f32 = 40.0;
 
+/// The section's nameplate.
+const TITLE: &str = "MPX BASEBAND";
+
+/// The trace in pixels over the braille one, a height to each pixel across,
+/// where `lines` have it under the section's nameplate in `inner`.
+pub(super) fn picture(
+    buf: &mut Buffer,
+    inner: Rect,
+    lines: &[Line<'_>],
+    trace_rows: usize,
+    state: &SdrMetrics,
+    canvas: &Canvas,
+    theme: &crate::Theme,
+) {
+    let named = |l: &Line<'_>| l.spans.iter().any(|s| s.content == TITLE);
+    let (Some(at), Some(frame)) = (lines.iter().position(named), state.demod.live_mpx()) else {
+        return;
+    };
+    let area = Rect {
+        x: inner.x + 1,
+        y: inner.y + at as u16 + 1,
+        width: inner.width.saturating_sub(2),
+        height: trace_rows as u16,
+    };
+    let (Some((cell, _)), Some(paper)) = (canvas.plots(area, buf.area), canvas.paper()) else {
+        return;
+    };
+    if area.intersection(inner) != area || area.width < 8 {
+        return;
+    }
+    let profile = mpx_profile(frame, usize::from(area.width) * usize::from(cell));
+    let ends = |(lo, hi): (f32, f32), &v: &f32| (lo.min(v), hi.max(v));
+    let (lo, hi) = profile
+        .iter()
+        .fold((f32::INFINITY, f32::NEG_INFINITY), ends);
+    // Nothing to plot, or no shape to show.
+    if !lo.is_finite() || !hi.is_finite() || hi - lo <= 1e-6 {
+        return;
+    }
+    let x = [0.0, profile.len() as f64 - 1.0];
+    canvas.plot(buf, area, x, [f64::from(lo), f64::from(hi)], |ink| {
+        ground(ink, &profile, lo, paper, |_| theme.border_accent);
+    });
+}
+
 /// Push the section: nameplate, then the trace at the height the caller sized,
 /// then the tick row.
 pub(super) fn lines(
@@ -41,7 +89,7 @@ pub(super) fn lines(
     trace_rows: usize,
     theme: &crate::Theme,
 ) {
-    stack.heading(chrome::section("MPX BASEBAND", "0-60 kHz", iw, theme));
+    stack.heading(chrome::section(TITLE, "0-60 kHz", iw, theme));
     let w = iw.saturating_sub(2);
     let profile = state
         .demod
