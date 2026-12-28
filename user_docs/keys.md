@@ -422,9 +422,9 @@ NOAA Weather Radio (Radio, then Weather radio) is the National Weather
 Service reading the forecast out loud, all day, all over the United States,
 on seven channels between 162.400 and 162.550 MHz. I live in Hungary, where
 the nearest one is an ocean away, so this screen is built from its published
-channels and tested on signals I made up. Then Jason in Peoria, Illinois,
-turned it on and it landed on his local station by itself, seven kilometres
-away. The alerts are still waiting for their first real one.
+channels and tested on signals I made up. Then Jason, who lives where it can
+be heard, turned it on and it landed on his local station by itself. The
+alerts are still waiting for their first real one.
 
 | Key | What it does |
 |-----|-------------|
@@ -464,8 +464,8 @@ line is which way to aim for the one you hear. The glow round each is the
 level measured on its channel and nothing more; it is not a coverage map,
 however much it looks like one. The small dots are the other transmitters on
 the list. A click on a name listens there. Your coordinates are nowhere on
-the screen, so a screenshot only gives you away to people who know where
-Peoria is.
+the screen, but the names of the towns are: a screenshot tells people who can
+read a map roughly where you live.
 
 Alerts begin with a burst of data, the noise that makes people jump, saying
 what it is, which counties it is for and how long it holds. All seven channels

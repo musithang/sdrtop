@@ -21,7 +21,7 @@ NOAA Weather Radio gets a screen of its own that watches all seven channels and 
 - Lab › Wi-Fi › 2.4 GHz › Room › Paths: the radio path from one router to your antenna, read from its 802.11b beacons: whether it is changing now, the last minute of it, and how far each tone is from a picture kept earlier. `n` follows the next router, `k` keeps a new picture, `o` writes it to a file. A router that beacons in OFDM is not read yet.
 - monasd: `GET /v1/net/wifi/paths` and `--mode wifi_paths`, with the router chosen by command.
 - Radio › Ham bands: 2 m FM and 70 cm FM are back beside the SSB screen. They open on your IARU Region's frequency, from your position: 145.500 and 433.500 MHz in Region 1, 146.520 and 446.000 MHz in the Americas (#34).
-- Radio › Weather radio: NOAA Weather Radio's seven channels measured at once, each with its level, its change in ten minutes, its last hour and a waterfall of 30 seconds, 10 minutes or an hour. It opens on the strongest channel and names the nearest transmitter on NOAA's list as the likely one. On a terminal of 180 columns or more a map shows them round you. Received live by @thejasonhowell in Peoria, Illinois (#35).
+- Radio › Weather radio: NOAA Weather Radio's seven channels measured at once, each with its level, its change in ten minutes, its last hour and a waterfall of 30 seconds, 10 minutes or an hour. It opens on the strongest channel and names the nearest transmitter on NOAA's list as the likely one. On a terminal of 180 columns or more a map shows them round you. Received live by @thejasonhowell (#35).
 - Radio › Weather radio: alerts are read on all seven channels at once and listed, each with the message after it kept in memory to play again (`p`, or a click). A warning in force takes the top panel with the time it still holds; `Backspace` puts it aside. Tried on made-up signals and on NOAA's own sample; nobody has caught a live one with it yet (#35).
 - monasd: `GET /v1/listen/noaa` and the `play_alert` command.
 - The `monas-same` crate, the alert decoder on its own.
@@ -483,7 +483,7 @@ time second by second and what it went on.
   Intel, checked to link only system libraries and signed ad hoc;
   `install.sh` takes the right one and installs the libraries through
   Homebrew. Built and tested on every change; radios tested by the people
-  who run it. ([macOS, unofficially](user_docs/hardware.md#macos-unofficially))
+  who run it. ([macOS, unofficially](user_docs/platforms.md#macos-unofficially))
 - **Native Airspy R2.** libairspy is loaded at run time like the other
   native libraries; the R2 is offered natively by default, ahead of
   SoapyAirspy's listing of the same radio. Its three gain stages are
@@ -494,7 +494,7 @@ time second by second and what it went on.
   the bias tee (off at every start, never saved) and 12-bit packing.
   Observer mode works for an R2 another program holds. An Airspy Mini
   stays with SoapySDR unless `--device airspy` asks for it.
-  ([Airspy R2](user_docs/hardware.md#airspy-r2))
+  ([Airspy R2](user_docs/airspy-r2.md))
 - **Wi-Fi's Airtime view** (`Channel 3` under Wi-Fi). A column a second
   of one channel's time, the energy's bar beside the frames' stacked by
   format; a ledger of each format and rate's share of the time; a card
