@@ -32,6 +32,48 @@ that, and I would much rather say "yes, and here's how" at the start than
 
 ---
 
+## Where to start
+
+There are two things in this repository. **[Monas](monas/README.md)** is the
+engine, which does the measuring, and **sdrtop** is the terminal, which does the
+showing. You can work on either and never open the other.
+
+| You want to change | It lives in | Test just that |
+|---|---|---|
+| A panel, a key, a theme, the menu | `crates/sdrtop` | `cargo test -p sdrtop --locked` |
+| A filter, a demodulator, a decoder | its own `crates/monas-*` | `cargo test -p monas-ft8 --locked`, or whichever it is |
+| A radio, the workers, what the engine knows | `crates/monas` | `cargo test -p monas --locked` |
+| The HTTP API and the WebSocket | `crates/monasd` | `cargo test -p monasd --locked` |
+| An experiment made with any of it | [`research/`](research/) | its own page says how |
+
+None of those tests needs a radio. The engine and monasd don't need the sound
+headers either; only the terminal makes noise.
+
+**For the engine,** you never have to start the terminal. Run monasd and ask it
+([Try it](monas/README.md#try-it)), and read
+[from the antenna to the screen](user_docs/monas/signal-path.md) for the road a
+sample takes. A number that both the screen and the API show is decided once, in
+`crates/monas/src/engine/view/`. Add it there, not in a panel, or the two will
+sooner or later disagree about it, politely and in public.
+
+**For the terminal,** a panel draws what the engine already worked out and
+measures nothing itself. If the number you need isn't there yet, that part of
+the change belongs to the engine. Both halves in one pull request is fine; most
+features here are exactly that.
+
+**For the API,** two tests are waiting for you, and they mean well. One keeps
+[the reference](user_docs/api.md) written from the code:
+`MONAS_WRITE_API=1 cargo test -p monasd api_reference` writes it anew. The other
+fails when a field or a command that was already released goes missing or changes
+its type. That one has no magic word. It means somebody's script would break, so
+tell me in the issue first.
+
+Wherever you end up, read the comment at the top of the module before you change
+it. It says why the thing is built the way it is, which is usually a longer
+story than what it does.
+
+---
+
 ## The rules
 
 ### 1. sdrtop decodes signals itself
@@ -125,6 +167,9 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --locked
 cargo +1.88 check --workspace --locked --all-targets   # the oldest Rust sdrtop supports
 ```
+
+While you work, testing the crate you're in is enough
+([Where to start](#where-to-start)); the whole set is for the end.
 
 And check these by hand:
 

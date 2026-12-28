@@ -96,6 +96,8 @@ It only listens. Nothing in it transmits.
 - **[The hum as a clock](../research/enf/)**: when a recording was made, from the mains hum in it
 
 If you build something on it, tell me. I'd like this list to stop being only me.
+And if you'd rather build something *in* it, [here is where to
+start](../CONTRIBUTING.md#where-to-start).
 
 ## What it isn't yet
 
