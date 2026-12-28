@@ -9,7 +9,7 @@ license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 authors.workspace = true
-description = "sdrtop's spectrum measurements: the frame, carrier, ACPR. Internal; no stability promise."
+description = "Monas's spectrum measurements: the frame, carrier, ACPR. Internal; no stability promise."
 readme = "README.md"
 
 [dependencies]

@@ -1,6 +1,6 @@
 # How the Demodulator Works
 
-← [Back](../README.md)
+← [Monas](../../monas/README.md)
 
 The `fm_demod` panel opens a channel up and reports what is inside it. This page
 is about how it arrives at those numbers.
@@ -467,4 +467,4 @@ This panel reads radios rather than playing them. Playing them is the
 - **[Tips and Tricks](../tips-and-tricks.md)**: getting a signal clean enough for
   RDS to decode in the first place
 
-← [Back](../README.md)
+← [Monas](../../monas/README.md)

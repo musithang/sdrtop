@@ -9,7 +9,7 @@ license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 authors.workspace = true
-description = "sdrtop's AM, FM, CTCSS and pilot measurements. Internal; no stability promise."
+description = "Monas's AM, FM, CTCSS and pilot measurements. Internal; no stability promise."
 readme = "README.md"
 
 [dependencies]

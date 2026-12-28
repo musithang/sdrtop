@@ -7,12 +7,12 @@
 
 <h1 align="center">monasd</h1>
 
-← [Back](../README.md)
+← [Monas](../../monas/README.md)
 
 ---
 
-monasd is sdrtop with the screen taken off. Same engine, same radios, same
-config file, but instead of panels it gives you a small HTTP API and a
+monasd is [Monas](../../monas/README.md) with no screen. Same radios as sdrtop,
+same config file, but instead of panels it gives you a small HTTP API and a
 WebSocket, and it runs until something tells it to stop. I wrote it because I
 kept wanting the radio in the attic and the terminal on my laptop, and an SSH
 session with tmux in it is a fine thing right up until the Wi-Fi blinks.
@@ -319,4 +319,4 @@ nobody writes `[monasd]` but you. Who writes what is in
 
 ---
 
-← [Back](../README.md)
+← [Monas](../../monas/README.md)

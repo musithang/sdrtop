@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 MusiThang <viktor.laszlo92@protonmail.com>
 
-//! Monas, the engine inside sdrtop: the radio, the workers that measure what
+//! Monas, the measuring engine: the radio, the workers that measure what
 //! it hears, and the state they write. A front end opens a radio through
 //! [`engine::start`], reads the state through an [`engine::Engine`] and asks
 //! for what it wants computed with an [`engine::mode::Mode`]; it never draws

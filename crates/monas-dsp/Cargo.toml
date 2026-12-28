@@ -9,7 +9,7 @@ license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 authors.workspace = true
-description = "sdrtop's DSP building blocks: filters, the sample vocabulary, GFSK. Internal; no stability promise."
+description = "Monas's DSP building blocks: filters, the sample vocabulary, GFSK. Internal; no stability promise."
 readme = "README.md"
 
 [features]

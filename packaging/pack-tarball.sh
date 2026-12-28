@@ -73,6 +73,9 @@ cp "$REPO/packaging/install.sh" "$OUT/"
 cp "$REPO/packaging/monasd.service" "$OUT/"
 # The whole guide, folders and images, so relative links work offline.
 cp -R "$REPO/user_docs" "$OUT/"
+# Monas's front page, which the guide's pages on it go back to.
+mkdir "$OUT/monas"
+cp "$REPO/monas/README.md" "$OUT/monas/"
 
 # Cleared, not just created. release.yaml collects the release assets with
 # `target/dist/*.tar.gz`, so anything left here from an earlier build ships

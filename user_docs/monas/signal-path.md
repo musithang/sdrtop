@@ -1,6 +1,6 @@
 # From the antenna to the screen
 
-← [Back](../README.md)
+← [Monas](../../monas/README.md)
 
 ---
 
@@ -215,4 +215,4 @@ are. That's where the real reasoning is. This page is just the map.
 
 ---
 
-← [Back](../README.md)
+← [Monas](../../monas/README.md)

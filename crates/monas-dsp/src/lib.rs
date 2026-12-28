@@ -2,7 +2,7 @@
 // Copyright (C) 2026 MusiThang <viktor.laszlo92@protonmail.com>
 
 //! Signal-processing primitives, shared and protocol-agnostic: the building
-//! blocks every signal crate of sdrtop's engine is made of, and the sample
+//! blocks every signal crate of Monas is made of, and the sample
 //! vocabulary they all speak.
 //!
 //! Published only so that the programs built on it can be installed from

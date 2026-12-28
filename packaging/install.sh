@@ -5,8 +5,8 @@
 
 # Install sdrtop, and monasd beside it, on any Linux distribution, or on macOS.
 #
-# monasd is sdrtop's engine with no screen, serving the radio over HTTP and a
-# WebSocket. It comes along by default: it is small next to the terminal, and a
+# monasd is Monas, the engine under sdrtop, with no screen: the radio over HTTP
+# and a WebSocket. It comes along by default: it is small next to the terminal, and a
 # server is the program people forget they wanted until they are at one.
 #
 #   curl -fsSL https://raw.githubusercontent.com/musithang/sdrtop/main/packaging/install.sh | sh
@@ -827,6 +827,9 @@ if [ -n "$SRC_DIR" ]; then
     for f in "$SRC_DIR/README.md" "$SRC_DIR/LICENSE"; do
         if [ -f "$f" ]; then put 644 "$f" "$DOC_DIR/$(basename "$f")"; fi
     done
+    if [ -f "$SRC_DIR/monas/README.md" ]; then
+        put 644 "$SRC_DIR/monas/README.md" "$DOC_DIR/monas/README.md"
+    fi
     if [ -d "$SRC_DIR/user_docs" ]; then
         # The guide has folders, and its links count on them.
         (cd "$SRC_DIR/user_docs" && find . -type f -name '*.md') > "$WORK/pages"

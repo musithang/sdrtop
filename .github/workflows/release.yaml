@@ -128,6 +128,7 @@ jobs:
           cmp -s "$out"/*/install.sh packaging/install.sh || {
             echo "::error::the tarball's install.sh is missing or out of date"; exit 1; }
           diff -r user_docs "$out"/*/user_docs
+          cmp monas/README.md "$out"/*/monas/README.md
 
       - uses: actions/upload-artifact@v4
         with:
@@ -242,6 +243,7 @@ jobs:
               test -f "$prefix/share/man/man1/$program.1"
           done
           diff -r user_docs "$prefix/share/doc/sdrtop/user_docs"
+          cmp monas/README.md "$prefix/share/doc/sdrtop/monas/README.md"
           sh "$out"/*/install.sh --prefix "$prefix" --uninstall
           test ! -e "$prefix/bin/sdrtop"
           test ! -e "$prefix/bin/monasd"

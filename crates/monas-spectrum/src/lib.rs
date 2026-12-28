@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 MusiThang <viktor.laszlo92@protonmail.com>
 
-//! The measuring half of sdrtop's spectrum: one frame's DSP and what is
+//! The measuring half of the spectrum: one frame's DSP and what is
 //! measured from it, with no lock, no clock and no idea who reads it.
 //!
 //! - [`frame`]: per-frame DSP - decode, transform, average. Full rate.

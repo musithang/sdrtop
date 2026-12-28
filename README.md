@@ -14,7 +14,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue" alt="GPL-3.0-or-later"></a>
   <a href="user_docs/platforms.md"><img src="https://img.shields.io/badge/Linux-FCC624?logo=linux&logoColor=black" alt="Linux"></a>
   <a href="user_docs/platforms.md#macos-unofficially"><img src="https://img.shields.io/badge/macOS-unofficial-000000?logo=apple&logoColor=white" alt="macOS, unofficial"></a>
-  <a href="crates/monas"><img src="https://img.shields.io/badge/powered%20by-monas-0B0C0B?labelColor=232623&logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjkgOSA0MiA0MiI+PGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjRTZFMkQ2IiBzdHJva2Utd2lkdGg9IjQuNiIgc3Ryb2tlLWxpbmVjYXA9InNxdWFyZSI+PHBhdGggZD0iTTE4IDEzQTEyIDEyIDAgMCAwIDQyIDEzIi8+PGNpcmNsZSBjeD0iMzAiIGN5PSIzNiIgcj0iMTEiLz48cGF0aCBkPSJNNDMuNzkgMjUuMjNBMTcuNSAxNy41IDAgMCAxIDQzLjc5IDQ2Ljc3TTE2LjIxIDQ2Ljc3QTE3LjUgMTcuNSAwIDAgMSAxNi4yMSAyNS4yMyIvPjwvZz48Y2lyY2xlIGN4PSIzMCIgY3k9IjM2IiByPSIyLjgiIGZpbGw9IiNGRkI1NDciLz48L3N2Zz4K" alt="Powered by Monas"></a>
+  <a href="monas/README.md"><img src="https://img.shields.io/badge/powered%20by-monas-0B0C0B?labelColor=232623&logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjkgOSA0MiA0MiI+PGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjRTZFMkQ2IiBzdHJva2Utd2lkdGg9IjQuNiIgc3Ryb2tlLWxpbmVjYXA9InNxdWFyZSI+PHBhdGggZD0iTTE4IDEzQTEyIDEyIDAgMCAwIDQyIDEzIi8+PGNpcmNsZSBjeD0iMzAiIGN5PSIzNiIgcj0iMTEiLz48cGF0aCBkPSJNNDMuNzkgMjUuMjNBMTcuNSAxNy41IDAgMCAxIDQzLjc5IDQ2Ljc3TTE2LjIxIDQ2Ljc3QTE3LjUgMTcuNSAwIDAgMSAxNi4yMSAyNS4yMyIvPjwvZz48Y2lyY2xlIGN4PSIzMCIgY3k9IjM2IiByPSIyLjgiIGZpbGw9IiNGRkI1NDciLz48L3N2Zz4K" alt="Powered by Monas"></a>
 </p>
 
 <p align="center">

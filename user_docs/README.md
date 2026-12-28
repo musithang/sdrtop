@@ -117,8 +117,9 @@ the bench. **[The NET section](net.md)** is the front door; start there.
 
 ## Monas: the engine
 
-Everything sdrtop measures is measured by Monas, the engine underneath. It has
-a life without the terminal too.
+Everything sdrtop measures is measured by **[Monas](../monas/README.md)**, the
+engine underneath. It has a life without the terminal too, and a front page of
+its own.
 
 | Page | What's in it |
 |---|---|

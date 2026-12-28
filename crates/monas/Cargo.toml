@@ -9,7 +9,7 @@ license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 authors.workspace = true
-description = "The engine inside sdrtop and monasd: the radio, its workers and their state. Internal; no stability promise."
+description = "Monas, the engine under sdrtop and monasd: the radio, its workers and their state. Internal; no stability promise."
 readme = "README.md"
 
 [features]

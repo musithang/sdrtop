@@ -7,15 +7,15 @@
 
 <h1 align="center">monas-same</h1>
 
-sdrtop's decoder of the SAME alert headers on NOAA Weather Radio.
+Monas's decoder of the SAME alert headers on NOAA Weather Radio.
 
-This crate is part of [sdrtop](https://github.com/musithang/sdrtop), a
-bench instrument for SDR hardware, and of `monasd`, its headless
-counterpart. It is published only so that `cargo install sdrtop` and
-`cargo install monasd` can build: crates.io will not install a program
-whose libraries are not on it.
+This crate is part of [Monas](https://github.com/musithang/sdrtop/blob/main/monas/README.md),
+the measuring engine that [sdrtop](https://github.com/musithang/sdrtop) puts on
+a terminal and `monasd` serves over HTTP. It is published so that
+`cargo install sdrtop` and `cargo install monasd` can build: crates.io will
+not install a program whose libraries are not on it.
 
-It has no stability promise of its own. Its version is sdrtop's, it
-changes whenever sdrtop needs it to, and a version of it works with the
-same version of the other `monas` crates and no other. If you want what is
-in it, the source and the reasons for it are in the repository.
+It is not a library to build on yet. There is no stability promise: it
+changes whenever Monas needs it to, and a version of it works with the same
+version of the other `monas` crates and no other. What you can build on today
+is [the API](https://github.com/musithang/sdrtop/blob/main/user_docs/api.md).

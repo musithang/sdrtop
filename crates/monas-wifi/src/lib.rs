@@ -2,7 +2,7 @@
 // Copyright (C) 2026 MusiThang <viktor.laszlo92@protonmail.com>
 
 //! IEEE 802.11 OFDM (clause 17, and ERP-OFDM on 2.4 GHz, clause 18): the
-//! arc of sdrtop's engine beside its Bluetooth LE and classic receivers.
+//! arc of Monas beside its Bluetooth LE and classic receivers.
 //!
 //! **Two halves, compiled differently.** The receive side runs in the app:
 //!

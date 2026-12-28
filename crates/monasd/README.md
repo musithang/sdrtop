@@ -9,9 +9,10 @@
 
 <p align="center"><b>The Monas engine with no screen: your radio and its measurements over HTTP and a WebSocket.</b></p>
 
-monasd is [sdrtop](https://github.com/musithang/sdrtop) with the screen
-taken off. Same engine, same radios, same config file. Instead of panels it
-serves a small API, and it runs until something tells it to stop. Handy when
+monasd is [Monas](https://github.com/musithang/sdrtop/blob/main/monas/README.md)
+with no screen. It drives the same radios as
+[sdrtop](https://github.com/musithang/sdrtop), from the same config file, but instead
+of panels it serves a small API, and it runs until something tells it to stop. Handy when
 the radio is in the attic and you are not.
 
 It opens the radio, computes the mode you ask for, takes commands and
