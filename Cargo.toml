@@ -12,7 +12,7 @@ resolver = "2"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.8.6"
+version = "0.8.7-dev"
 edition = "2021"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/musithang/sdrtop"
@@ -28,18 +28,18 @@ authors = ["MusiThang <viktor.laszlo92@protonmail.com>"]
 # The test `the_internal_pins_are_the_workspace_version` fails when a bump
 # misses one.
 [workspace.dependencies]
-monas = { path = "crates/monas", version = "=0.8.6" }
-monas-adsb = { path = "crates/monas-adsb", version = "=0.8.6" }
-monas-bt = { path = "crates/monas-bt", version = "=0.8.6" }
-monas-demod = { path = "crates/monas-demod", version = "=0.8.6" }
-monas-dsp = { path = "crates/monas-dsp", version = "=0.8.6" }
-monas-ft8 = { path = "crates/monas-ft8", version = "=0.8.6" }
-monas-pocsag = { path = "crates/monas-pocsag", version = "=0.8.6" }
-monas-rds = { path = "crates/monas-rds", version = "=0.8.6" }
-monas-same = { path = "crates/monas-same", version = "=0.8.6" }
-monas-ble = { path = "crates/monas-ble", version = "=0.8.6" }
-monas-spectrum = { path = "crates/monas-spectrum", version = "=0.8.6" }
-monas-wifi = { path = "crates/monas-wifi", version = "=0.8.6" }
+monas = { path = "crates/monas", version = "=0.8.7-dev" }
+monas-adsb = { path = "crates/monas-adsb", version = "=0.8.7-dev" }
+monas-bt = { path = "crates/monas-bt", version = "=0.8.7-dev" }
+monas-demod = { path = "crates/monas-demod", version = "=0.8.7-dev" }
+monas-dsp = { path = "crates/monas-dsp", version = "=0.8.7-dev" }
+monas-ft8 = { path = "crates/monas-ft8", version = "=0.8.7-dev" }
+monas-pocsag = { path = "crates/monas-pocsag", version = "=0.8.7-dev" }
+monas-rds = { path = "crates/monas-rds", version = "=0.8.7-dev" }
+monas-same = { path = "crates/monas-same", version = "=0.8.7-dev" }
+monas-ble = { path = "crates/monas-ble", version = "=0.8.7-dev" }
+monas-spectrum = { path = "crates/monas-spectrum", version = "=0.8.7-dev" }
+monas-wifi = { path = "crates/monas-wifi", version = "=0.8.7-dev" }
 
 ratatui = "0.30"
 libc = "0.2"

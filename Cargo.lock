@@ -1192,7 +1192,7 @@ dependencies = [
 
 [[package]]
 name = "monas"
-version = "0.8.6"
+version = "0.8.7-dev"
 dependencies = [
  "anyhow",
  "cpal",
@@ -1221,7 +1221,7 @@ dependencies = [
 
 [[package]]
 name = "monas-adsb"
-version = "0.8.6"
+version = "0.8.7-dev"
 dependencies = [
  "monas-dsp",
  "num-complex",
@@ -1230,7 +1230,7 @@ dependencies = [
 
 [[package]]
 name = "monas-ble"
-version = "0.8.6"
+version = "0.8.7-dev"
 dependencies = [
  "monas-dsp",
  "num-complex",
@@ -1238,7 +1238,7 @@ dependencies = [
 
 [[package]]
 name = "monas-bt"
-version = "0.8.6"
+version = "0.8.7-dev"
 dependencies = [
  "monas-dsp",
  "num-complex",
@@ -1246,7 +1246,7 @@ dependencies = [
 
 [[package]]
 name = "monas-demod"
-version = "0.8.6"
+version = "0.8.7-dev"
 dependencies = [
  "monas-dsp",
  "num-complex",
@@ -1255,7 +1255,7 @@ dependencies = [
 
 [[package]]
 name = "monas-dsp"
-version = "0.8.6"
+version = "0.8.7-dev"
 dependencies = [
  "num-complex",
  "rustfft",
@@ -1263,7 +1263,7 @@ dependencies = [
 
 [[package]]
 name = "monas-ft8"
-version = "0.8.6"
+version = "0.8.7-dev"
 dependencies = [
  "monas-dsp",
  "num-complex",
@@ -1273,7 +1273,7 @@ dependencies = [
 
 [[package]]
 name = "monas-pocsag"
-version = "0.8.6"
+version = "0.8.7-dev"
 dependencies = [
  "monas-dsp",
  "num-complex",
@@ -1281,7 +1281,7 @@ dependencies = [
 
 [[package]]
 name = "monas-rds"
-version = "0.8.6"
+version = "0.8.7-dev"
 dependencies = [
  "monas-dsp",
  "num-complex",
@@ -1289,14 +1289,14 @@ dependencies = [
 
 [[package]]
 name = "monas-same"
-version = "0.8.6"
+version = "0.8.7-dev"
 dependencies = [
  "monas-dsp",
 ]
 
 [[package]]
 name = "monas-spectrum"
-version = "0.8.6"
+version = "0.8.7-dev"
 dependencies = [
  "monas-dsp",
  "num-complex",
@@ -1304,7 +1304,7 @@ dependencies = [
 
 [[package]]
 name = "monas-wifi"
-version = "0.8.6"
+version = "0.8.7-dev"
 dependencies = [
  "monas-dsp",
  "num-complex",
@@ -1314,7 +1314,7 @@ dependencies = [
 
 [[package]]
 name = "monasd"
-version = "0.8.6"
+version = "0.8.7-dev"
 dependencies = [
  "anyhow",
  "axum",
@@ -2104,7 +2104,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "sdrtop"
-version = "0.8.6"
+version = "0.8.7-dev"
 dependencies = [
  "anyhow",
  "clap",
