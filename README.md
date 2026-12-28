@@ -79,7 +79,7 @@ It has no opinions about colours. It has several about measurements.<br><br>
 </tr>
 </table>
 
-https://github.com/user-attachments/assets/af278500-24ff-4d98-8129-b421fd513a49
+https://github.com/user-attachments/assets/ed95a150-6371-4306-a81a-127c03d0187d
 
 <sub>It's a terminal app, so brace yourself for the visual spectacle of monospace text in color. The only special effects are honest dBFS numbers.</sub>
 
