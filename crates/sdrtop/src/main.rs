@@ -111,6 +111,12 @@ fn restore_stderr(saved: Option<i32>) {
     }
 }
 
+/// Whether there is a terminal to read from: there no longer is once its
+/// window has been closed.
+fn has_terminal() -> bool {
+    unsafe { libc::isatty(libc::STDIN_FILENO) == 1 }
+}
+
 fn application_result(result: io::Result<()>) -> Result<()> {
     result
         .map_err(anyhow::Error::from)
@@ -267,7 +273,17 @@ async fn main() -> Result<()> {
             std::process::exit(1);
         }
     }
+    app.end_on_signals();
+    let had_terminal = has_terminal();
     let result = app.run(&mut terminal);
+
+    // The window was closed: there is nothing to put back and nobody to tell.
+    // Stderr stays on the log, because a word to the terminal that is gone is
+    // a panic, and one on the way out ends the program before the radio is
+    // closed.
+    if had_terminal && !has_terminal() {
+        return Ok(());
+    }
 
     restore_stderr(saved_stderr);
     disable_raw_mode()?;

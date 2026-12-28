@@ -226,9 +226,7 @@ impl App {
                         // Ctrl+C: out, with the radio put back as `q` puts
                         // it, and nothing written. It reached the key
                         // handlers as a plain `c` before, and focused a panel.
-                        self.restore_noise_sweep();
-                        self.restore_sweep_tuning();
-                        self.end_recording();
+                        self.leave_unsaved();
                         return Ok(());
                     } else if Self::is_mouse_key(key) {
                         // Before the handlers, as the record key is.
@@ -292,16 +290,44 @@ impl App {
                     }
                     true
                 }
-                AppEvent::InputError(error) => return Err(error),
+                AppEvent::InputError(error) => {
+                    self.leave_unsaved();
+                    return Err(error);
+                }
+                AppEvent::End => {
+                    // Nobody is there to answer for a change still under way.
+                    if self.device_option_pending() {
+                        return Err(self.forced_option_quit_error());
+                    }
+                    self.leave_unsaved();
+                    return Ok(());
+                }
             };
 
             if needs_redraw {
-                self.draw(terminal)?;
+                if let Err(error) = self.draw(terminal) {
+                    self.leave_unsaved();
+                    return Err(error);
+                }
                 last_draw = Instant::now();
             }
             // After every event: a key may have changed the layout on screen.
             self.mouse.follow(self.engine.wants_mouse())?;
         }
+    }
+
+    /// Send [`AppEvent::End`] here when the program is asked to end from
+    /// outside.
+    pub fn end_on_signals(&self) {
+        crate::event::end_on_signals(self.events.sender());
+    }
+
+    /// Out with the radio put back and a recording closed, and no settings
+    /// written.
+    fn leave_unsaved(&mut self) {
+        self.restore_noise_sweep();
+        self.restore_sweep_tuning();
+        self.end_recording();
     }
 
     fn start_device_option(&self, request: DeviceOptionRequest) {
@@ -1641,6 +1667,21 @@ mod tests {
         std::fs::remove_dir(path.with_extension("tmp")).unwrap();
         std::fs::remove_file(path).unwrap();
         std::fs::remove_dir(root).unwrap();
+    }
+
+    /// Asked to end from outside, the radio is put back as `Ctrl+C` puts it,
+    /// and the settings on disk stay as they were.
+    #[test]
+    fn an_end_from_outside_puts_the_radio_back() {
+        let (mut app, tx, device, path) = quit_test_app();
+        app.screen.ui.borrow_mut().device_option_update = DeviceOptionUpdate::Idle;
+        tx.send(AppEvent::End).unwrap();
+        let mut terminal = Terminal::new(ratatui::backend::TestBackend::new(80, 24)).unwrap();
+
+        app.run(&mut terminal).unwrap();
+
+        assert_eq!(device.tuned_hz.load(Ordering::Relaxed), 100_000_000);
+        assert!(!path.exists());
     }
 
     #[test]

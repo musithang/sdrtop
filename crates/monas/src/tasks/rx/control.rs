@@ -12,7 +12,7 @@
 //! device, then takes the guard again to record the outcome.
 
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::hardware::{RxContext, SdrDevice};
 // The ADC peak window auto-gain is content to leave alone. Shared with the
@@ -70,20 +70,130 @@ pub(super) fn note_unexpected_stop(
     let Some(_) = unexpected_stop(hw_rx_active, hw_streaming, || device.stop_rx()) else {
         return hw_rx_active;
     };
+    let why = device
+        .stream_end_reason()
+        .unwrap_or_else(|| "the radio gave no reason".to_string());
+    say_ended(state, rx_ctx, why);
+    false
+}
+
+/// The stream is over and nobody asked for that: the state and the log say so,
+/// and why.
+fn say_ended(state: &Arc<Mutex<SdrMetrics>>, rx_ctx: &Arc<RxContext>, why: String) {
     // A recording of a stream that has ended is finished, not paused.
     rx_ctx.record.disarm();
     let mut m = state.lock().unwrap_or_else(|e| e.into_inner());
     m.radio.rx_enabled = false;
     m.radio.hw_streaming = false;
     m.radio.rx_start_time = None;
-    let why = device
-        .stream_end_reason()
-        .unwrap_or_else(|| "the radio gave no reason".to_string());
     // Said without a key to press: whichever program runs the engine says
     // how to start it again.
     m.push_log(format!("WARNING: Streaming stopped: {why}"));
     m.radio.stream_ended = Some(why);
-    false
+}
+
+/// How long a stream that has started may go without its first block. The
+/// radios here give theirs within a few hundred milliseconds.
+const FIRST_BLOCK_WITHIN: Duration = Duration::from_secs(3);
+
+/// What to do about a stream that has given nothing yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Silent {
+    /// Nothing: it runs, or it is not late yet, or none was asked for.
+    Fine,
+    /// Late: stop it and start it once more.
+    Restart,
+    /// Late again: there is no use in a third.
+    GiveUp,
+}
+
+/// Watches each stream for its first block. A radio can take the order to
+/// start, say it streams, and send nothing: a HackRF was seen to, for as long
+/// as it was left. Only the first block is waited for: a gap later on is a
+/// link's business, and one that carries a radio over a network has them.
+#[derive(Default)]
+pub(super) struct FirstBlock {
+    /// The stream watched, by its number, and since when; `None` once it has
+    /// given a block.
+    waiting: Option<(u64, Instant)>,
+    seen: Option<u64>,
+    restarted: bool,
+}
+
+impl FirstBlock {
+    /// One poll at `now`: whether a stream was asked for and says it runs,
+    /// which (`RxContext::streams_begun`), and whether anything came.
+    pub(super) fn poll(&mut self, runs: bool, stream: u64, came: bool, now: Instant) -> Silent {
+        if !runs {
+            *self = Self::default();
+            return Silent::Fine;
+        }
+        if came {
+            self.seen = Some(stream);
+            self.waiting = None;
+            self.restarted = false;
+            return Silent::Fine;
+        }
+        if self.seen == Some(stream) {
+            return Silent::Fine;
+        }
+        let since = match self.waiting {
+            Some((n, since)) if n == stream => since,
+            _ => {
+                self.waiting = Some((stream, now));
+                now
+            }
+        };
+        if now.saturating_duration_since(since) < FIRST_BLOCK_WITHIN {
+            Silent::Fine
+        } else if self.restarted {
+            Silent::GiveUp
+        } else {
+            self.restarted = true;
+            Silent::Restart
+        }
+    }
+}
+
+/// Act on [`FirstBlock`]. Returns the new `hw_rx_active`.
+pub(super) fn answer_silence(
+    state: &Arc<Mutex<SdrMetrics>>,
+    device: &Arc<dyn SdrDevice>,
+    rx_ctx: &Arc<RxContext>,
+    silent: Silent,
+    hw_rx_active: bool,
+) -> bool {
+    match silent {
+        Silent::Fine => hw_rx_active,
+        Silent::Restart => {
+            state
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push_log("WARNING: The radio sends no samples: starting it once more");
+            let again = device.stop_rx().and_then(|()| {
+                rx_ctx.begin_stream();
+                device.start_rx(Arc::clone(rx_ctx))
+            });
+            if let Err(error) = again {
+                say_ended(
+                    state,
+                    rx_ctx,
+                    format!("it sent no samples, and starting it again failed: {error}"),
+                );
+                return false;
+            }
+            true
+        }
+        Silent::GiveUp => {
+            let _ = device.stop_rx();
+            say_ended(
+                state,
+                rx_ctx,
+                "it started twice and sent no samples".to_string(),
+            );
+            false
+        }
+    }
 }
 
 /// Bring the hardware into line with what the user asked for. Returns the new

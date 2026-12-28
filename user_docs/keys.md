@@ -109,6 +109,7 @@ each view, and the footer shows the numbers for the group you are in.
 
 `q` **saves**. Quitting is how your frequency, gains, markers and sweep band
 persist to the [config file](config.md); `Ctrl+C` exits without saving anything.
+Closing the terminal counts as `Ctrl+C`: the radio is stopped, nothing is saved.
 
 **Under Bluetooth and Wi-Fi** three letters and the side arrows mean
 something of their own, and do nothing outside them, so they never get in

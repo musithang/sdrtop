@@ -40,7 +40,13 @@ pub(super) fn lines(state: &SdrMetrics, r: &Rows) -> Vec<Line<'static>> {
         ])];
     }
 
-    let (mark, text, level) = decide(state.timing.timing_quality.severity());
+    // With nothing arriving there is no pipeline to grade: its timing has no
+    // late block and no lost one, and read as nominal.
+    let (mark, text, level) = if state.timing.throughput_mean_mbps > 0.0 {
+        decide(state.timing.timing_quality.severity())
+    } else {
+        ("\u{25cc}", "no samples yet", 1)
+    };
     let color = match level {
         0 => theme.status_ok,
         1 => theme.status_warn,

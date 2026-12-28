@@ -232,6 +232,14 @@ quirks. If yours behaves oddly in a way `rtl_test` doesn't explain,
    Non-zero drops mean USB or CPU can't keep up; high saturation means turn the
    gain down.
 
+### The header says it started twice and sent no samples
+
+The radio took the order to start, said it was streaming, and then sent nothing.
+sdrtop waits three seconds, starts it once more, waits again and then stops
+pretending. My HackRF did this to me once in some sixty starts and I never caught
+it in the act again, so I can't tell you why. Press `Space` to try again. If it
+keeps silent, unplug it, plug it back in and start sdrtop again.
+
 ### A key does nothing
 
 1. **Focus keys only work when their panel is on screen.** `x` needs Signal quality,

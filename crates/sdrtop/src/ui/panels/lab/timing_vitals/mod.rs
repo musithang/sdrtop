@@ -263,6 +263,17 @@ mod tests {
         );
     }
 
+    /// A radio that says it streams and sends nothing has no vitals to call
+    /// nominal.
+    #[test]
+    fn a_stream_with_no_samples_is_not_nominal() {
+        let mut m = live();
+        m.timing.throughput_mean_mbps = 0.0;
+        let out = draw(TimingVitalsPanel, W, H, &m).join("\n");
+        assert!(out.contains("no samples yet"), "{out}");
+        assert!(!out.contains("nominal"), "{out}");
+    }
+
     #[test]
     fn the_verdict_follows_the_timing_quality() {
         let good = draw(TimingVitalsPanel, W, H, &live()).join("\n");

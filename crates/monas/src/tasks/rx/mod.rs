@@ -12,6 +12,7 @@
 //! metrics::iq_metrics             ── no lock ──  sqrt / log10 / asin
 //! publish::write_back             ── LOCK ──  write results, read rx_enabled
 //! control::apply_rx_request       device call with no lock held
+//! control::answer_silence         device calls with no lock held
 //! control::track_gain             lock, drop, device call, lock
 //! control::advance_noise_sweep     lock, drop, device call, lock
 //! control::advance_scan            lock, drop, device call, lock
@@ -81,6 +82,8 @@ pub fn spawn_rx_task(
         let mut drops_seen: Option<(u32, u64)> = None;
         // Where the constellation is zoomed to: it holds before zooming in.
         let mut scale = metrics::ConstellationScale::default();
+        // Whether the running stream has given anything yet.
+        let mut first_block = control::FirstBlock::default();
 
         loop {
             // Single is_streaming() call per iteration - the result is used for
@@ -210,6 +213,13 @@ pub fn spawn_rx_task(
                 rx_enabled,
                 hw_rx_active,
             );
+            let silent = first_block.poll(
+                hw_rx_active && hw_streaming,
+                streams,
+                drained.bytes > 0,
+                now,
+            );
+            hw_rx_active = control::answer_silence(&state, &device, &rx_ctx, silent, hw_rx_active);
 
             if hw_streaming && hw_rx_active && computed.had_samples {
                 control::track_gain(&state, &device, computed.iq.adc_peak_dbfs);
@@ -525,6 +535,63 @@ mod power_control_tests {
             .log
             .iter()
             .any(|entry| entry.text.contains("cleaning up") && entry.text.contains("stop failed")));
+    }
+
+    /// **A radio that starts and sends nothing is not left at that**: started
+    /// once more after three seconds, and after three more the stream is over
+    /// and the reason is said.
+    #[test]
+    fn a_silent_stream_is_restarted_once_then_ended() {
+        use control::{FirstBlock, Silent};
+        let state = Arc::new(Mutex::new(SdrMetrics::fixture()));
+        state.lock().unwrap().radio.rx_enabled = true;
+        let device = Arc::new(TestDevice::new());
+        let dyn_device: Arc<dyn SdrDevice> = device.clone();
+        let ctx = context(&state);
+        let streams = || ctx.streams_begun.load(Ordering::Relaxed);
+        ctx.begin_stream();
+        dyn_device.start_rx(Arc::clone(&ctx)).unwrap();
+
+        let t0 = Instant::now();
+        let mut first = FirstBlock::default();
+        let mut active = true;
+        let mut acts = Vec::new();
+        for ms in (0..10_000u64).step_by(200) {
+            let now = t0 + Duration::from_millis(ms);
+            let silent = first.poll(active && device.is_streaming(), streams(), false, now);
+            if silent != Silent::Fine {
+                acts.push((ms, silent));
+            }
+            active = control::answer_silence(&state, &dyn_device, &ctx, silent, active);
+        }
+        assert_eq!(acts.len(), 2, "{acts:?}");
+        assert_eq!(acts[0], (3_000, Silent::Restart));
+        assert_eq!(acts[1].1, Silent::GiveUp);
+        assert_eq!(device.starts.load(Ordering::Relaxed), 2);
+        assert!(!active && !device.is_streaming());
+        let m = state.lock().unwrap();
+        assert!(!m.radio.rx_enabled);
+        let why = m.radio.stream_ended.as_deref().unwrap();
+        assert!(why.contains("no samples"), "{why}");
+    }
+
+    /// A stream that has given a block is left alone however long the next
+    /// one takes, and one begun again (a new rate) is watched anew.
+    #[test]
+    fn only_the_first_block_is_waited_for() {
+        use control::{FirstBlock, Silent};
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        let mut first = FirstBlock::default();
+        assert_eq!(first.poll(true, 1, false, at(0)), Silent::Fine);
+        assert_eq!(first.poll(true, 1, true, at(2)), Silent::Fine);
+        assert_eq!(first.poll(true, 1, false, at(60)), Silent::Fine);
+        assert_eq!(first.poll(true, 2, false, at(61)), Silent::Fine);
+        assert_eq!(first.poll(true, 2, false, at(64)), Silent::Restart);
+        // Stopped on request in between: the next starts with a clean sheet.
+        assert_eq!(first.poll(false, 2, false, at(65)), Silent::Fine);
+        assert_eq!(first.poll(true, 3, false, at(66)), Silent::Fine);
+        assert_eq!(first.poll(true, 3, false, at(69)), Silent::Restart);
     }
 
     /// **A recording ends with its stream**, whether the user stopped it or

@@ -30,6 +30,34 @@ pub enum AppEvent {
     Tick,
     DeviceOptionComplete(DeviceOptionCompletion),
     InputError(std::io::Error),
+    /// The program is asked to end from outside: its terminal was closed, or
+    /// something sent it a signal.
+    End,
+}
+
+/// Send [`AppEvent::End`] when the terminal goes away (SIGHUP) or a signal
+/// asks for the end (SIGTERM, and SIGINT from outside: the key itself arrives
+/// as a key). Left to the system these end the program on the spot, with the
+/// radio still streaming. A second signal ends it on the spot after all.
+pub fn end_on_signals(tx: Sender<AppEvent>) {
+    use tokio::signal::unix::{signal, SignalKind};
+    for kind in [
+        SignalKind::hangup(),
+        SignalKind::terminate(),
+        SignalKind::interrupt(),
+    ] {
+        let tx = tx.clone();
+        // One that cannot be listened for keeps the system's way.
+        let Ok(mut asked) = signal(kind) else {
+            continue;
+        };
+        tokio::spawn(async move {
+            asked.recv().await;
+            let _ = tx.send(AppEvent::End);
+            asked.recv().await;
+            std::process::exit(1);
+        });
+    }
 }
 
 /// When the next tick is due. Ticks come on the clock, not only when the

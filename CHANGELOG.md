@@ -33,6 +33,8 @@ field falls back to a default rather than refusing to start.
 - Lab › Signal quality knows a broadcast station by itself: a strong one could read `NO SIGNAL` for as long as you looked, because its measured width kept crossing the line between narrow and broadcast FM.
 - Lab › Signal quality gives its verdict on a weak station too: near 20 dB over the noise it could stay at `CARRIER HEARD` for good.
 - Lab › Signal quality no longer blames a weak station for `ADJACENT SPLATTER` when the channels beside it hold only noise.
+- A radio that starts and sends no samples is started once more after three seconds, and if that does not help the header says so. It read `RX` for as long as you left it, with `all vitals nominal` on the Lab's timing screen. monasd does the same.
+- Closing the terminal, or a `kill`, stops the radio properly, puts a sweep back and closes a recording. Settings are not saved then, as with `Ctrl+C`.
 - The Listen screen holds still while you tune: the big frequency keeps its number of digits on a band, so the mode, the meter and the station beside it no longer jump between 145.500 and 145.5125, or 99.9 and 100.0.
 - A narrow sweep's scale has the decimals it needs: 89.6 to 90.5 MHz read 90, 90, 90 and now reads 89.60, 90.05, 90.50. The sweep line, the panel's title, the compact view and the log follow the same rule (#31).
 - A radio that stops by itself, or does not start, says why in the header. On the screens without a log `Space` looked as if it did nothing.
