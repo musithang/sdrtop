@@ -71,10 +71,8 @@ cp "$REPO/target/man/sdrtop.1" "$REPO/target/man/monasd.1" "$OUT/"
 cp "$REPO/packaging/install.sh" "$OUT/"
 # The service unit, an example to adapt (user_docs/monasd.md says how).
 cp "$REPO/packaging/monasd.service" "$OUT/"
-# Keep the images beside the Markdown so relative links work offline.
-mkdir -p "$OUT/user_docs"
-cp "$REPO"/user_docs/*.md "$OUT/user_docs/"
-cp -R "$REPO/user_docs/pics" "$OUT/user_docs/"
+# The whole guide, folders and images, so relative links work offline.
+cp -R "$REPO/user_docs" "$OUT/"
 
 # Cleared, not just created. release.yaml collects the release assets with
 # `target/dist/*.tar.gz`, so anything left here from an earlier build ships

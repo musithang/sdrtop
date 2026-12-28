@@ -150,7 +150,7 @@ yay -S sdrtop-git    # the main branch, compiled, live dangerously
 
 They conflict with each other, so it's one of the three. `paru` or a plain
 `makepkg -si` works the same. `sdrtop-bin` is the tarball from the
-[releases page](../../../releases), with its checksum pinned in the PKGBUILD.
+[releases page](https://github.com/musithang/sdrtop/releases), with its checksum pinned in the PKGBUILD.
 The other two compile with cargo, so expect the usual few minutes. All three
 install the binary to `/usr/bin`, the man page, and these docs under
 `/usr/share/doc`. Whether they carry [monasd](monasd.md) too is the packager's call, not
@@ -275,7 +275,7 @@ That's it. sdrtop finds your radio automatically. If it doesn't, that's what the
 
 ## The prebuilt tarball, by hand
 
-The [releases page](../../../releases) carries one tarball per release, and the
+The [releases page](https://github.com/musithang/sdrtop/releases) carries one tarball per release, and the
 installer fetches it for you. If you would rather do it yourself, or you are
 putting sdrtop somewhere a script has no business going:
 

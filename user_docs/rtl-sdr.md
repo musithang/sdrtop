@@ -25,7 +25,7 @@ of making something up.
 
 > **RTL clones vary.** Different tuners, different gain tables, different quirks,
 > and no single person owns them all. If yours behaves oddly, please
-> [open an issue](../../../issues) with the tuner type (`rtl_test -t` prints it)
+> [open an issue](https://github.com/musithang/sdrtop/issues) with the tuner type (`rtl_test -t` prints it)
 > and what you saw. That's how "works on the units we've tried" becomes "works,
 > full stop". The [troubleshooting page](troubleshooting.md) covers the common
 > RTL-specific traps, starting with the kernel's DVB driver claiming the dongle

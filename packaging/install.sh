@@ -828,9 +828,11 @@ if [ -n "$SRC_DIR" ]; then
         if [ -f "$f" ]; then put 644 "$f" "$DOC_DIR/$(basename "$f")"; fi
     done
     if [ -d "$SRC_DIR/user_docs" ]; then
-        for f in "$SRC_DIR"/user_docs/*.md; do
-            if [ -f "$f" ]; then put 644 "$f" "$DOC_DIR/user_docs/$(basename "$f")"; fi
-        done
+        # The guide has folders, and its links count on them.
+        (cd "$SRC_DIR/user_docs" && find . -type f -name '*.md') > "$WORK/pages"
+        while IFS= read -r f; do
+            put 644 "$SRC_DIR/user_docs/$f" "$DOC_DIR/user_docs/${f#./}"
+        done < "$WORK/pages"
         if [ -d "$SRC_DIR/user_docs/pics" ]; then
             as_root mkdir -p "$DOC_DIR/user_docs"
             as_root cp -R "$SRC_DIR/user_docs/pics" "$DOC_DIR/user_docs/"

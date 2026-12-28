@@ -121,7 +121,7 @@ it is short.
 6. **Is the radio on another machine?** That is SoapyRemote, and it has its own
    short checklist in
    [Supported hardware](soapysdr.md#a-radio-on-another-machine-soapyremote).
-7. **Still nothing?** Please [open an issue](../../../issues) with the full
+7. **Still nothing?** Please [open an issue](https://github.com/musithang/sdrtop/issues) with the full
    `SoapySDRUtil --find` output and anything in the log starting `SoapySDR:`.
    That backend was written from the API rather than from owning the hardware, so
    your report is not a nuisance, it is the test.
@@ -215,7 +215,7 @@ That prints the tuner type (R820T, R828D, E4000) and the supported gain values. 
 The RTL clone market is a zoo, and no single person owns all of it. Different
 tuners have different gain tables, different frequency ranges and different
 quirks. If yours behaves oddly in a way `rtl_test` doesn't explain,
-[open an issue](../../../issues) with the tuner type and what you saw.
+[open an issue](https://github.com/musithang/sdrtop/issues) with the tuner type and what you saw.
 
 ---
 
@@ -451,8 +451,8 @@ which is not a check at all.
 
 Usually it's a transient network problem, so try again. If it keeps happening,
 download the tarball and `SHA256SUMS` from the
-[releases page](../../../releases) by hand and compare them yourself. If they
-genuinely disagree, please [open an issue](../../../issues), because that should
+[releases page](https://github.com/musithang/sdrtop/releases) by hand and compare them yourself. If they
+genuinely disagree, please [open an issue](https://github.com/musithang/sdrtop/issues), because that should
 never happen.
 
 `--no-verify` exists and skips the check. Have a reason.
@@ -530,7 +530,7 @@ If none of this covered it:
 1. **Check the [changelog](../CHANGELOG.md)** in case the behaviour changed recently.
 2. **Collect the useful things:** `~/.config/sdrtop/sdrtop.log`, your device and
    tuner type, sample rate, host OS and CPU, and what you did to trigger it.
-3. **[Open an issue](../../../issues)** with all of that. A log file and a
+3. **[Open an issue](https://github.com/musithang/sdrtop/issues)** with all of that. A log file and a
    reproduction turn a guess into a fix.
 
 ← [Back](README.md)

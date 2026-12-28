@@ -11,6 +11,8 @@ mod cli;
 mod config;
 mod theme;
 pub use theme::Theme;
+#[cfg(test)]
+mod doc_links;
 mod event;
 mod palette;
 mod ui;
