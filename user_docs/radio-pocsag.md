@@ -68,7 +68,7 @@ letter: a hole in a message reads as a hole.
 reads on (a long page a screen at a time, and the page counts as read),
 `m` masks. The rest are engraved below. All of them work the moment the
 view is on screen, no focus needed, as a pager's do in the hand; the full
-list is in [the keyboard guide](keys.md#general).
+list is in [the keyboard guide](keys/radio.md).
 
 **The strip:**
 

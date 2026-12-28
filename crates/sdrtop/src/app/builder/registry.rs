@@ -1608,13 +1608,13 @@ mod tests {
     }
 
     /// **The NET key table cannot fall behind the panels** (POLICY rule 7):
-    /// every NET panel that takes focus has a row in `user_docs/keys.md` with
+    /// every NET panel that takes focus has a row in `user_docs/keys/net.md` with
     /// its letter, its title and every binding its `focus_bindings` declares,
     /// word for word; and no row names a letter no NET panel takes.
     /// Hand-written, checked against the source.
     #[test]
     fn the_net_key_table_matches_the_panels() {
-        let doc = include_str!("../../../../../user_docs/keys.md");
+        let doc = include_str!("../../../../../user_docs/keys/net.md");
         let table = doc_section(doc, "## NET panel focus modes");
         let (engine, _) = App::build_ui("net", &HashMap::new(), None, true);
         let m = crate::state::SdrMetrics::fixture();
@@ -1635,7 +1635,7 @@ mod tests {
             let row = table
                 .lines()
                 .find(|l| l.starts_with(&lead))
-                .unwrap_or_else(|| panic!("no row '{lead}' in keys.md"));
+                .unwrap_or_else(|| panic!("no row '{lead}' in keys/net.md"));
             for (k, what) in panel.focus_bindings() {
                 assert!(
                     row.contains(&format!("`{k}` {what}")),

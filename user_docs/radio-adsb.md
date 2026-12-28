@@ -125,7 +125,7 @@ been heard from it for 60 seconds.
 the map's range. A click on an aircraft, on the sky, on the map or on its
 lane, chooses it. The choice follows the aircraft, not the row, so it stays
 on the same aircraft when the order changes or the window is resized. The
-whole list is in [the keyboard guide](keys.md#general).
+whole list is in [the keyboard guide](keys/radio.md).
 
 ## How a frame is read
 

@@ -2,8 +2,21 @@
 
 ← [Back](README.md)
 
-This page is the complete key reference. Every key sdrtop responds to is listed
-here, and nowhere else, so there is only ever one version to be wrong.
+These pages are the complete key reference. Every key sdrtop responds to is in
+one of them, and nowhere else, so there is only ever one version to be wrong.
+This one has the keys that work everywhere. They used to all be on this page,
+which was complete, correct, and about as pleasant to search as a phone book.
+
+| You are... | Go to |
+|---|---|
+| anywhere at all | [General](#general), further down this page |
+| in the menu, in Options, or typing a number | [The menu](keys/menu.md) |
+| setting the gain | [Gain](keys/gain.md) |
+| on the spectrum, the waterfall or the Command Rail | [Spectrum and waterfall](keys/spectrum.md) |
+| at a lab bench | [Lab panels](keys/lab.md) |
+| under Bluetooth or Wi-Fi | [NET](keys/net.md) |
+| on the pager, FT8 or the ADS-B sky | [Pager, FT8 and ADS-B](keys/radio.md) |
+| listening to something | [Listen](#listen), further down this page |
 
 ---
 
@@ -11,78 +24,6 @@ here, and nowhere else, so there is only ever one version to be wrong.
 it, and `C` and `c` do the same thing. You never have to think about whether Shift
 is down. The one place case still matters is when you are *typing* something, like
 a marker name, where what you press is what you get.
-
----
-
-## The menu
-
-`Esc` opens the menu. It is also the first thing you see when sdrtop starts.
-
-A row of tiles along the top (Resume, Radio, Lab, Options, Keys, Quit) and,
-under Radio and Lab, a tree opened a column at a time. What each part shows is
-in [What You See on Screen](screens.md#the-menu).
-
-| Where | Key | Does |
-|-------|-----|------|
-| tiles | `←` `→` | Choose a tile; what is under it follows at once |
-| tiles | `↓` `Enter` | Into the tree. On Resume, `Enter` goes back to the view you left |
-| anywhere | `R` `L` `O` `K` `Q` | That tile: Radio, Lab, Options, Keys, Quit (`Enter` on Quit quits) |
-| tree | `↑` `↓` | Move in the column, skipping its headings |
-| tree | `→` `Enter` | Open: the next column, or the view |
-| tree | `←` | Back a column; from the first, up to the tiles |
-| tree | `1` to `9` | Open the view with that number in the group the cursor is in |
-| anywhere | `Tab` | Between the tiles and what is under them |
-| anywhere | `Esc` | Close the menu and go back to what you were looking at |
-| anywhere | `q` | Quit and save |
-
-A view your radio cannot open is listed greyed, with the reason on the card,
-and `Enter` and its number do nothing there.
-
-After the first run the menu opens with **Resume** in front, standing on the
-view you quit from, so the first `Enter` of a session puts you straight back.
-
-In **Options**, `Up` / `Down` selects a device setting, and `Up` from the
-first one goes back to the tiles.
-`Left` / `Right` cycles all advertised choices, including `auto` when available.
-`Enter` cycles discrete settings or opens number entry when the footer shows `Enter number`.
-Type an integer within the displayed range.
-Some devices advertise only specific integers within that range.
-An unavailable value shows the closest advertised integer without applying it.
-`Backspace` removes a character.
-`Enter` applies an advertised value.
-`Esc` cancels entry without changing the device.
-The accepted value stays visible until the device finishes applying the change.
-
-Below the radio's settings sit yours, under **Station**: latitude, longitude
-and callsign. `Down` carries on into them, `Enter` opens the value for
-typing, `Enter` again keeps it, and `Esc` leaves it as it was. A latitude of
-95, or a longitude that is not a number, is refused on the spot with the
-reason, and the old value stays. An empty value clears the setting. The
-locator is worked out from the two coordinates; there is nothing to type
-there, and nothing to get wrong. They are saved with the rest of the config
-when you quit ([`[station]`](config.md#the-whole-file)).
-
-Under that is **Display**, with one row so far: **Pictures**, `off` or `sixel`,
-which draws the plots, maps and waterfalls [in pixels](advanced.md#pictures-in-pixels).
-`Left`, `Right` and `Enter` switch it. Where your terminal can't, the row is dim
-and says why.
-
-**Numbers belong to a group.** `2` is Gain & noise inside Receiver and Full
-spectrum inside Spectrum, and each group starts again at `1`. This is what keeps
-the keyboard small: nine keys a group, instead of one long row of numbers you
-have to memorise.
-
-Because a bare number is ambiguous on its own, this guide writes them as
-**group then number**:
-
-| Written | Means |
-|---------|-------|
-| `Receiver 2` | Gain & noise, the RF bench: `2` while you are in Receiver |
-| `Sweep 1` | Band sweep |
-| `Compact 3` | Gain chain, the gain field view |
-
-On screen you never have to do that translation: the menu shows the number beside
-each view, and the footer shows the numbers for the group you are in.
 
 ---
 
@@ -111,72 +52,6 @@ each view, and the footer shows the numbers for the group you are in.
 persist to the [config file](config.md); `Ctrl+C` exits without saving anything.
 Closing the terminal counts as `Ctrl+C`: the radio is stopped, nothing is saved.
 
-**Under Bluetooth and Wi-Fi** three letters and the side arrows mean
-something of their own, and do nothing outside them, so they never get in
-the way of the same key elsewhere:
-
-| Key | Under Bluetooth and Wi-Fi |
-|-----|--------|
-| `m` | Survey the band, or lock where you are ([survey or lock](net-reading.md#survey-or-lock-m)) |
-| `i` | Show addresses in full, by vendor and kind, or masked ([addresses](net-reading.md#addresses-i)) |
-| `o` | Write the band, the census, the BLE packets, their error curve and the classic hits to files ([taking the data away](net-export.md)); on FT8, the decodes |
-| `←` `→` | Locked: the previous or next place this view listens. On Advertising and Census, advertising channel 37, 38, 39 and round again; under Wi-Fi, the next Wi-Fi channel, 1 to 13; elsewhere one block of the band along ([stepping](net-reading.md#stepping-while-locked)) |
-
-**On Paths** (Lab › Wi-Fi › 2.4 GHz › Room) two more, with no focus needed:
-
-| Key | On Paths |
-|-----|--------|
-| `n` | Follow the next router that beacons in 802.11b here, and round again |
-| `k` | Keep a new picture of the path to hold it against. It takes 5 seconds, and the map starts anew |
-
-**On the pager** (Radio › Pagers › POCSAG) its buttons work the moment the
-view is on screen, no focus needed, as a pager's do in the hand. On every
-other view these keys go on doing what they do there:
-
-| Key | On the pager |
-|-----|--------|
-| `←` `→` | The previous or next page; back on the newest, the display follows new pages again |
-| `Enter` | Read on: the next screen of a long page, and the page counts as read |
-| `m` | Text shown as its kind and length only, on the display, the list and the card at once |
-| `u` | The shown page's address is your pager: only its pages, the NEW lamp for its unread. Again for every address |
-| `b` | The display by day or by night |
-| `l` | The display's colour: the theme's own, then green, amber, blue, grey and red, and round again |
-| `c` | Empty the inbox. The session's count of pages received stays |
-
-The display's light and colour are kept in the config's `[pager]` block.
-
-**On [FT8](radio-ft8.md)** (Radio › Digital modes › FT8, and the [FT8
-Lab](radio-ft8.md#the-ft8-lab) under Lab) its keys work the moment the view
-is on screen, no focus needed. Here `↑` `↓` choose a station rather than
-step the gain; pick a gain stage with `,` `.` and they move that stage again
-until you let it go (back to `chain`), which is how the first stage (the
-HF+'s attenuator) is reached here. On every other view these keys go on
-doing what they do there:
-
-| Key | On FT8 |
-|-----|--------|
-| `↑` `↓` | Choose a station, down the list as it reads: the map rings it, the river and the list light it, the card shows it |
-| `←` `→` | The next FT8 band down or up that this radio reaches: the one key here that tunes. Opening the view tunes nothing |
-| `L` | World to the FT8 Lab and back, each to the view last left there, the chosen station kept |
-| `z` | The map's range: the whole world on a logarithmic scale, then 1 500, 3 000 and 9 000 km to the edge. World only, as is `m` |
-| `u` | Only the messages that name your call, or every one again. Needs your call under Options, Station |
-| `c` | Forget what was heard: the decodes, the stations, the map |
-| `m` | Focus the map: what it draws, [below](#ft8-map-focus-mode) |
-| `o` | Write every decode the view still holds (the newest 500) to `ft8-YYYYMMDD-HHMMSS.csv`, beside the NET exports: what each said and what it measured, its place and distance where the sender said where it is, and the clock verdict its cycle was read with. Anything not heard is left blank |
-
-**On [the ADS-B sky](radio-adsb.md)** (Radio › Aircraft › ADS-B) its keys work
-the moment the view is on screen, no focus needed. As on FT8, `↑` `↓` choose
-an aircraft rather than step the gain; pick a gain stage with `,` `.` and
-they move that stage again until you let it go. On every other view these
-keys go on doing what they do there:
-
-| Key | On the ADS-B sky |
-|-----|--------|
-| `↑` `↓` | Choose an aircraft, down the passes' order: the sky and the map light it, the card shows it. The choice stays on the aircraft when the order changes |
-| `←` `→` | Turn the sky 45° west or east; the panel's title says which way its middle faces |
-| `z` | The map's range: 25, 50, 100, 150, 250 and 400 km to the edge, and round again. The footer shows the one in use |
-
-
 `p` stays inside the group. It used to walk every preset in the app in
 alphabetical order, which meant leaving the benches for a compact view halfway
 through and no way to predict what came next. Cycling through the Receiver
@@ -190,6 +65,31 @@ If something goes wrong and the screen tells you nothing, look in
 `~/.config/sdrtop/sdrtop.log`. sdrtop redirects its own error output there for the
 whole session, because the alternate screen has no room for a stack trace. See
 [Troubleshooting](troubleshooting.md).
+
+---
+
+## Focus modes
+
+A **focus mode** hands one panel the keyboard. Most panels have measurements to
+show and nothing to press, but the ones that do have their own controls announce
+it with a **highlighted letter in the panel title**: the **I** in "**I**Q
+Diagnostics", the **D** in "RF **D**iagnostics". Press that letter to enter.
+
+While a panel is focused its border lights up, the footer lists exactly the keys
+that panel adds, and `Esc` leaves.
+
+Leaving puts the panel back the way it was before the first key: a cursor, a
+selection, a history scrolled back or a time scrubbed away all go, so nothing
+is left hanging on a panel you have stopped steering. What you *chose* stays: a
+filter, a hold, a sort, a zoom. The one selection that survives is the
+Census's, and only long enough to travel: switch to the Advertising view and the list
+arrives filtered to the device you had picked. Switching to a layout that does
+not show the focused panel leaves its focus the same way. Anything the focused panel does not claim falls
+straight through to the general keys above, so you can still change gain, retune,
+or switch presets without leaving focus first.
+
+The focus key only works when the panel is actually on screen. If you press one
+and nothing happens, the panel it belongs to isn't in the current preset.
 
 ---
 
@@ -605,323 +505,6 @@ click on a digit picks it, and the wheel over it moves it.
 The band you were on and where you listened on each band are kept in the
 config (`[ham]`, see [config](config.md#the-whole-file)), so 40 m opens on
 the net you left it on, in LSB, and 20 m on whoever you were chasing there.
-
-## Gain
-
-| Key | What it does |
-|-----|-------------|
-| `↑` / `↓` | Gain up or down: HackRF LNA (±8 dB) / RTL-SDR tuner (next table step) / SoapySDR the whole chain |
-| `[` / `]` | VGA gain up or down by 2 dB (HackRF only) |
-| `,` / `.` | Pick one gain stage for `↑` / `↓`, or step past the ends for the whole chain. Any layout |
-
-On a **HackRF**, LNA (Low Noise Amplifier) is the first gain stage, how much you
-amplify before the signal reaches the chip, and VGA (Variable Gain Amplifier) is
-the second stage, fine-tuning the level further in. A good starting point: LNA 24,
-VGA 30.
-
-On an **RTL-SDR** there's a single tuner gain that steps through a fixed table of
-values (the `↑`/`↓` keys walk it), and no VGA, so `[`/`]` simply do nothing.
-Instead of a VGA you have tuner **AGC**, toggled with `a`.
-
-On a device reached through [SoapySDR](soapysdr.md),
-`↑`/`↓` move the **whole chain**, and sdrtop decides where the gain goes: it
-fills the front stage first, up to its ceiling, then the next one. That is the
-arrangement with the best noise figure, and it is not the one most drivers pick
-for you. Whether `a` exists at all still depends on the driver: if it reports no
-automatic gain mode, the key is not offered and the panels leave the row out
-rather than showing you an `OFF` you cannot change.
-
-### Setting one stage at a time
-
-`,` and `.` walk the gain stages your device reports, in its order and by its
-names, from any layout. `↑` and `↓` then move **that stage alone**, by its own
-step: 8 dB on a HackRF LNA, 2 dB on its VGA, one table entry on an RTL-SDR
-tuner, and whatever the driver says everywhere else. Nothing is redistributed.
-That works on a radio with three gain elements as well as on a HackRF, and it
-is the only way to reach the third one.
-
-"The whole chain" is a real stop on the ring rather than a thing you have to
-remember. Keep pressing `.` past the last stage and the selection comes back
-off, and `↑`/`↓` go back to being the ordinary gain keys. Until then it stays
-picked, across layouts, and the footer says so: `[↑↓] VGA` and `[, .] stage VGA`
-while the VGA is picked, `stage chain` when nothing is. A radio with one stage
-has nothing to pick, and is not offered the keys.
-
-The names are the ones your driver reports, never a table sdrtop keeps: a
-radio that calls its stages `LNA`, `TIA` and `PGA` shows those three, and one
-with no second stage shows no VGA.
-
-Either way: if the spectrum is maxed out (everything near 0 dBFS), turn it down.
-If it's all noise at the bottom, try turning it up.
-
----
-
-## Focus modes
-
-A **focus mode** hands one panel the keyboard. Most panels have measurements to
-show and nothing to press, but the ones that do have their own controls announce
-it with a **highlighted letter in the panel title**: the **I** in "**I**Q
-Diagnostics", the **D** in "RF **D**iagnostics". Press that letter to enter.
-
-While a panel is focused its border lights up, the footer lists exactly the keys
-that panel adds, and `Esc` leaves.
-
-Leaving puts the panel back the way it was before the first key: a cursor, a
-selection, a history scrolled back or a time scrubbed away all go, so nothing
-is left hanging on a panel you have stopped steering. What you *chose* stays: a
-filter, a hold, a sort, a zoom. The one selection that survives is the
-Census's, and only long enough to travel: switch to the Advertising view and the list
-arrives filtered to the device you had picked. Switching to a layout that does
-not show the focused panel leaves its focus the same way. Anything the focused panel does not claim falls
-straight through to the general keys above, so you can still change gain, retune,
-or switch presets without leaving focus first.
-
-The focus key only works when the panel is actually on screen. If you press one
-and nothing happens, the panel it belongs to isn't in the current preset.
-
----
-
-## Spectrum focus mode
-
-Press `e`.
-
-| Key | What it does |
-|-----|-------------|
-| `←` / `→` | Tune the center frequency by one step |
-| `[` / `]` | Change the tuning step size (1 kHz, 5, 10, 25, 100, 500 kHz, 1, 5, 10 MHz) |
-| `↑` / `↓` | Zoom the dBFS axis (expand or compress the signal range shown) |
-| `+` / `-` | Frequency zoom, magnifying the centre of the band (`=` also zooms in) |
-| `j` / `k` | Move the cursor left or right across the spectrum |
-| `m` | Place a named marker at the cursor position |
-| `b` | Cycle channel bandwidth on the nearest marker |
-| `d` | Cycle the trace style: braille → fill → scatter |
-| `h` | Hold / unhold the spectrum frame (freeze a ghost behind the live signal) |
-| `Esc` | Exit focus mode |
-
-**Channel bandwidths** on `b`: 6.25, 12.5, 25, 50, 100, 200, 500 kHz, then none.
-The cursor has to be near a marker (within four tuning steps) for it to land.
-
-**Frequency zoom is shared.** In the presets where the spectrum and waterfall are
-bonded into one instrument, `+` / `-` narrow both together, because they are
-drawn against a single frequency ruler. Zooming only one half would be lying about
-the other.
-
-The trace style on `d` is saved to your config, so the look you pick is the look
-you get next launch.
-
----
-
-## Waterfall focus mode
-
-Press `l`.
-
-| Key | What it does |
-|-----|-------------|
-| `↑` / `↓` | Adjust the color scale (show faint or strong signals in more detail) |
-| `[` / `]` | Frame averaging: combine multiple frames per row for a longer time window |
-| `+` / `-` | Frequency zoom, magnifying the centre of the band (`=` also zooms in) |
-| `p` | Cycle the color palette: classic → amber → ice → phosphor |
-| `m` | Place or remove a frequency cursor |
-| `←` / `→` | Move the cursor frequency when one is placed |
-| `j` / `k` | Scroll back and forth through waterfall history |
-| `Esc` | Exit focus mode |
-
-`classic` follows whatever [theme](themes.md) you're running; the other three are
-fixed gradients that ignore it. Like the spectrum's trace style, your choice is
-saved to the config.
-
----
-
-## Command Rail focus mode
-
-Press `c` to drive the Command Rail, the instrument rail in the default
-`Spectrum 1` layout.
-
-| Key | What it does |
-|-----|-------------|
-| `←` / `→` | Tune the center frequency by one step (auto-switches the mode strip to Hunt) |
-| `1` / `2` / `3` | Jump to recall slot 1, 2 or 3 |
-| `M` | Save the current tuning to the next recall slot |
-| `Tab` | Cycle the HUNT · MONITOR · BENCH mode manually (otherwise it auto-follows your actions) |
-| `L` | Toggle the full-log overlay |
-| `Esc` | Close the log overlay if open, otherwise exit focus mode |
-
-**While the rail is focused, `1` `2` `3` are recall slots and not layouts.** A
-focused panel is offered every key first, and the rail claims those three. The
-rest of the digits fall through as usual, so `4` and `5` still switch layout from
-inside rail focus. `Esc` gives the digits back.
-
----
-
-## Lab panel focus modes
-
-| Key | Panel | Where it lives | What it adds |
-|-----|-------|----------------|--------------|
-| `b` | Measurement banner | every lab preset | `↑↓` reference level · `[ ]` trace averaging · `C` capture or clear the reference trace · `R` clear the reference level |
-| `i` | **I**Q Diagnostics | `Receiver 1` | `D` DC-block · `C` auto-cal · `F` freeze the constellation · `M` pin the carrier/image markers |
-| `d` | RF **D**iagnostics | `Receiver 2` | `A` auto-gain · `K` measure the noise step · `⎵` or `F` freeze the histogram and level diagram |
-| `t` | **T**iming Diagnostics | `Receiver 3` | `R` reset the session jitter peak · `C` clear the jitter and throughput history |
-| `v` | Hardware **V**itals | `Receiver 3` | `R` reset the session drop counter · `C` clear the trend sparklines |
-| `x` | Signal Characterization | `Receiver 4` | `C` log a snapshot of the modulation, SNR, occupied bandwidth and ACPR |
-| `m` | FM **M**PX · Demod | `Receiver 4` | `Space` demod on/off · `←/→` move the channel ±25 kHz · `P` snap to the strongest carrier · `0` re-centre · `T` force WFM / NFM / AM or auto · `C` log a snapshot |
-| `n` | Signal Metrics | `Sweep 1` | `C` log a snapshot |
-| `g` | Sweep | `Sweep 1` | `←/→` cursor · `S` / `E` set start / end frequency · `M` peak or mean curve · `+/-` dwell time · `C` log a snapshot · `Enter` tune to the cursor frequency |
-
-The two panels worth a longer word are the ones that change something rather than
-just reporting it.
-
-### The measurement banner (`b`)
-
-The strip across the top of every lab preset is not decoration, it's a control
-panel, and it brings the three habits of a bench spectrum analyser:
-
-| Key | Control | Range |
-|-----|---------|-------|
-| `↑` / `↓` | **Reference level**: a horizontal line across the spectrum at the level you pick | 0 to −120 dBFS, 1 dB per press, starts at −10 |
-| `R` | Clear the reference level | |
-| `[` / `]` | **Trace averaging**: smooths the spectrum across successive FFT frames | 1 (no smoothing) to 16, default 5 |
-| `C` | **Reference trace**: capture the current spectrum as a ghost behind the live one, or clear it | |
-
-What each one is *for*, and why averaging finds signals a single frame buries, is
-in [The Lab presets](lab.md#the-measurement-banner).
-
-One wrinkle if you build [your own layout](presets.md): the
-reference line and the ghost trace are drawn only in **instrument mode**, which
-sdrtop turns on for presets whose name begins with `lab_`. The banner and its keys
-work anywhere you place it, and averaging affects the spectrum everywhere, but if
-you want the two overlays to appear, give your preset a name beginning with
-`lab_`.
-
-### IQ Diagnostics (`i`): it corrects, not just measures
-
-`D` and `C` don't change the display, they change the samples.
-
-- **`D`, DC-block** subtracts the live DC estimate from the stream. The permanent
-  spike at your centre frequency is the front end's own DC offset, not a signal;
-  this takes it out. Turn it on and watch the spike drop.
-- **`C`, auto-cal** measures the amplitude and phase imbalance between I and Q in
-  the current sample window, then applies the inverse correction to the stream
-  from there on. Mirror images fade, IRR improves. It's a one-shot snapshot that
-  stays fixed until you press `C` again, which clears it and shows you the
-  uncorrected radio. Since it estimates from whatever is in the window at that
-  moment, capture it with a decent signal present rather than on an empty band.
-- **`F`** freezes the constellation cloud so you can study a shape while RX keeps
-  running.
-- **`M`** pins the carrier and image markers instead of letting them auto-track,
-  which is useful when you want them to stay on the signal you chose rather than
-  on whatever is loudest right now.
-
-What each reading means is in [The Lab presets](lab.md).
-
-### Auto-gain (`A` in RF Diagnostics)
-
-One press jumps LNA and VGA to the staging target. Once you're already at the
-optimum, pressing `A` again latches a **continuous auto-track** that re-nudges the
-gain as the level drifts. It drives the same global gain controls you use by hand
-(`↑↓`, `[ ]`, `a`, `r`), so touching any of them drops the latch immediately. It
-never fights a manual tweak.
-
-### The noise step (`K` in RF Diagnostics)
-
-`K` runs a short measurement instead of reporting one. sdrtop walks the front
-gain stage across its settings, waits at each for the display to settle, and
-records what the noise floor did. Six settings takes about five seconds on a
-HackRF.
-
-What comes back is the **knee**: the lowest gain from which the noise floor
-follows the gain, which is the lowest gain at which your radio's front end, and
-not its converter, decides how faint a signal you can hear. Below the knee you
-are throwing sensitivity away. Above it you are only spending headroom.
-
-It needs RX running, and it takes the chain over while it runs: the auto-track
-latch drops, because auto-gain exists to undo exactly what the sweep is doing.
-Press `K` again to stop early. However you leave it, by finishing, by stopping,
-by stopping RX or by quitting the app, the stage goes back where it was. Stopping
-early reports nothing at all: an interrupted measurement has no answer.
-
-See [the RF bench](lab.md#the-noise-step-k) for what the reading says and,
-just as importantly, what it does not.
-
----
-
-## FT8 map focus mode
-
-`m` on the FT8 view hands the map the keyboard. The arrows then move over
-the map instead of down the list and across the bands, and the rest is about
-what the map draws; the view's `z` `u` `c` keep working while it is focused,
-and `Esc` leaves (and ends a zoom). The switches are kept in the config's
-`[ft8]` block, so the map looks the same tomorrow.
-
-Whatever a switch hides, the map's title says (`rays off`, `15 min`,
-`40 m only`), so a sparse map is never mistaken for a quiet band. And the
-station you chose is always drawn and named, whatever the switches say: a
-choice you cannot see is not much of one. Off the edge of the map, it is an
-arrow at the edge pointing its way, with its call and how far
-(`→ VK3FTX 15 543 km`).
-
-| Key | What it does |
-|-----|--------------|
-| `↑↓←→` | Choose the nearest station that way on the map, from the chosen one (or from you). Nothing that way, nothing moves, and the log says so. A station on the very spot of the chosen one is reached with the list's arrows, out of focus |
-| `Enter` | Zoom on the chosen station: the map centred between you and it, just wide enough for both, the title saying on whom. Again, or `Esc`, or `z`, and you are home |
-| `R` | The rays from you to this cycle's stations, on or off |
-| `G` | The locator grid and the field names (on the 1 500 and 3 000 km ranges), on or off |
-| `K` | The range rings and their distances, on or off |
-| `L` | The sun: day, night and the grey line on the land, on or off |
-| `N` | Names beside the dots: every station's, this cycle's only, or none |
-| `T` | How far back the map reaches: this cycle, 15 minutes, an hour (the default), or the whole session |
-| `B` | Only the stations last heard on the band you are on, or every band's. Useful after `←` `→`: the 20 m crowd otherwise stays on the map beside the 40 m one |
-| `W` | The long way round to the chosen station, dashed: out from you the other way, across the rim (on the log scale the rim is the far side of the Earth), and in again from the opposite side. The card gives its bearing and length either way. The short path is not always the one that is open |
-
-The title also names the **best DX**: the farthest station inside the time
-window, and how far (`best DX VK3FTX 15 543 km`). Its name stays on the map
-whatever `N` says, since bragging rights should be legible.
-
----
-
-## NET panel focus modes
-
-A focus letter belongs to its group: `v` is Hardware Vitals on USB & timing
-and a packet list in Low Energy and Classic (BLE's, and one classic
-piconet's),
-and no layout shows two of them. The
-alphabet has twenty-six letters and sdrtop has rather more panels than that,
-so they share, carefully. What
-each panel's numbers mean is on [the NET page](net.md).
-
-| Key | Panel | Where it lives | What it adds |
-|-----|-------|----------------|--------------|
-| `k` | Band Capability | `Overview 1` | `K` time the tuning call |
-| `j` | Band Occupancy | `Overview 2` | `←→` move the cursor 1 MHz · `B` cursor to the busiest cell · `L` lock the receiver here |
-| `z` | Coexistence | `Overview 2` | `↓` back in time: the profile shows that moment · `↑` forward in time · `N` back to now |
-| `e` | Frames | `Channel 2` (Wi-Fi) | `↑↓` select a frame of the capture, stopping it · `H` stop the captures, or run them · `End` run, on the trigger frame · `z` the river's zoom: 1 ms, 40 µs or 4 µs a cell · `t` the trigger: any frame, a format, another channel's, unreadable · `+ -` the holdoff: 0.5, 1, 2 or 5 s · `d` the card: the selected frame, or the decode account · `Enter` the selected frame in place of the list, where the card has no room |
-| `u` | Survey | `Channel 1` (Wi-Fi) | `←→` select a channel · `L` lock the radio on it · `C` start the survey again |
-| `u` | Band Census | `Low Energy 1` | `↑↓` select · `S` sort by the next column · `R` reverse · `T` trust as frequency reference, or let it go |
-| `e` | Connection | `Low Energy 3` | `↑↓` scroll the events · `End` back to the newest · `← →` the previous or next connection |
-| `v` | BLE Advertising | `Low Energy 2` | `↑↓` select a packet · `Enter` only this address, or all again; on a CONNECT_IND, its connection, the radio locked there · `t` only CONNECT, SCAN or ADV, or every kind · `H` hold the list, or let it run |
-| `v` | LE Coded Advertising | `Long range 1` | `↑↓` select a packet · `H` hold the list, or let it run |
-| `b` | Classic Bluetooth Hops | `Classic 1` | `↑↓` select a piconet · `+ -` zoom in time · `← →` back and forward in time · `End` back to now |
-| `c` | Piconets | `Classic 1` | `↑↓` select a piconet · `Enter` packet by packet, on Classic 2 · `S` sort by the next column · `R` reverse |
-| `c` | Bench | `Classic 3` | `← →` the previous or next piconet |
-| `v` | Packets | `Classic 2` | `↑↓` scroll, holding the list at its newest · `H` hold the list, or let it run · `End` back to live · `l` the LMP messages only, or every packet · `← →` the previous or next piconet |
-
-`T` in the Census asks how far the trusted device's crystal can be off, in
-ppm, as text you type; `Enter` confirms and `Esc` cancels. This table is
-checked against the panels themselves by a test, so it cannot quietly fall
-behind them; the menu's **Keys** pane lists the same thing for the group
-you are in.
-
----
-
-## Typing: frequency, sample rate, marker names
-
-Three keys put sdrtop into a text-entry mode: `f` (frequency in MHz), `s` (sample
-rate in MHz) and `m` in spectrum focus (marker name). While you're typing, keys
-are letters rather than commands, and **this is the one place capitals mean what
-they say**. `Enter` confirms, `Esc` cancels. On a radio that offers only a list
-of rates, `s` shows the list, and `←` `→` (or `↑` `↓`) step through it.
-
-A marker name left empty gets an automatic label like `[1]`. Input formats and
-examples are in [Advanced Features](advanced.md).
 
 ---
 

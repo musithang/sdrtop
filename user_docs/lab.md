@@ -27,7 +27,7 @@ This page is about what the readings *mean* and what to do about them.
 Every panel turns its border and title **[STALE]** when RX is not streaming, so
 you always know whether you're looking at live data or a frozen snapshot. Panels
 with extra controls announce it with a highlighted letter in the title; the full
-list is in [Keyboard Shortcuts](keys.md#lab-panel-focus-modes).
+list is in [Keyboard Shortcuts](keys/lab.md#lab-panel-focus-modes).
 
 ---
 

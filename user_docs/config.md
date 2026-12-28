@@ -129,7 +129,7 @@ said in the log, and treated as not there. The block is written only once
 something in it is set.
 
 **`[ft8]`** is how you left the FT8 map: its range (`z`) and the switches of
-its focus mode (`m`; see [keys](keys.md#ft8-map-focus-mode)), `grid`, `rings`
+its focus mode (`m`; see [keys](keys/radio.md#ft8-map-focus-mode)), `grid`, `rings`
 and `sun` among them, all on unless set to `false`, and `long_path`, off
 unless set to `true`. Only what differs from the
 default is written, so a map you never touched leaves no block. A word sdrtop

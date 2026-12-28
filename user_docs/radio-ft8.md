@@ -96,7 +96,7 @@ station to station across the map, `Enter` zooms on the chosen one, and
 switches turn the rays, the grid, the rings, the sun and the names on or
 off, set how far back the map reaches, keep only this band's stations, or
 draw the long way round to the chosen station. They are all in
-[the keyboard guide](keys.md#ft8-map-focus-mode). Whatever a switch hides,
+[the keyboard guide](keys/radio.md#ft8-map-focus-mode). Whatever a switch hides,
 the title says, so a sparse map is never mistaken for a quiet band.
 
 ### The band

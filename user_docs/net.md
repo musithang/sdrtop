@@ -59,7 +59,7 @@ Thirteen views, one question each:
 | `Room 1` | **Paths** | Is anything changing between a router and my antenna? |
 
 The panels with controls announce them with a highlighted letter in the
-title; the full list is in [Keyboard Shortcuts](keys.md#net-panel-focus-modes).
+title; the full list is in [Keyboard Shortcuts](keys/net.md#net-panel-focus-modes).
 The menu's card has a live line for every NET view, built by the same rules
 the view itself uses, so it never promises more than the screen delivers.
 

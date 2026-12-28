@@ -1215,7 +1215,7 @@ pub(crate) mod tests {
     /// rule 7): each binding's letter has its row in the FT8 map section.
     #[test]
     fn the_keys_page_lists_the_map_focus_keys() {
-        let doc = include_str!("../../../../../../../user_docs/keys.md");
+        let doc = include_str!("../../../../../../../user_docs/keys/radio.md");
         let start = doc.find("## FT8 map focus mode").expect("the section");
         let rest = &doc[start..];
         let section = &rest[..rest[3..].find("\n## ").map_or(rest.len(), |i| i + 3)];
