@@ -235,6 +235,24 @@ jobs:
           sh packaging/install.sh --deps-only --hackrf --rtlsdr | tee "$RUNNER_TEMP/deps.txt"
           grep -q 'already present' "$RUNNER_TEMP/deps.txt"
 
+  # The workspace build gives Monas the sound sdrtop asks for, and so cannot
+  # tell whether the engine and monasd still build without it. No ALSA headers
+  # are installed here, on purpose: neither should need them.
+  apart:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: The engine and monasd build without the terminal
+        run: sh packaging/check-apart.sh
+
   no-native-libraries:
     runs-on: ubuntu-latest
     permissions:

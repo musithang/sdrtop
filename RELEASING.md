@@ -235,15 +235,15 @@ permanent while you watch a progress spinner.
 
 ## VI. Observe the machines at their work ⚙️
 
-`.github/workflows/release.yaml`. Three jobs, in this order, for this reason:
+`.github/workflows/release.yaml`. Five jobs, in this order, for this reason:
 
-| Job | Deed | Reversible |
-|---|---|---|
-| `build` | Linux tarball (both programs, both man pages) in the Debian 12 container, tag matched against `Cargo.toml`, changelog section confirmed to exist, glibc floor asserted, exact shared-library set asserted | yes |
-| `build-macos` | macOS tarballs on an Apple Silicon and an Intel runner: architecture, system-only links, minimum macOS and ad-hoc signature asserted, then installed offline from the unpacked tarball and run | yes |
-| `collect` | all three tarballs counted, `SHA256SUMS` written, provenance attestation signed | yes |
-| `publish` | every crate to crates.io via Trusted Publishing, the engine first and the programs after it, each one asked about first and skipped if it is already there | **no. never. under no circumstances whatsoever** |
-| `release` | drafts the GitHub release with your changelog as its body | yes |
+| Job | Waits for | Deed | Reversible |
+|---|---|---|---|
+| `build` | nobody | Linux tarball (both programs, both man pages) in the Debian 12 container, tag matched against `Cargo.toml`, changelog section confirmed to exist, glibc floor asserted, exact shared-library set asserted | yes |
+| `build-macos` | nobody; it runs beside `build` | macOS tarballs on an Apple Silicon and an Intel runner: architecture, system-only links, minimum macOS and ad-hoc signature asserted, then installed offline from the unpacked tarball and run | yes |
+| `collect` | both builds | all three tarballs counted, `SHA256SUMS` written, provenance attestation signed | yes |
+| `publish` | `collect` | every crate to crates.io via Trusted Publishing, the engine first and the programs after it, each one asked about first and skipped if it is already there | **no. never. under no circumstances whatsoever** |
+| `release` | `collect` and `publish` | drafts the GitHub release with your changelog as its body | yes |
 
 The irreversible act sits in the **middle**: guarded by everything `build`,
 `build-macos` and `collect` check, followed only by a step that is safe to retry
@@ -251,6 +251,11 @@ until the heat death of the universe.
 
 If any of those three fails, breathe out. Nothing has happened. Proceed to the
 Bestiary.
+
+If `publish` itself falls over halfway, something *has* happened, and the answer
+is still not a new version number. It is
+[the Half-Fed One](#-the-half-fed-one-publish-stopped-halfway): rerun the job,
+touch nothing else.
 
 ## VII. Interrogate the draft before the public may 🔍
 
