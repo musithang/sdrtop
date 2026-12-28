@@ -12,6 +12,10 @@ field falls back to a default rather than refusing to start.
 
 ## [Unreleased]
 
+### Changed
+
+- The user guide is in shorter pages, by menu and by symptom, and Monas, the engine, has a front page of its own.
+
 ## [0.8.6] - 2026-12-28
 
 NOAA Weather Radio gets a screen of its own that watches all seven channels and reads the alerts on them, the pictures can be drawn in pixels on terminals that know sixel, and 2 m and 70 cm FM are back. Config files carry over unchanged; one optional setting is added, `graphics` in `[display]`.

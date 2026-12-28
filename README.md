@@ -9,6 +9,25 @@
   <sub>Spectrum, waterfall, and the measurements a plot cannot give you.</sub>
 </p>
 
+<table>
+<tr>
+<td width="50%" align="center" valign="top">
+<br><img src="user_docs/pics/sdrtop_logo.png" alt="" height="56"><br><br>
+<b>sdrtop</b><br><b>the terminal</b><br><br>
+Look at your radio.<br>Spectrum, waterfall, lab benches, and a kitchen radio I did not plan.<br><br>
+<a href="#install">Install</a> · <a href="user_docs/README.md">Guide</a> · <a href="user_docs/keys.md">Keys</a><br><br>
+</td>
+<td width="50%" align="center" valign="top">
+<br><picture><source media="(prefers-color-scheme: dark)" srcset="user_docs/pics/monas/monas-mark-on-dark-512.png"><img src="user_docs/pics/monas/monas-mark-on-light-512.png" alt="" height="56"></picture><br><br>
+<b>Monas</b><br><b>the engine</b><br><br>
+Build on your radio.<br>The same measurements over HTTP, no screen and no opinions about colours.<br><br>
+<a href="monas/README.md">Meet Monas</a> · <a href="monas/README.md#try-it">Try it</a> · <a href="user_docs/api.md">API</a><br><br>
+</td>
+</tr>
+</table>
+
+<p align="center"><sub>One repository, two ways in. Every number in the left one comes from the right one.</sub></p>
+
 <p align="center">
   <a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/rust-1.88%2B-orange?logo=rust&logoColor=white" alt="Rust 1.88+"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue" alt="GPL-3.0-or-later"></a>
@@ -82,13 +101,14 @@ https://github.com/user-attachments/assets/0586cbb9-a0e7-48e0-81b5-664c7c9cfd5a
 
 - **Spectrum and waterfall**, plus the Command Rail cockpit: frequency, S-meter, SNR, noise figure and saturation on live traces.
 - **Four lab benches** for what a plot can't answer: quadrature, front-end staging, timing, and what *is* that signal. [Details](user_docs/lab.md)
+- **Listen**: FM, walkie-talkies, shortwave, the ham bands, the airband and NOAA Weather Radio, each on a screen of its own, through your speakers. This is the kitchen radio. [Details](user_docs/listen.md)
 - **A demodulator that reads radios**: FM deviation, pilot, stereo, CTCSS, AM depth, RDS. [Details](user_docs/monas/demodulator.md)
 - **NET: the 2.4 GHz band, measured.** Bluetooth (BLE, LE Coded, classic) and Wi-Fi, decoded and held against the specification. Never transmits, never joins. [Details](user_docs/net.md)
 - **IQ correction, band sweeps, SigMF recording, observer mode** for a radio another app holds, and every lab panel marked **[STALE]** the moment its data stops being live.
 - **Research you can repeat**: measurements made with monasd and a radio on a desk, each with its recipe and its method, for research and education only. The first: [the flaw in the quartz](research/quartz/), Bluetooth LE devices placed by their crystal's error. [All of them](research/)
 - **monasd, the same engine with no screen**: the radio in the attic, an HTTP API and a WebSocket to drive it and read every measurement the screen has, each with when it was taken and why it's missing when it is. It records SigMF, exports CSV, and when the radio goes away it waits for it to come back and writes down how long it was gone. [Details](user_docs/monas/monasd.md) · [The API](user_docs/api.md)
 
-Under the hood there are three names: **Monas** is the engine (the radio, the receivers, the measurements), **sdrtop** is the terminal on top of it, and **monasd** is Monas with no screen. You mostly only need the second one.
+There are three names in here, sorry: **[Monas](monas/README.md)** is the engine (the radio, the receivers, the measurements), **sdrtop** is the terminal on top of it, and **monasd** is Monas with no screen. To look at a radio you need the second, to write a program for one the third, and the first comes along with either.
 
 > Because the only thing worse than no data is confidently wrong data.
 

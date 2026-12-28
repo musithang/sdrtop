@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="#five-minutes">Five minutes</a> ·
+  <a href="#try-it">Try it</a> ·
   <a href="#what-it-measures">What it measures</a> ·
   <a href="../user_docs/monas/monasd.md">Guide</a> ·
   <a href="../user_docs/api.md">API</a> ·
@@ -34,7 +34,7 @@ You can use it in two ways today, and neither is the lesser one:
 | **[sdrtop](../README.md)** | Monas with a face: the terminal, for people who like to look at things |
 | **[monasd](../user_docs/monas/monasd.md)** | Monas with no screen: an HTTP API and a WebSocket, for programs, and for radios that live in the attic |
 
-## Five minutes
+## Try it
 
 You need a radio, and monasd, which the installer puts in beside sdrtop. This
 is for a HackRF; [the other radios](../user_docs/install.md#every-flag-it-takes)

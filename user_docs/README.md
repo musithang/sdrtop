@@ -1,6 +1,8 @@
 # sdrtop User Guide
 
-Welcome. This is the plain-language guide to using sdrtop.
+Welcome. This is the plain-language guide to using sdrtop. If you came for the
+engine and not the screen, **[Monas](../monas/README.md)** has its own front
+door, and its pages are [further down](#monas-the-engine).
 
 > **Status:** spectrum, waterfall, the four lab benches, the sweep scanner, the
 > compact field views, the pager, FT8, IQ recording and the NET section
@@ -36,6 +38,7 @@ Welcome. This is the plain-language guide to using sdrtop.
 | Just hear something | [Listen](listen.md) |
 | Set the gain properly | [Tips and tricks](tips-and-tricks.md) |
 | Check whether my radio works with sdrtop | [Supported hardware](hardware.md) |
+| Read my radio from a program, with no screen | [Monas](../monas/README.md) |
 | Fix something that doesn't work | [Troubleshooting](troubleshooting.md) |
 
 ---
