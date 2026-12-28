@@ -14,6 +14,7 @@ Welcome. This is the plain-language guide to using sdrtop.
 **Contents:**
 [Start here](#start-here) ·
 [Spectrum and the Lab](#spectrum-and-the-lab) ·
+[Listening](#listening) ·
 [Signals and decoders](#signals-and-decoders) ·
 [NET: the 2.4 GHz band](#net-the-24-ghz-band) ·
 [Recording](#recording) ·
@@ -31,6 +32,7 @@ Welcome. This is the plain-language guide to using sdrtop.
 | Find a key I forgot | [Keyboard shortcuts](keys.md) |
 | Know what a number on screen means | [What you see on screen](screens.md) |
 | Know how sdrtop gets from samples to that number | [From the antenna to the screen](signal-path.md) |
+| Just hear something | [Listen](listen.md) |
 | Set the gain properly | [Tips and tricks](tips-and-tricks.md) |
 | Check whether my radio works with sdrtop | [Supported hardware](hardware.md) |
 | Fix something that doesn't work | [Troubleshooting](troubleshooting.md) |
@@ -42,7 +44,7 @@ Welcome. This is the plain-language guide to using sdrtop.
 | Page | What's in it |
 |---|---|
 | [Getting started](getting-started.md) | Install, build, first run |
-| [Keyboard shortcuts](keys.md) | Every key, including every focus mode |
+| [Keyboard shortcuts](keys.md) | The keys that work everywhere, and which page has the rest |
 | [What you see on screen](screens.md) | Every panel, explained |
 
 ## Spectrum and the Lab
@@ -55,6 +57,18 @@ Welcome. This is the plain-language guide to using sdrtop.
 | [monasd](monasd.md) | The engine with no screen: starting it, the token, the API, running it as a service |
 | [The monasd API](api.md) | Every route, field, command and event, written from the code by a test |
 | [From the antenna to the screen](signal-path.md) | How a sample travels through sdrtop, what happens when one gets lost, and a nerd section with the threads |
+
+## Listening
+
+| Page | What's in it |
+|---|---|
+| [Listen](listen.md) | The kitchen radio: any frequency, FM, marine, CB, 2 m and 70 cm FM |
+| [PMR446](listen/pmr446.md) | All sixteen channels watched at once, the sound following whoever talks |
+| [Shortwave](listen/shortwave.md) | The broadcasting bands, station by station, heard or on the schedule |
+| [NOAA Weather Radio](listen/noaa.md) | Seven channels at once, the map of the transmitters, the alerts |
+| [Airband](listen/airband.md) | An airport's frequencies, and every over kept to play again |
+| [Ham bands](listen/ham.md) | Voices on sideband, 160 m to 70 cm |
+| [What happens to the sound](listen/sound.md) | Sideband, the notch, clicks, hiss and Morse |
 
 ## Signals and decoders
 

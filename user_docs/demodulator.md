@@ -410,7 +410,7 @@ Three reasons, in order of how much they actually weighed:
 
 ## The chain you listen to
 
-The [Listen screen](keys.md#listen) is built from the same primitives, but its output
+The [Listen screen](listen.md) is built from the same primitives, but its output
 goes to an ear, and an ear does not read a number and nod politely. So in
 December 2026 I went through that chain stage by stage with made-up signals
 whose right answer I knew, and wrote down what came out of the other end. I
@@ -456,7 +456,7 @@ noise, how much of the margin the preamble spent, and whether the decoder was
 confident or merely lucky.
 
 This panel reads radios rather than playing them. Playing them is the
-[Listen screen](keys.md#listen)'s job, and it has a chain of its own.
+[Listen screen](listen.md)'s job, and it has a chain of its own.
 
 ---
 

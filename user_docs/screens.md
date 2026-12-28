@@ -42,7 +42,7 @@ whole path is on screen. The line above the columns says the path in words.
 
 | Tile | Under it |
 |------|----------|
-| **Radio** | Listening to the air. **Pagers › POCSAG** is [the pager](radio-pocsag.md), **Digital modes › FT8** is [FT8](radio-ft8.md), **Aircraft › ADS-B** is [the sky](radio-adsb.md). To listen with your ears: **Any frequency › Listen** is [the kitchen radio](keys.md#listen), and **FM broadcast**, **Aviation**, **Marine**, **Shortwave**, **Ham bands** and **Walkie-talkies** each open on their own band |
+| **Radio** | Listening to the air. **Pagers › POCSAG** is [the pager](radio-pocsag.md), **Digital modes › FT8** is [FT8](radio-ft8.md), **Aircraft › ADS-B** is [the sky](radio-adsb.md). To listen with your ears: **Any frequency › Listen** is [the kitchen radio](listen.md#listen), and **FM broadcast**, **Aviation**, **Marine**, **Shortwave**, **Ham bands** and **Walkie-talkies** each open on their own band |
 | **Lab** | Measuring and decoding. **Spectrum** (the general views), **Sweep**, **Receiver** (the four benches), **Bluetooth › 2.4 GHz** (Overview, Low Energy, Classic, Long range), **Wi-Fi › 2.4 GHz** (Channel; Room, Network and Transmitter later, and 5 GHz), **FT8** under *Measure a mode* ([the FT8 Lab](radio-ft8.md#the-ft8-lab)) and **Compact** (large type, for a small window) |
 | **Options** | The radio's own settings, where it has any: a tinySA's, the Airspy R2's bias tee and packing, the HF+ Discovery's Library DSP. Then your station, and whether plots, maps and waterfalls are drawn [in pixels](advanced.md#pictures-in-pixels) |
 | **Keys** | Every key, the group you are in first: each panel's focus letter and what it adds, then the general keys |
@@ -449,7 +449,7 @@ screen. No two views share a title, and none is called what its group is.
 |-----|-------|--------|--------------|
 | `1` | Sky | `radio_adsb` | The horizon unrolled, every aircraft where to look for it, the sun among them and the aerial's horizon as heard · north-up map with the airports · each aircraft's pass, heard and ahead, ordered by when it comes closest · the chosen aircraft's card |
 
-**Radio › Any frequency › Listen** ([the keys](keys.md#listen))
+**Radio › Any frequency › Listen** ([Listen](listen.md))
 
 | Key | Title | Preset | What's in it |
 |-----|-------|--------|--------------|
@@ -461,7 +461,7 @@ screen. No two views share a title, and none is called what its group is.
 |-----|-------|--------|--------------|
 | `1` | The FM dial | `listen_fm` | The kitchen radio on 87.5 to 108 MHz: the arrows go station by station, and the dial names the ones RDS named |
 
-**Radio › Aviation** ([the keys](keys.md#airband-the-tower-and-its-neighbours))
+**Radio › Aviation** ([its page](listen/airband.md))
 
 | Key | Title | Preset | What's in it |
 |-----|-------|--------|--------------|
@@ -473,19 +473,19 @@ screen. No two views share a title, and none is called what its group is.
 |-----|-------|--------|--------------|
 | `1` | VHF channels | `listen_marine` | The kitchen radio on the maritime channels, opening on 16 |
 
-**Radio › Weather radio** ([the keys](keys.md#noaa-weather-radio-seven-channels-at-once))
+**Radio › Weather radio** ([its page](listen/noaa.md))
 
 | Key | Title | Preset | What's in it |
 |-----|-------|--------|--------------|
 | `1` | NOAA Weather Radio | `listen_noaa` | For the United States: the channel you hear and the transmitter it likely is · all seven channels at once, each with its level, how it moved, its last hour and its waterfall · a map of the transmitters round you, on a terminal of 180 columns or more · the alerts heard on any channel, each with its message to play again, a warning in force on top |
 
-**Radio › Shortwave** ([the keys](keys.md#shortwave-the-broadcasters))
+**Radio › Shortwave** ([its page](listen/shortwave.md))
 
 | Key | Title | Preset | What's in it |
 |-----|-------|--------|--------------|
 | `1` | Broadcasters | `listen_sw` | The broadcasting bands of your region · the station you hear · the clock · the band · the stations the EiBi schedule names, kept apart from what was heard |
 
-**Radio › Ham bands** ([the keys](keys.md#ham-bands-the-voices-on-sideband))
+**Radio › Ham bands** ([the voice screen](listen/ham.md))
 
 | Key | Title | Preset | What's in it |
 |-----|-------|--------|--------------|
@@ -493,7 +493,7 @@ screen. No two views share a title, and none is called what its group is.
 | `2` | 2 m FM | `listen_2m` | The kitchen radio on the 2 m simplex channels and repeaters, opening on your Region's calling frequency |
 | `3` | 70 cm FM | `listen_70cm` | The same on 70 cm |
 
-**Radio › Walkie-talkies** ([PMR446's keys](keys.md#pmr446-all-sixteen-channels-at-once))
+**Radio › Walkie-talkies** ([PMR446](listen/pmr446.md))
 
 | Key | Title | Preset | What's in it |
 |-----|-------|--------|--------------|
