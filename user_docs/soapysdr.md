@@ -127,7 +127,7 @@ Two things to know before you rely on it:
   The setup this was verified on ran 1 Msps over Wi-Fi that managed about
   1.8 MB/s. If the link falls behind, the drop counters say so, and here the
   culprit is the network rather than the USB cable: lower the rate first
-  ([more on drops](troubleshooting.md#samples-are-dropping)).
+  ([more on drops](troubleshooting/running.md#samples-are-dropping)).
 
 This works thanks to a user who owns this exact setup, found why it did not, and
 sent the fix. That is exactly how the grey rows are meant to turn green.

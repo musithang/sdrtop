@@ -124,7 +124,7 @@ from a Mini either.
 ## Installing the library
 
 `sh install.sh --airspy`, or your distribution's package from
-[Getting started](getting-started.md#what-you-need).
+[Installing sdrtop](install.md#what-you-need).
 
 The Airspy R2 needs libairspy with all required symbols (1.0.10 is what it was
 rehearsed with). Linux candidates are `libairspy.so.0` and `libairspy.so`.

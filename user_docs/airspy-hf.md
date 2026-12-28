@@ -219,7 +219,7 @@ front ends and rates would be guesses. Through SoapySDR they meet the same
 ## Installing the library
 
 `sh install.sh --airspyhf`, or your distribution's package from
-[Getting started](getting-started.md#what-you-need).
+[Installing sdrtop](install.md#what-you-need).
 
 The Airspy HF+ Discovery needs libairspyhf 1.6.8 or newer (1.8.1 is what it
 was rehearsed with). Linux candidates are `libairspyhf.so.0`,

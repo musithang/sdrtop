@@ -27,7 +27,7 @@ The display's light and colour are kept in the config's `[pager]` block.
 ## FT8
 
 **On [FT8](../radio-ft8.md)** (Radio › Digital modes › FT8, and the [FT8
-Lab](../radio-ft8.md#the-ft8-lab) under Lab) its keys work the moment the view
+Lab](../radio-ft8-lab.md) under Lab) its keys work the moment the view
 is on screen, no focus needed. Here `↑` `↓` choose a station rather than
 step the gain; pick a gain stage with `,` `.` and they move that stage again
 until you let it go (back to `chain`), which is how the first stage (the

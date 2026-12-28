@@ -379,7 +379,7 @@ same samples, which found two things to fix and one to be pleased about.
 - **Arch, from the AUR.** `sdrtop`, `sdrtop-bin` and `sdrtop-git`, packaged
   by Ateles, are in the install docs, with the Airspy and SoapySDR packages
   their optional dependencies leave out.
-  ([Getting started](user_docs/getting-started.md#on-arch-from-the-aur))
+  ([Getting started](user_docs/install.md#on-arch-from-the-aur))
 
 ### Changed
 

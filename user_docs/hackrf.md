@@ -31,7 +31,7 @@ concerned: everything on this page applies, diagnostics included.
 ## Installing the library
 
 `sh install.sh --hackrf`, or your distribution's package from
-[Getting started](getting-started.md#what-you-need).
+[Installing sdrtop](install.md#what-you-need).
 
 HackRF needs libhackrf 2023.01.1+ with all required symbols, including
 `hackrf_board_rev_read` and `hackrf_usb_api_version_read`. Linux candidates are

@@ -34,7 +34,7 @@ of making something up.
 ## Installing the library
 
 `sh install.sh --rtlsdr`, or your distribution's package from
-[Getting started](getting-started.md#what-you-need).
+[Installing sdrtop](install.md#what-you-need).
 
 RTL-SDR needs librtlsdr with all required symbols. Linux candidates are
 `librtlsdr.so.0`, `librtlsdr.so.2` and `librtlsdr.so`. Runtime packages include
