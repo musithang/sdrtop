@@ -1,0 +1,1799 @@
+# The API as released, a path to a line. promise.rs says what may change, and
+# MONAS_PROMISE_API=1 cargo test -p monasd api_promise adds what is new.
+GET /v1/adsb  object
+GET /v1/adsb.aircraft  list
+GET /v1/adsb.aircraft[]  object
+GET /v1/adsb.aircraft[].airspeed  reading
+GET /v1/adsb.aircraft[].airspeed.value  object
+GET /v1/adsb.aircraft[].airspeed.value.age_s  number
+GET /v1/adsb.aircraft[].airspeed.value.kind  string
+GET /v1/adsb.aircraft[].airspeed.value.knots  integer
+GET /v1/adsb.aircraft[].callsign  reading
+GET /v1/adsb.aircraft[].callsign.value  object
+GET /v1/adsb.aircraft[].callsign.value.age_s  number
+GET /v1/adsb.aircraft[].callsign.value.text  string
+GET /v1/adsb.aircraft[].climb  reading
+GET /v1/adsb.aircraft[].climb.value  object
+GET /v1/adsb.aircraft[].climb.value.age_s  number
+GET /v1/adsb.aircraft[].climb.value.feet_per_minute  integer
+GET /v1/adsb.aircraft[].climb.value.source  string
+GET /v1/adsb.aircraft[].closest  reading
+GET /v1/adsb.aircraft[].closest.value  object
+GET /v1/adsb.aircraft[].closest.value.basis  string
+GET /v1/adsb.aircraft[].closest.value.bearing_deg  number
+GET /v1/adsb.aircraft[].closest.value.distance_km  number
+GET /v1/adsb.aircraft[].closest.value.elevation_deg  number
+GET /v1/adsb.aircraft[].closest.value.in_s  number
+GET /v1/adsb.aircraft[].course  reading
+GET /v1/adsb.aircraft[].course.value  object
+GET /v1/adsb.aircraft[].course.value.age_s  number
+GET /v1/adsb.aircraft[].course.value.degrees  number
+GET /v1/adsb.aircraft[].frames  integer
+GET /v1/adsb.aircraft[].ground_speed  reading
+GET /v1/adsb.aircraft[].ground_speed.value  object
+GET /v1/adsb.aircraft[].ground_speed.value.age_s  number
+GET /v1/adsb.aircraft[].ground_speed.value.knots  number
+GET /v1/adsb.aircraft[].heard_s  number
+GET /v1/adsb.aircraft[].height  reading
+GET /v1/adsb.aircraft[].height.value  object
+GET /v1/adsb.aircraft[].height.value.age_s  number
+GET /v1/adsb.aircraft[].height.value.feet  integer
+GET /v1/adsb.aircraft[].height.value.source  string
+GET /v1/adsb.aircraft[].icao  string
+GET /v1/adsb.aircraft[].levels  list
+GET /v1/adsb.aircraft[].levels[]  object
+GET /v1/adsb.aircraft[].levels[].age_s  number
+GET /v1/adsb.aircraft[].levels[].contrast  number
+GET /v1/adsb.aircraft[].look  reading
+GET /v1/adsb.aircraft[].look.value  object
+GET /v1/adsb.aircraft[].look.value.bearing_deg  number
+GET /v1/adsb.aircraft[].look.value.distance_km  number
+GET /v1/adsb.aircraft[].look.value.elevation_deg  number
+GET /v1/adsb.aircraft[].path  list
+GET /v1/adsb.aircraft[].path[]  object
+GET /v1/adsb.aircraft[].path[].age_s  number
+GET /v1/adsb.aircraft[].path[].feet  integer or null
+GET /v1/adsb.aircraft[].path[].latitude_deg  number
+GET /v1/adsb.aircraft[].path[].longitude_deg  number
+GET /v1/adsb.aircraft[].position  reading
+GET /v1/adsb.aircraft[].position.value  object
+GET /v1/adsb.aircraft[].position.value.age_s  number
+GET /v1/adsb.aircraft[].position.value.fresh  boolean
+GET /v1/adsb.aircraft[].position.value.latitude_deg  number
+GET /v1/adsb.aircraft[].position.value.longitude_deg  number
+GET /v1/adsb.testimony  object
+GET /v1/adsb.testimony.absent  string or null
+GET /v1/adsb.testimony.at_unix_ms  integer or null
+GET /v1/adsb.testimony.feed_loss  boolean
+GET /v1/adsb.testimony.stale  boolean
+GET /v1/config  a route
+GET /v1/doppler  object
+GET /v1/doppler.carriers  list
+GET /v1/doppler.carriers[]  object
+GET /v1/doppler.carriers[].discarded  integer
+GET /v1/doppler.carriers[].hz  integer
+GET /v1/doppler.carriers[].refused  string or null
+GET /v1/doppler.carriers[].resolution_hz  number
+GET /v1/doppler.carriers[].rows  list
+GET /v1/doppler.carriers[].rows[]  object
+GET /v1/doppler.carriers[].rows[].at_unix_ms  integer
+GET /v1/doppler.carriers[].rows[].bin_hz  number
+GET /v1/doppler.carriers[].rows[].bins_db  list
+GET /v1/doppler.carriers[].rows[].bins_db[]  number
+GET /v1/doppler.carriers[].rows[].feed_loss  boolean
+GET /v1/doppler.carriers[].rows[].line  reading
+GET /v1/doppler.carriers[].rows[].line.value  object
+GET /v1/doppler.carriers[].rows[].line.value.hz  number
+GET /v1/doppler.carriers[].rows[].line.value.sigma_hz  number
+GET /v1/doppler.carriers[].rows[].seq  integer
+GET /v1/doppler.carriers[].rows[].snr_db  number or null
+GET /v1/doppler.carriers[].rows[].start_hz  number
+GET /v1/doppler.carriers[].rows[].window_s  number
+GET /v1/doppler.carriers[].span_hz  number
+GET /v1/doppler.differential  list
+GET /v1/doppler.differential[]  object
+GET /v1/doppler.differential[].at_unix_ms  integer
+GET /v1/doppler.differential[].fi_hz  integer
+GET /v1/doppler.differential[].line  reading
+GET /v1/doppler.differential[].line.value  object
+GET /v1/doppler.differential[].line.value.hz  number
+GET /v1/doppler.differential[].line.value.sigma_hz  number
+GET /v1/doppler.differential[].seq  integer
+GET /v1/doppler.differential_refused  string or null
+GET /v1/doppler.feed  object
+GET /v1/doppler.feed.blocks_in  integer
+GET /v1/doppler.feed.blocks_lost  integer
+GET /v1/doppler.feed.gaps  integer
+GET /v1/doppler.feed.load  number or null
+GET /v1/doppler.feed.refused  integer
+GET /v1/doppler.feed.refused_session  integer
+GET /v1/doppler.missed  integer
+GET /v1/doppler.relative_to  string
+GET /v1/doppler.testimony  object
+GET /v1/doppler.testimony.absent  string or null
+GET /v1/doppler.testimony.at_unix_ms  integer or null
+GET /v1/doppler.testimony.feed_loss  boolean
+GET /v1/doppler.testimony.stale  boolean
+GET /v1/events  a route
+GET /v1/floor  object
+GET /v1/floor.bin_hz  number
+GET /v1/floor.depth_db  number
+GET /v1/floor.dropped  integer
+GET /v1/floor.exposure_s  number
+GET /v1/floor.feed  object
+GET /v1/floor.feed.blocks_in  integer
+GET /v1/floor.feed.blocks_lost  integer
+GET /v1/floor.feed.gaps  integer
+GET /v1/floor.feed.load  number or null
+GET /v1/floor.feed.refused  integer
+GET /v1/floor.feed.refused_session  integer
+GET /v1/floor.frames  integer
+GET /v1/floor.grids  list
+GET /v1/floor.grids[]  object
+GET /v1/floor.grids[].chance  number
+GET /v1/floor.grids[].gaps  integer
+GET /v1/floor.grids[].members_hz  list
+GET /v1/floor.grids[].members_hz[]  number
+GET /v1/floor.grids[].offset_hz  number
+GET /v1/floor.grids[].spacing_hz  number
+GET /v1/floor.grids[].spacing_sigma_hz  number
+GET /v1/floor.grids[].span  object
+GET /v1/floor.grids[].span.from_hz  number
+GET /v1/floor.grids[].span.to_hz  number
+GET /v1/floor.last_restart  string or null
+GET /v1/floor.lines  list
+GET /v1/floor.lines[]  object
+GET /v1/floor.lines[].excess_db  number
+GET /v1/floor.lines[].excess_sigma_db  number
+GET /v1/floor.lines[].first_seen_s  number
+GET /v1/floor.lines[].grids  list
+GET /v1/floor.lines[].grids[]  integer
+GET /v1/floor.lines[].hz  number
+GET /v1/floor.lines[].hz_sigma  number
+GET /v1/floor.lines[].spread  number
+GET /v1/floor.lines[].spread_sigma  number
+GET /v1/floor.lines[].steadiness  reading
+GET /v1/floor.lines[].steadiness.value  string
+GET /v1/floor.lines[].width_bins  integer
+GET /v1/floor.lines_left_out  integer
+GET /v1/floor.overview  list
+GET /v1/floor.overview[]  object
+GET /v1/floor.overview[].chance  integer
+GET /v1/floor.overview[].from_hz  number
+GET /v1/floor.overview[].impulsive  integer
+GET /v1/floor.overview[].max_db  number
+GET /v1/floor.overview[].median_db  number
+GET /v1/floor.overview[].min_db  number
+GET /v1/floor.overview[].steady  integer
+GET /v1/floor.overview[].to_hz  number
+GET /v1/floor.relative_to  string
+GET /v1/floor.restarts  integer
+GET /v1/floor.span  object
+GET /v1/floor.span.from_hz  number
+GET /v1/floor.span.to_hz  number
+GET /v1/floor.testimony  object
+GET /v1/floor.testimony.absent  string or null
+GET /v1/floor.testimony.at_unix_ms  integer or null
+GET /v1/floor.testimony.feed_loss  boolean
+GET /v1/floor.testimony.stale  boolean
+GET /v1/floor.zoom  reading
+GET /v1/floor.zoom.value  object
+GET /v1/floor.zoom.value.bin_hz  number
+GET /v1/floor.zoom.value.excess_db  list
+GET /v1/floor.zoom.value.excess_db[]  number
+GET /v1/floor.zoom.value.from_hz  number
+GET /v1/floor.zoom.value.spread  list
+GET /v1/floor.zoom.value.spread[]  number
+GET /v1/ft8  object
+GET /v1/ft8.decodes  list
+GET /v1/ft8.decodes[]  object
+GET /v1/ft8.decodes[].band  string or null
+GET /v1/ft8.decodes[].bearing_deg  number or null
+GET /v1/ft8.decodes[].bits_repaired  integer
+GET /v1/ft8.decodes[].block  integer
+GET /v1/ft8.decodes[].clock  object or null
+GET /v1/ft8.decodes[].clock.decodes  integer
+GET /v1/ft8.decodes[].clock.median_dt_s  number
+GET /v1/ft8.decodes[].clock.spread_s  number
+GET /v1/ft8.decodes[].coherence  number
+GET /v1/ft8.decodes[].cycle_unix  number
+GET /v1/ft8.decodes[].dial_hz  integer
+GET /v1/ft8.decodes[].drift_hz  number
+GET /v1/ft8.decodes[].dt_s  number
+GET /v1/ft8.decodes[].floor_db_hz  number or null
+GET /v1/ft8.decodes[].for_me  boolean
+GET /v1/ft8.decodes[].from  string or null
+GET /v1/ft8.decodes[].held  boolean or null
+GET /v1/ft8.decodes[].km  number or null
+GET /v1/ft8.decodes[].lat  number or null
+GET /v1/ft8.decodes[].ldpc_iterations  integer
+GET /v1/ft8.decodes[].locator  string or null
+GET /v1/ft8.decodes[].lon  number or null
+GET /v1/ft8.decodes[].margin_min_db  number
+GET /v1/ft8.decodes[].message  string
+GET /v1/ft8.decodes[].n  integer
+GET /v1/ft8.decodes[].osd_order  integer or null
+GET /v1/ft8.decodes[].pass  integer
+GET /v1/ft8.decodes[].slot  string
+GET /v1/ft8.decodes[].snr_db  number
+GET /v1/ft8.decodes[].station_locator  string or null
+GET /v1/ft8.decodes[].sync_of_21  integer
+GET /v1/ft8.decodes[].to  list
+GET /v1/ft8.decodes[].to[]  string
+GET /v1/ft8.decodes[].tone_hz  number
+GET /v1/ft8.decodes[].tone_sigma_hz  number
+GET /v1/ft8.decodes[].unread  string or null
+GET /v1/ft8.note  string or null
+GET /v1/ft8.testimony  object
+GET /v1/ft8.testimony.absent  string or null
+GET /v1/ft8.testimony.at_unix_ms  integer or null
+GET /v1/ft8.testimony.feed_loss  boolean
+GET /v1/ft8.testimony.stale  boolean
+GET /v1/health  object
+GET /v1/health.feeds  object
+GET /v1/health.feeds.doppler  object
+GET /v1/health.feeds.doppler.refused  integer
+GET /v1/health.feeds.doppler.refused_session  integer
+GET /v1/health.feeds.floor  object
+GET /v1/health.feeds.floor.refused  integer
+GET /v1/health.feeds.floor.refused_session  integer
+GET /v1/health.feeds.ft8  object
+GET /v1/health.feeds.ft8.refused  integer
+GET /v1/health.feeds.ft8.refused_session  integer
+GET /v1/health.feeds.listen  object
+GET /v1/health.feeds.listen.refused  integer
+GET /v1/health.feeds.listen.refused_session  integer
+GET /v1/health.feeds.net  object
+GET /v1/health.feeds.net.refused  integer
+GET /v1/health.feeds.net.refused_session  integer
+GET /v1/health.feeds.pager  object
+GET /v1/health.feeds.pager.refused  integer
+GET /v1/health.feeds.pager.refused_session  integer
+GET /v1/health.feeds.spectrum  object
+GET /v1/health.feeds.spectrum.refused  integer
+GET /v1/health.feeds.spectrum.refused_session  integer
+GET /v1/health.frequency_hz  integer
+GET /v1/health.lost_samples  object
+GET /v1/health.lost_samples.all  integer
+GET /v1/health.lost_samples.driver  integer
+GET /v1/health.lost_samples.monas  integer
+GET /v1/health.process  object
+GET /v1/health.process.cpu_pct  number
+GET /v1/health.process.rss_mb  integer
+GET /v1/health.radio  string
+GET /v1/health.sample_rate_hz  number
+GET /v1/health.stale  boolean
+GET /v1/health.streaming  boolean
+GET /v1/health.view  string
+GET /v1/listen  object
+GET /v1/listen.blanked  reading
+GET /v1/listen.blanked.value  number
+GET /v1/listen.centre_hz  integer
+GET /v1/listen.denoise  boolean
+GET /v1/listen.feed  object
+GET /v1/listen.feed.blocks_in  integer
+GET /v1/listen.feed.blocks_lost  integer
+GET /v1/listen.feed.gaps  integer
+GET /v1/listen.feed.load  number or null
+GET /v1/listen.feed.refused  integer
+GET /v1/listen.feed.refused_session  integer
+GET /v1/listen.gain_db  reading
+GET /v1/listen.gain_db.value  number
+GET /v1/listen.level  reading
+GET /v1/listen.level.value  object
+GET /v1/listen.level.value.channel_dbfs  number
+GET /v1/listen.level.value.noise_dbfs  number
+GET /v1/listen.level.value.snr_db  number
+GET /v1/listen.muted  boolean
+GET /v1/listen.names  list
+GET /v1/listen.names[]  object
+GET /v1/listen.names[].age_s  number
+GET /v1/listen.names[].hz  integer
+GET /v1/listen.names[].ps  string
+GET /v1/listen.names[].pty  string or null
+GET /v1/listen.notched_hz  reading
+GET /v1/listen.notched_hz.value  list
+GET /v1/listen.notched_hz.value[]  number
+GET /v1/listen.output  object
+GET /v1/listen.output.clock  reading
+GET /v1/listen.output.clock.value  object
+GET /v1/listen.output.clock.value.ppm  number
+GET /v1/listen.output.clock.value.sigma_ppm  number
+GET /v1/listen.output.latency_s  reading
+GET /v1/listen.output.latency_s.value  number
+GET /v1/listen.output.overruns  integer
+GET /v1/listen.output.taken  boolean
+GET /v1/listen.output.underruns  integer
+GET /v1/listen.peak_dbfs  reading
+GET /v1/listen.peak_dbfs.value  number
+GET /v1/listen.pilot_hz  reading
+GET /v1/listen.pilot_hz.value  number
+GET /v1/listen.rds  reading
+GET /v1/listen.rds.value  object
+GET /v1/listen.rds.value.age_s  number
+GET /v1/listen.rds.value.aged  boolean
+GET /v1/listen.rds.value.pi  reading
+GET /v1/listen.rds.value.pi.value  string
+GET /v1/listen.rds.value.ps  reading
+GET /v1/listen.rds.value.ps.value  string
+GET /v1/listen.rds.value.ps_whole  boolean
+GET /v1/listen.rds.value.pty  reading
+GET /v1/listen.rds.value.pty.value  string
+GET /v1/listen.rds.value.rt  reading
+GET /v1/listen.rds.value.rt.value  string
+GET /v1/listen.rds.value.rt_whole  boolean
+GET /v1/listen.rds.value.sync  boolean
+GET /v1/listen.sinks  list
+GET /v1/listen.sinks[]  object
+GET /v1/listen.sinks[].playing_on  reading
+GET /v1/listen.sinks[].playing_on.value  string
+GET /v1/listen.sinks[].sink  string
+GET /v1/listen.sound_spectrum  reading
+GET /v1/listen.sound_spectrum.value  object
+GET /v1/listen.sound_spectrum.value.column_s  number
+GET /v1/listen.sound_spectrum.value.columns  list
+GET /v1/listen.sound_spectrum.value.columns[]  list
+GET /v1/listen.sound_spectrum.value.columns[][]  number
+GET /v1/listen.sound_spectrum.value.edges_hz  list
+GET /v1/listen.sound_spectrum.value.edges_hz[]  number
+GET /v1/listen.squelch  reading
+GET /v1/listen.squelch.value  object
+GET /v1/listen.squelch.value.open  boolean
+GET /v1/listen.squelch.value.setting  object
+GET /v1/listen.squelch.value.setting{by=off}  a kind
+GET /v1/listen.squelch.value.setting{by=snr}  a kind
+GET /v1/listen.squelch.value.setting{by=snr}.db  number
+GET /v1/listen.squelch.value.setting{by=tone}  a kind
+GET /v1/listen.squelch.value.setting{by=tone}.hz  number
+GET /v1/listen.squelch.value.why  string
+GET /v1/listen.stereo  reading
+GET /v1/listen.stereo.value  boolean
+GET /v1/listen.sync  reading
+GET /v1/listen.sync.value  object
+GET /v1/listen.sync.value.locked  boolean
+GET /v1/listen.sync.value.offset_hz  number
+GET /v1/listen.sync.value.upper_share  number or null
+GET /v1/listen.testimony  object
+GET /v1/listen.testimony.absent  string or null
+GET /v1/listen.testimony.at_unix_ms  integer or null
+GET /v1/listen.testimony.feed_loss  boolean
+GET /v1/listen.testimony.stale  boolean
+GET /v1/listen.tone_hz  reading
+GET /v1/listen.tone_hz.value  number
+GET /v1/listen.tuned  reading
+GET /v1/listen.tuned.value  object
+GET /v1/listen.tuned.value.bandwidth_hz  number
+GET /v1/listen.tuned.value.deemphasis_us  integer
+GET /v1/listen.tuned.value.hz  integer
+GET /v1/listen.tuned.value.mode  string
+GET /v1/listen.tuned.value.mode = am  a value
+GET /v1/listen.tuned.value.mode = cw  a value
+GET /v1/listen.tuned.value.mode = lsb  a value
+GET /v1/listen.tuned.value.mode = nfm  a value
+GET /v1/listen.tuned.value.mode = sam  a value
+GET /v1/listen.tuned.value.mode = usb  a value
+GET /v1/listen.tuned.value.mode = wfm  a value
+GET /v1/listen.tuned.value.offset_hz  integer
+GET /v1/listen.volume  number
+GET /v1/listen/airband  object
+GET /v1/listen/airband.airport  reading
+GET /v1/listen/airband.airport.value  object
+GET /v1/listen/airband.airport.value.ident  string
+GET /v1/listen/airband.airport.value.name  string
+GET /v1/listen/airband.airports  reading
+GET /v1/listen/airband.airports.value  list
+GET /v1/listen/airband.airports.value[]  object
+GET /v1/listen/airband.airports.value[].bearing_deg  number
+GET /v1/listen/airband.airports.value[].ident  string
+GET /v1/listen/airband.airports.value[].km  number
+GET /v1/listen/airband.airports.value[].name  string
+GET /v1/listen/airband.airports.value[].watched  boolean
+GET /v1/listen/airband.airports_within  integer or null
+GET /v1/listen/airband.desk  list
+GET /v1/listen/airband.desk[]  object
+GET /v1/listen/airband.desk[].channel  reading
+GET /v1/listen/airband.desk[].channel.value  object
+GET /v1/listen/airband.desk[].channel.value.hz  integer
+GET /v1/listen/airband.desk[].channel.value.name  string
+GET /v1/listen/airband.desk[].description  string
+GET /v1/listen/airband.desk[].inside  boolean
+GET /v1/listen/airband.desk[].kind  string
+GET /v1/listen/airband.desk[].last_heard_s  reading
+GET /v1/listen/airband.desk[].last_heard_s.value  number
+GET /v1/listen/airband.desk[].listed_mhz  number
+GET /v1/listen/airband.desk[].listened  boolean
+GET /v1/listen/airband.desk[].open  boolean
+GET /v1/listen/airband.desk[].passed_by  string or null
+GET /v1/listen/airband.desk[].snr_db  reading
+GET /v1/listen/airband.desk[].snr_db.value  number
+GET /v1/listen/airband.desk[].weight  integer
+GET /v1/listen/airband.follow  string
+GET /v1/listen/airband.follow = follow  a value
+GET /v1/listen/airband.follow = lock  a value
+GET /v1/listen/airband.hold_left_s  number or null
+GET /v1/listen/airband.listening  reading
+GET /v1/listen/airband.listening.value  object
+GET /v1/listen/airband.listening.value.hz  integer
+GET /v1/listen/airband.listening.value.kind  reading
+GET /v1/listen/airband.listening.value.kind.value  string
+GET /v1/listen/airband.listening.value.snr_db  reading
+GET /v1/listen/airband.listening.value.snr_db.value  number
+GET /v1/listen/airband.listening.value.talking_for_s  reading
+GET /v1/listen/airband.listening.value.talking_for_s.value  number
+GET /v1/listen/airband.outside_window  string or null
+GET /v1/listen/airband.overs  list
+GET /v1/listen/airband.overs[]  object
+GET /v1/listen/airband.overs[].began_ago_s  number
+GET /v1/listen/airband.overs[].began_unix_ms  integer
+GET /v1/listen/airband.overs[].channel  integer
+GET /v1/listen/airband.overs[].desk  string
+GET /v1/listen/airband.overs[].ended_ago_s  number or null
+GET /v1/listen/airband.overs[].gap  boolean
+GET /v1/listen/airband.overs[].heard  boolean
+GET /v1/listen/airband.overs[].hz  integer
+GET /v1/listen/airband.overs[].id  integer
+GET /v1/listen/airband.overs[].kind  string
+GET /v1/listen/airband.overs[].length_s  number
+GET /v1/listen/airband.overs[].peak_db  number
+GET /v1/listen/airband.overs[].playing  boolean
+GET /v1/listen/airband.overs[].sound_s  number
+GET /v1/listen/airband.own_mhz  number or null
+GET /v1/listen/airband.playback  reading
+GET /v1/listen/airband.playback.value  object
+GET /v1/listen/airband.playback.value.back  integer
+GET /v1/listen/airband.playback.value.hz  integer
+GET /v1/listen/airband.playback.value.id  integer
+GET /v1/listen/airband.playback.value.kind  string
+GET /v1/listen/airband.playback.value.length_s  number
+GET /v1/listen/airband.playback.value.missed_s  number
+GET /v1/listen/airband.playback.value.played_s  number
+GET /v1/listen/airband.reach_km  number
+GET /v1/listen/airband.remembered_since_unix_ms  integer or null
+GET /v1/listen/airband.source  object
+GET /v1/listen/airband.source.fetched  string
+GET /v1/listen/airband.source.name  string
+GET /v1/listen/airband.spectrum  reading
+GET /v1/listen/airband.spectrum.value  object
+GET /v1/listen/airband.spectrum.value.dbfs  list
+GET /v1/listen/airband.spectrum.value.dbfs[]  number
+GET /v1/listen/airband.spectrum.value.floor_dbfs  number
+GET /v1/listen/airband.spectrum.value.hi_hz  number
+GET /v1/listen/airband.spectrum.value.lo_hz  number
+GET /v1/listen/airband.testimony  object
+GET /v1/listen/airband.testimony.absent  string or null
+GET /v1/listen/airband.testimony.at_unix_ms  integer or null
+GET /v1/listen/airband.testimony.feed_loss  boolean
+GET /v1/listen/airband.testimony.stale  boolean
+GET /v1/listen/airband.window  reading
+GET /v1/listen/airband.window.value  object
+GET /v1/listen/airband.window.value.centre_hz  integer
+GET /v1/listen/airband.window.value.hi_hz  number
+GET /v1/listen/airband.window.value.lo_hz  number
+GET /v1/listen/ham  object
+GET /v1/listen/ham.band  reading
+GET /v1/listen/ham.band.value  string
+GET /v1/listen/ham.bands  list
+GET /v1/listen/ham.bands[]  object
+GET /v1/listen/ham.bands[].current  boolean
+GET /v1/listen/ham.bands[].id  string
+GET /v1/listen/ham.bands[].scan  object or null
+GET /v1/listen/ham.bands[].scan.done  boolean
+GET /v1/listen/ham.bands[].scan.now  boolean
+GET /v1/listen/ham.bands[].scan.voices  integer or null
+GET /v1/listen/ham.bands[].sideband  string
+GET /v1/listen/ham.bands[].title  string
+GET /v1/listen/ham.bands[].tunable  reading
+GET /v1/listen/ham.bands[].tunable.value  boolean
+GET /v1/listen/ham.bands[].visit  reading
+GET /v1/listen/ham.bands[].visit.value  object
+GET /v1/listen/ham.bands[].visit.value.ago_s  number
+GET /v1/listen/ham.bands[].visit.value.voices  integer
+GET /v1/listen/ham.beacons  reading
+GET /v1/listen/ham.beacons.value  object
+GET /v1/listen/ham.beacons.value.clock_off_s  reading
+GET /v1/listen/ham.beacons.value.clock_off_s.value  number
+GET /v1/listen/ham.beacons.value.freq_hz  integer
+GET /v1/listen/ham.beacons.value.left_s  number
+GET /v1/listen/ham.beacons.value.rows  list
+GET /v1/listen/ham.beacons.value.rows[]  object
+GET /v1/listen/ham.beacons.value.rows[].call  string
+GET /v1/listen/ham.beacons.value.rows[].dashes  reading
+GET /v1/listen/ham.beacons.value.rows[].dashes.value  list
+GET /v1/listen/ham.beacons.value.rows[].dashes.value[]  boolean
+GET /v1/listen/ham.beacons.value.rows[].place  string
+GET /v1/listen/ham.beacons.value.rows[].sending  boolean
+GET /v1/listen/ham.beacons.value.sending  integer
+GET /v1/listen/ham.clock  object
+GET /v1/listen/ham.clock.day  reading
+GET /v1/listen/ham.clock.day.value  boolean
+GET /v1/listen/ham.clock.local_offset_s  reading
+GET /v1/listen/ham.clock.local_offset_s.value  integer
+GET /v1/listen/ham.clock.sun_alt_deg  reading
+GET /v1/listen/ham.clock.sun_alt_deg.value  number
+GET /v1/listen/ham.clock.utc_unix_s  integer
+GET /v1/listen/ham.now  reading
+GET /v1/listen/ham.now.value  object
+GET /v1/listen/ham.now.value.hz  integer
+GET /v1/listen/ham.now.value.level_every_s  number
+GET /v1/listen/ham.now.value.on_air_s  reading
+GET /v1/listen/ham.now.value.on_air_s.value  number
+GET /v1/listen/ham.now.value.overs  list
+GET /v1/listen/ham.now.value.overs[]  object
+GET /v1/listen/ham.now.value.overs[].began_ago_s  number
+GET /v1/listen/ham.now.value.overs[].length_s  number
+GET /v1/listen/ham.now.value.overs[].peak_db  number
+GET /v1/listen/ham.now.value.playing  reading
+GET /v1/listen/ham.now.value.playing.value  object
+GET /v1/listen/ham.now.value.playing.value.from_ago_s  number or null
+GET /v1/listen/ham.now.value.playing.value.length_s  number
+GET /v1/listen/ham.now.value.playing.value.missed_s  number
+GET /v1/listen/ham.now.value.playing.value.played_s  number
+GET /v1/listen/ham.now.value.playing.value.what  string
+GET /v1/listen/ham.now.value.sideband  string
+GET /v1/listen/ham.now.value.snr_db  reading
+GET /v1/listen/ham.now.value.snr_db.value  number
+GET /v1/listen/ham.now.value.two_minutes  list
+GET /v1/listen/ham.now.value.two_minutes[]  number
+GET /v1/listen/ham.now.value.width_hz  number
+GET /v1/listen/ham.place  reading
+GET /v1/listen/ham.place.value  object
+GET /v1/listen/ham.place.value.lat  number
+GET /v1/listen/ham.place.value.lon  number
+GET /v1/listen/ham.place.value.plan  string
+GET /v1/listen/ham.place.value.region  integer
+GET /v1/listen/ham.segment  reading
+GET /v1/listen/ham.segment.value  object
+GET /v1/listen/ham.segment.value.every_region  boolean
+GET /v1/listen/ham.segment.value.hi_hz  integer
+GET /v1/listen/ham.segment.value.lo_hz  integer
+GET /v1/listen/ham.segment.value.marks  list
+GET /v1/listen/ham.segment.value.marks[]  object
+GET /v1/listen/ham.segment.value.marks[].hz  integer
+GET /v1/listen/ham.segment.value.marks[].kind  string
+GET /v1/listen/ham.segment.value.marks[].name  string
+GET /v1/listen/ham.segment.value.window  reading
+GET /v1/listen/ham.segment.value.window.value  object
+GET /v1/listen/ham.segment.value.window.value.hi_hz  number
+GET /v1/listen/ham.segment.value.window.value.lo_hz  number
+GET /v1/listen/ham.segment.value.words  string
+GET /v1/listen/ham.testimony  object
+GET /v1/listen/ham.testimony.absent  string or null
+GET /v1/listen/ham.testimony.at_unix_ms  integer or null
+GET /v1/listen/ham.testimony.feed_loss  boolean
+GET /v1/listen/ham.testimony.stale  boolean
+GET /v1/listen/ham.voices  list
+GET /v1/listen/ham.voices[]  object
+GET /v1/listen/ham.voices[].carrier_hz  number
+GET /v1/listen/ham.voices[].kind  string
+GET /v1/listen/ham.voices[].last_ago_s  number
+GET /v1/listen/ham.voices[].listened  boolean
+GET /v1/listen/ham.voices[].mark  string or null
+GET /v1/listen/ham.voices[].new  boolean
+GET /v1/listen/ham.voices[].on_air_s  number
+GET /v1/listen/ham.voices[].snr_db  number
+GET /v1/listen/noaa  object
+GET /v1/listen/noaa.alerts  list
+GET /v1/listen/noaa.alerts[]  object
+GET /v1/listen/noaa.alerts[].header  reading
+GET /v1/listen/noaa.alerts[].header.value  object
+GET /v1/listen/noaa.alerts[].header.value.event  string
+GET /v1/listen/noaa.alerts[].header.value.holds_until_unix_ms  reading
+GET /v1/listen/noaa.alerts[].header.value.holds_until_unix_ms.value  integer
+GET /v1/listen/noaa.alerts[].header.value.issued_unix_ms  reading
+GET /v1/listen/noaa.alerts[].header.value.issued_unix_ms.value  integer
+GET /v1/listen/noaa.alerts[].header.value.kind  reading
+GET /v1/listen/noaa.alerts[].header.value.kind.value  string
+GET /v1/listen/noaa.alerts[].header.value.name  reading
+GET /v1/listen/noaa.alerts[].header.value.name.value  string
+GET /v1/listen/noaa.alerts[].header.value.originator  reading
+GET /v1/listen/noaa.alerts[].header.value.originator.value  string
+GET /v1/listen/noaa.alerts[].header.value.places  list
+GET /v1/listen/noaa.alerts[].header.value.places[]  object
+GET /v1/listen/noaa.alerts[].header.value.places[].code  string
+GET /v1/listen/noaa.alerts[].header.value.places[].county  reading
+GET /v1/listen/noaa.alerts[].header.value.places[].county.value  string
+GET /v1/listen/noaa.alerts[].header.value.places[].part  reading
+GET /v1/listen/noaa.alerts[].header.value.places[].part.value  string
+GET /v1/listen/noaa.alerts[].header.value.places[].state  reading
+GET /v1/listen/noaa.alerts[].header.value.places[].state.value  string
+GET /v1/listen/noaa.alerts[].header.value.sender  string
+GET /v1/listen/noaa.alerts[].header.value.text  string
+GET /v1/listen/noaa.alerts[].heard_unix_ms  integer
+GET /v1/listen/noaa.alerts[].on  list
+GET /v1/listen/noaa.alerts[].on[]  object
+GET /v1/listen/noaa.alerts[].on[].agreed  reading
+GET /v1/listen/noaa.alerts[].on[].agreed.value  integer
+GET /v1/listen/noaa.alerts[].on[].copies  integer
+GET /v1/listen/noaa.alerts[].on[].decision_db  reading
+GET /v1/listen/noaa.alerts[].on[].decision_db.value  number
+GET /v1/listen/noaa.alerts[].on[].end  string
+GET /v1/listen/noaa.alerts[].on[].gap  boolean
+GET /v1/listen/noaa.alerts[].on[].id  integer
+GET /v1/listen/noaa.alerts[].on[].number  integer
+GET /v1/listen/noaa.alerts[].on[].playing  boolean
+GET /v1/listen/noaa.alerts[].on[].sound_s  number
+GET /v1/listen/noaa.channels  list
+GET /v1/listen/noaa.channels[]  object
+GET /v1/listen/noaa.channels[].change_db  reading
+GET /v1/listen/noaa.channels[].change_db.value  number
+GET /v1/listen/noaa.channels[].hz  integer
+GET /v1/listen/noaa.channels[].level_db  reading
+GET /v1/listen/noaa.channels[].level_db.value  number
+GET /v1/listen/noaa.channels[].likely  reading
+GET /v1/listen/noaa.channels[].likely.value  object
+GET /v1/listen/noaa.channels[].likely.value.bearing_deg  number
+GET /v1/listen/noaa.channels[].likely.value.call  string
+GET /v1/listen/noaa.channels[].likely.value.counties  list
+GET /v1/listen/noaa.channels[].likely.value.counties[]  string
+GET /v1/listen/noaa.channels[].likely.value.km  number
+GET /v1/listen/noaa.channels[].likely.value.site  string
+GET /v1/listen/noaa.channels[].likely.value.state  string
+GET /v1/listen/noaa.channels[].likely.value.watts  number
+GET /v1/listen/noaa.channels[].minutes_db  list
+GET /v1/listen/noaa.channels[].minutes_db[]  number or null
+GET /v1/listen/noaa.channels[].number  integer
+GET /v1/listen/noaa.listed  reading
+GET /v1/listen/noaa.listed.value  list
+GET /v1/listen/noaa.listed.value[]  object
+GET /v1/listen/noaa.listed.value[].bearing_deg  number
+GET /v1/listen/noaa.listed.value[].call  string
+GET /v1/listen/noaa.listed.value[].km  number
+GET /v1/listen/noaa.listed.value[].number  integer
+GET /v1/listen/noaa.listened  reading
+GET /v1/listen/noaa.listened.value  integer
+GET /v1/listen/noaa.listing  string
+GET /v1/listen/noaa.listing_fetched  string
+GET /v1/listen/noaa.strongest  reading
+GET /v1/listen/noaa.strongest.value  integer
+GET /v1/listen/noaa.testimony  object
+GET /v1/listen/noaa.testimony.absent  string or null
+GET /v1/listen/noaa.testimony.at_unix_ms  integer or null
+GET /v1/listen/noaa.testimony.feed_loss  boolean
+GET /v1/listen/noaa.testimony.stale  boolean
+GET /v1/listen/shortwave  object
+GET /v1/listen/shortwave.band  reading
+GET /v1/listen/shortwave.band.value  string
+GET /v1/listen/shortwave.bands  list
+GET /v1/listen/shortwave.bands[]  object
+GET /v1/listen/shortwave.bands[].allocation  reading
+GET /v1/listen/shortwave.bands[].allocation.value  object
+GET /v1/listen/shortwave.bands[].allocation.value.hi_khz  integer
+GET /v1/listen/shortwave.bands[].allocation.value.lo_khz  integer
+GET /v1/listen/shortwave.bands[].allocation.value.tropics_only  boolean
+GET /v1/listen/shortwave.bands[].current  boolean
+GET /v1/listen/shortwave.bands[].hi_khz  integer
+GET /v1/listen/shortwave.bands[].id  string
+GET /v1/listen/shortwave.bands[].lo_khz  integer
+GET /v1/listen/shortwave.bands[].metres  integer
+GET /v1/listen/shortwave.bands[].regions  list
+GET /v1/listen/shortwave.bands[].regions[]  integer
+GET /v1/listen/shortwave.bands[].scheduled  integer
+GET /v1/listen/shortwave.bands[].tropical_band  boolean
+GET /v1/listen/shortwave.bands[].visit  reading
+GET /v1/listen/shortwave.bands[].visit.value  object
+GET /v1/listen/shortwave.bands[].visit.value.ago_s  number
+GET /v1/listen/shortwave.bands[].visit.value.heard  integer
+GET /v1/listen/shortwave.clock  object
+GET /v1/listen/shortwave.clock.fetched  string
+GET /v1/listen/shortwave.clock.in_season  boolean
+GET /v1/listen/shortwave.clock.local_offset_s  reading
+GET /v1/listen/shortwave.clock.local_offset_s.value  integer
+GET /v1/listen/shortwave.clock.now_season  string
+GET /v1/listen/shortwave.clock.season  string
+GET /v1/listen/shortwave.clock.season_words  string
+GET /v1/listen/shortwave.clock.sun_alt_deg  reading
+GET /v1/listen/shortwave.clock.sun_alt_deg.value  number
+GET /v1/listen/shortwave.clock.to_hour_s  integer
+GET /v1/listen/shortwave.clock.utc_unix_s  integer
+GET /v1/listen/shortwave.now  reading
+GET /v1/listen/shortwave.now.value  object
+GET /v1/listen/shortwave.now.value.heard  reading
+GET /v1/listen/shortwave.now.value.heard.value  number
+GET /v1/listen/shortwave.now.value.khz  number
+GET /v1/listen/shortwave.now.value.minute  list
+GET /v1/listen/shortwave.now.value.minute[]  number
+GET /v1/listen/shortwave.now.value.mode  string
+GET /v1/listen/shortwave.now.value.scheduled  list
+GET /v1/listen/shortwave.now.value.scheduled[]  object
+GET /v1/listen/shortwave.now.value.scheduled[].aimed  boolean
+GET /v1/listen/shortwave.now.value.scheduled[].country  string
+GET /v1/listen/shortwave.now.value.scheduled[].end_utc_min  integer
+GET /v1/listen/shortwave.now.value.scheduled[].language  string
+GET /v1/listen/shortwave.now.value.scheduled[].left_s  number
+GET /v1/listen/shortwave.now.value.scheduled[].site  reading
+GET /v1/listen/shortwave.now.value.scheduled[].site.value  object
+GET /v1/listen/shortwave.now.value.scheduled[].site.value.country  string
+GET /v1/listen/shortwave.now.value.scheduled[].site.value.name  string
+GET /v1/listen/shortwave.now.value.scheduled[].site.value.path  reading
+GET /v1/listen/shortwave.now.value.scheduled[].site.value.path.value  object
+GET /v1/listen/shortwave.now.value.scheduled[].site.value.path.value.bearing_deg  number
+GET /v1/listen/shortwave.now.value.scheduled[].site.value.path.value.compass  string
+GET /v1/listen/shortwave.now.value.scheduled[].site.value.path.value.dark  boolean
+GET /v1/listen/shortwave.now.value.scheduled[].site.value.path.value.km  number
+GET /v1/listen/shortwave.now.value.scheduled[].site.value.path.value.midpoint_sun_deg  number
+GET /v1/listen/shortwave.now.value.scheduled[].start_utc_min  integer
+GET /v1/listen/shortwave.now.value.scheduled[].station  string
+GET /v1/listen/shortwave.now.value.scheduled[].target  string
+GET /v1/listen/shortwave.now.value.scheduled[].target_words  reading
+GET /v1/listen/shortwave.now.value.scheduled[].target_words.value  string
+GET /v1/listen/shortwave.now.value.sync  reading
+GET /v1/listen/shortwave.now.value.sync.value  object
+GET /v1/listen/shortwave.now.value.sync.value.locked  boolean
+GET /v1/listen/shortwave.now.value.sync.value.offset_hz  number
+GET /v1/listen/shortwave.now.value.sync.value.upper_share  number or null
+GET /v1/listen/shortwave.now.value.width_hz  number
+GET /v1/listen/shortwave.place  reading
+GET /v1/listen/shortwave.place.value  object
+GET /v1/listen/shortwave.place.value.lat  number
+GET /v1/listen/shortwave.place.value.lon  number
+GET /v1/listen/shortwave.place.value.region  integer
+GET /v1/listen/shortwave.place.value.tropical  boolean
+GET /v1/listen/shortwave.stations  list
+GET /v1/listen/shortwave.stations[]  object
+GET /v1/listen/shortwave.stations[].aimed  boolean
+GET /v1/listen/shortwave.stations[].heard  reading
+GET /v1/listen/shortwave.stations[].heard.value  number
+GET /v1/listen/shortwave.stations[].khz  integer
+GET /v1/listen/shortwave.stations[].listened  boolean
+GET /v1/listen/shortwave.stations[].scheduled  list
+GET /v1/listen/shortwave.stations[].scheduled[]  object
+GET /v1/listen/shortwave.stations[].scheduled[].aimed  boolean
+GET /v1/listen/shortwave.stations[].scheduled[].country  string
+GET /v1/listen/shortwave.stations[].scheduled[].end_utc_min  integer
+GET /v1/listen/shortwave.stations[].scheduled[].language  string
+GET /v1/listen/shortwave.stations[].scheduled[].left_s  number
+GET /v1/listen/shortwave.stations[].scheduled[].site  reading
+GET /v1/listen/shortwave.stations[].scheduled[].site.value  object
+GET /v1/listen/shortwave.stations[].scheduled[].site.value.country  string
+GET /v1/listen/shortwave.stations[].scheduled[].site.value.name  string
+GET /v1/listen/shortwave.stations[].scheduled[].site.value.path  reading
+GET /v1/listen/shortwave.stations[].scheduled[].site.value.path.value  object
+GET /v1/listen/shortwave.stations[].scheduled[].site.value.path.value.bearing_deg  number
+GET /v1/listen/shortwave.stations[].scheduled[].site.value.path.value.compass  string
+GET /v1/listen/shortwave.stations[].scheduled[].site.value.path.value.dark  boolean
+GET /v1/listen/shortwave.stations[].scheduled[].site.value.path.value.km  number
+GET /v1/listen/shortwave.stations[].scheduled[].site.value.path.value.midpoint_sun_deg  number
+GET /v1/listen/shortwave.stations[].scheduled[].start_utc_min  integer
+GET /v1/listen/shortwave.stations[].scheduled[].station  string
+GET /v1/listen/shortwave.stations[].scheduled[].target  string
+GET /v1/listen/shortwave.stations[].scheduled[].target_words  reading
+GET /v1/listen/shortwave.stations[].scheduled[].target_words.value  string
+GET /v1/listen/shortwave.testimony  object
+GET /v1/listen/shortwave.testimony.absent  string or null
+GET /v1/listen/shortwave.testimony.at_unix_ms  integer or null
+GET /v1/listen/shortwave.testimony.feed_loss  boolean
+GET /v1/listen/shortwave.testimony.stale  boolean
+GET /v1/listen/watch  object
+GET /v1/listen/watch.band  reading
+GET /v1/listen/watch.band.value  string
+GET /v1/listen/watch.calls  list
+GET /v1/listen/watch.calls[]  object
+GET /v1/listen/watch.calls[].began_unix_ms  integer
+GET /v1/listen/watch.calls[].channel  integer
+GET /v1/listen/watch.calls[].code  reading
+GET /v1/listen/watch.calls[].code.value  object
+GET /v1/listen/watch.calls[].code.value.hz  number
+GET /v1/listen/watch.calls[].code.value.number  integer or null
+GET /v1/listen/watch.calls[].gap  boolean
+GET /v1/listen/watch.calls[].heard  boolean
+GET /v1/listen/watch.calls[].length_s  number
+GET /v1/listen/watch.calls[].live  boolean
+GET /v1/listen/watch.calls[].overs  integer
+GET /v1/listen/watch.calls[].peak_db  number
+GET /v1/listen/watch.calls[].skipped  boolean
+GET /v1/listen/watch.calls[].spans  list
+GET /v1/listen/watch.calls[].spans[]  object
+GET /v1/listen/watch.calls[].spans[].began_ago_s  number
+GET /v1/listen/watch.calls[].spans[].ended_ago_s  number or null
+GET /v1/listen/watch.calls[].spans[].heard  boolean
+GET /v1/listen/watch.calls[].spans[].peak_db  number
+GET /v1/listen/watch.channels  list
+GET /v1/listen/watch.channels[]  object
+GET /v1/listen/watch.channels[].calls  integer
+GET /v1/listen/watch.channels[].code  reading
+GET /v1/listen/watch.channels[].code.value  object
+GET /v1/listen/watch.channels[].code.value.hz  number
+GET /v1/listen/watch.channels[].code.value.number  integer or null
+GET /v1/listen/watch.channels[].hz  integer
+GET /v1/listen/watch.channels[].last_heard_s  reading
+GET /v1/listen/watch.channels[].last_heard_s.value  number
+GET /v1/listen/watch.channels[].number  integer
+GET /v1/listen/watch.channels[].open  boolean
+GET /v1/listen/watch.channels[].skipped  boolean
+GET /v1/listen/watch.channels[].snr_db  reading
+GET /v1/listen/watch.channels[].snr_db.value  number
+GET /v1/listen/watch.follow  string
+GET /v1/listen/watch.follow = follow  a value
+GET /v1/listen/watch.follow = lock  a value
+GET /v1/listen/watch.hold_left_s  number or null
+GET /v1/listen/watch.listened  reading
+GET /v1/listen/watch.listened.value  integer
+GET /v1/listen/watch.lit_at_default  boolean
+GET /v1/listen/watch.open_db  number
+GET /v1/listen/watch.outside_window  boolean
+GET /v1/listen/watch.since_unix_ms  integer or null
+GET /v1/listen/watch.spectrum  reading
+GET /v1/listen/watch.spectrum.value  object
+GET /v1/listen/watch.spectrum.value.dbfs  list
+GET /v1/listen/watch.spectrum.value.dbfs[]  number
+GET /v1/listen/watch.spectrum.value.floor_dbfs  number
+GET /v1/listen/watch.spectrum.value.hi_hz  number
+GET /v1/listen/watch.spectrum.value.history  list
+GET /v1/listen/watch.spectrum.value.history[]  list
+GET /v1/listen/watch.spectrum.value.history[][]  number
+GET /v1/listen/watch.spectrum.value.lo_hz  number
+GET /v1/listen/watch.spectrum.value.row_s  number
+GET /v1/listen/watch.testimony  object
+GET /v1/listen/watch.testimony.absent  string or null
+GET /v1/listen/watch.testimony.at_unix_ms  integer or null
+GET /v1/listen/watch.testimony.feed_loss  boolean
+GET /v1/listen/watch.testimony.stale  boolean
+GET /v1/net/band  object
+GET /v1/net/band.testimony  object
+GET /v1/net/band.testimony.absent  string or null
+GET /v1/net/band.testimony.at_unix_ms  integer or null
+GET /v1/net/band.testimony.feed_loss  boolean
+GET /v1/net/band.testimony.stale  boolean
+GET /v1/net/band.value  object
+GET /v1/net/band.value.cells  list
+GET /v1/net/band.value.cells[]  object
+GET /v1/net/band.value.cells[].coverage_pct  number or null
+GET /v1/net/band.value.cells[].duty_pct  number or null
+GET /v1/net/band.value.cells[].duty_sigma_pct  number or null
+GET /v1/net/band.value.cells[].mean_dbfs  number or null
+GET /v1/net/band.value.cells[].mhz  number
+GET /v1/net/band.value.cells[].observed  boolean
+GET /v1/net/band.value.cells[].peak_dbfs  number or null
+GET /v1/net/band.value.cells[].windows  integer
+GET /v1/net/band.value.noise_dbfs  number or null
+GET /v1/net/band.value.window_s  number
+GET /v1/net/ble  object
+GET /v1/net/ble.note  string or null
+GET /v1/net/ble.packets  list
+GET /v1/net/ble.packets[]  object
+GET /v1/net/ble.packets[].address  string or null
+GET /v1/net/ble.packets[].address_kind  string or null
+GET /v1/net/ble.packets[].advertised  object
+GET /v1/net/ble.packets[].advertised.company  string or null
+GET /v1/net/ble.packets[].advertised.company_id  integer or null
+GET /v1/net/ble.packets[].advertised.flags  list
+GET /v1/net/ble.packets[].advertised.flags[]  string
+GET /v1/net/ble.packets[].advertised.malformed  string or null
+GET /v1/net/ble.packets[].advertised.mfr_data  list
+GET /v1/net/ble.packets[].advertised.mfr_data[]  string
+GET /v1/net/ble.packets[].advertised.name  string or null
+GET /v1/net/ble.packets[].advertised.name_complete  boolean or null
+GET /v1/net/ble.packets[].advertised.other_ad  list
+GET /v1/net/ble.packets[].advertised.other_ad[]  string
+GET /v1/net/ble.packets[].advertised.service_data  list
+GET /v1/net/ble.packets[].advertised.service_data[]  string
+GET /v1/net/ble.packets[].advertised.services  list
+GET /v1/net/ble.packets[].advertised.services[]  string
+GET /v1/net/ble.packets[].advertised.tx_power_dbm  integer or null
+GET /v1/net/ble.packets[].age_s  integer
+GET /v1/net/ble.packets[].aux  string or null
+GET /v1/net/ble.packets[].cfo_khz  object or null
+GET /v1/net/ble.packets[].cfo_khz.sigma  number
+GET /v1/net/ble.packets[].cfo_khz.value  number
+GET /v1/net/ble.packets[].cfo_ppm  object or null
+GET /v1/net/ble.packets[].cfo_ppm.sigma  number
+GET /v1/net/ble.packets[].cfo_ppm.value  number
+GET /v1/net/ble.packets[].ch_sel  boolean or null
+GET /v1/net/ble.packets[].channel  integer
+GET /v1/net/ble.packets[].crc_ok  boolean
+GET /v1/net/ble.packets[].df1_avg_khz  object or null
+GET /v1/net/ble.packets[].df1_avg_khz.sigma  number
+GET /v1/net/ble.packets[].df1_avg_khz.value  number
+GET /v1/net/ble.packets[].df2_avg_khz  object or null
+GET /v1/net/ble.packets[].df2_avg_khz.sigma  number
+GET /v1/net/ble.packets[].df2_avg_khz.value  number
+GET /v1/net/ble.packets[].df2_df1_ratio  object or null
+GET /v1/net/ble.packets[].df2_df1_ratio.sigma  number
+GET /v1/net/ble.packets[].df2_df1_ratio.value  number
+GET /v1/net/ble.packets[].drift_khz  object or null
+GET /v1/net/ble.packets[].drift_khz.sigma  number
+GET /v1/net/ble.packets[].drift_khz.value  number
+GET /v1/net/ble.packets[].drift_rate_hz_per_us  object or null
+GET /v1/net/ble.packets[].drift_rate_hz_per_us.sigma  number
+GET /v1/net/ble.packets[].drift_rate_hz_per_us.value  number
+GET /v1/net/ble.packets[].end_khz  object or null
+GET /v1/net/ble.packets[].end_khz.sigma  number
+GET /v1/net/ble.packets[].end_khz.value  number
+GET /v1/net/ble.packets[].fec_repairs  integer or null
+GET /v1/net/ble.packets[].length  integer
+GET /v1/net/ble.packets[].mod_index  object or null
+GET /v1/net/ble.packets[].mod_index.sigma  number
+GET /v1/net/ble.packets[].mod_index.value  number
+GET /v1/net/ble.packets[].pdu_type  string
+GET /v1/net/ble.packets[].phy  string
+GET /v1/net/ble.packets[].rx_add  string or null
+GET /v1/net/ble.packets[].seq  integer
+GET /v1/net/ble.packets[].sid  integer or null
+GET /v1/net/ble.packets[].snr_db  number or null
+GET /v1/net/ble.packets[].start_khz  object or null
+GET /v1/net/ble.packets[].start_khz.sigma  number
+GET /v1/net/ble.packets[].start_khz.value  number
+GET /v1/net/ble.packets[].tx_add  string
+GET /v1/net/ble.testimony  object
+GET /v1/net/ble.testimony.absent  string or null
+GET /v1/net/ble.testimony.at_unix_ms  integer or null
+GET /v1/net/ble.testimony.feed_loss  boolean
+GET /v1/net/ble.testimony.stale  boolean
+GET /v1/net/bt  object
+GET /v1/net/bt.hits  list
+GET /v1/net/bt.hits[]  object
+GET /v1/net/bt.hits[].age_s  integer
+GET /v1/net/bt.hits[].arqn  integer or null
+GET /v1/net/bt.hits[].channel  integer
+GET /v1/net/bt.hits[].clock_ppm  object or null
+GET /v1/net/bt.hits[].clock_ppm.sigma  number
+GET /v1/net/bt.hits[].clock_ppm.value  number
+GET /v1/net/bt.hits[].flow  integer or null
+GET /v1/net/bt.hits[].header  string
+GET /v1/net/bt.hits[].lap  string
+GET /v1/net/bt.hits[].lap_kind  string
+GET /v1/net/bt.hits[].lt_addr  integer or null
+GET /v1/net/bt.hits[].packet_type  string or null
+GET /v1/net/bt.hits[].seqn  integer or null
+GET /v1/net/bt.hits[].slot_residual_us  number or null
+GET /v1/net/bt.hits[].stream_us  number
+GET /v1/net/bt.hits[].uap  string or null
+GET /v1/net/bt.hits[].uap_candidates  integer or null
+GET /v1/net/bt.note  string
+GET /v1/net/bt.testimony  object
+GET /v1/net/bt.testimony.absent  string or null
+GET /v1/net/bt.testimony.at_unix_ms  integer or null
+GET /v1/net/bt.testimony.feed_loss  boolean
+GET /v1/net/bt.testimony.stale  boolean
+GET /v1/net/census  object
+GET /v1/net/census.devices  list
+GET /v1/net/census.devices[]  object
+GET /v1/net/census.devices[].address  string
+GET /v1/net/census.devices[].advertising  object
+GET /v1/net/census.devices[].advertising.channel  integer or null
+GET /v1/net/census.devices[].advertising.delay  string or null
+GET /v1/net/census.devices[].advertising.delay_width_ms  number or null
+GET /v1/net/census.devices[].advertising.events  integer or null
+GET /v1/net/census.devices[].advertising.grid  string or null
+GET /v1/net/census.devices[].advertising.grid_off_ms  number or null
+GET /v1/net/census.devices[].advertising.grid_steps  string or null
+GET /v1/net/census.devices[].advertising.interval_ms  object or null
+GET /v1/net/census.devices[].advertising.interval_ms.sigma  number
+GET /v1/net/census.devices[].advertising.interval_ms.value  number
+GET /v1/net/census.devices[].advertising.status  string
+GET /v1/net/census.devices[].best_snr_db  number or null
+GET /v1/net/census.devices[].company  string or null
+GET /v1/net/census.devices[].company_id  integer or null
+GET /v1/net/census.devices[].crc_failed  integer
+GET /v1/net/census.devices[].crc_pass_pct  number
+GET /v1/net/census.devices[].crystal_offset_ppm  object or null
+GET /v1/net/census.devices[].crystal_offset_ppm.sigma  number
+GET /v1/net/census.devices[].crystal_offset_ppm.value  number
+GET /v1/net/census.devices[].first_seen_s  integer
+GET /v1/net/census.devices[].kind  string
+GET /v1/net/census.devices[].last_seen_s  integer
+GET /v1/net/census.devices[].mean_snr_db  object or null
+GET /v1/net/census.devices[].mean_snr_db.sigma  number
+GET /v1/net/census.devices[].mean_snr_db.value  number
+GET /v1/net/census.devices[].modulation_index  object or null
+GET /v1/net/census.devices[].modulation_index.sigma  number
+GET /v1/net/census.devices[].modulation_index.value  number
+GET /v1/net/census.devices[].name  string or null
+GET /v1/net/census.devices[].name_complete  boolean or null
+GET /v1/net/census.devices[].packets  integer
+GET /v1/net/census.devices[].pdu_types  list
+GET /v1/net/census.devices[].pdu_types[]  string
+GET /v1/net/census.devices[].tx_power_dbm  integer or null
+GET /v1/net/census.testimony  object
+GET /v1/net/census.testimony.absent  string or null
+GET /v1/net/census.testimony.at_unix_ms  integer or null
+GET /v1/net/census.testimony.feed_loss  boolean
+GET /v1/net/census.testimony.stale  boolean
+GET /v1/net/coded  object
+GET /v1/net/coded.note  string or null
+GET /v1/net/coded.packets  list
+GET /v1/net/coded.packets[]  object
+GET /v1/net/coded.packets[].address  string or null
+GET /v1/net/coded.packets[].address_kind  string or null
+GET /v1/net/coded.packets[].advertised  object
+GET /v1/net/coded.packets[].advertised.company  string or null
+GET /v1/net/coded.packets[].advertised.company_id  integer or null
+GET /v1/net/coded.packets[].advertised.flags  list
+GET /v1/net/coded.packets[].advertised.flags[]  string
+GET /v1/net/coded.packets[].advertised.malformed  string or null
+GET /v1/net/coded.packets[].advertised.mfr_data  list
+GET /v1/net/coded.packets[].advertised.mfr_data[]  string
+GET /v1/net/coded.packets[].advertised.name  string or null
+GET /v1/net/coded.packets[].advertised.name_complete  boolean or null
+GET /v1/net/coded.packets[].advertised.other_ad  list
+GET /v1/net/coded.packets[].advertised.other_ad[]  string
+GET /v1/net/coded.packets[].advertised.service_data  list
+GET /v1/net/coded.packets[].advertised.service_data[]  string
+GET /v1/net/coded.packets[].advertised.services  list
+GET /v1/net/coded.packets[].advertised.services[]  string
+GET /v1/net/coded.packets[].advertised.tx_power_dbm  integer or null
+GET /v1/net/coded.packets[].age_s  integer
+GET /v1/net/coded.packets[].aux  string or null
+GET /v1/net/coded.packets[].cfo_khz  object or null
+GET /v1/net/coded.packets[].cfo_khz.sigma  number
+GET /v1/net/coded.packets[].cfo_khz.value  number
+GET /v1/net/coded.packets[].cfo_ppm  object or null
+GET /v1/net/coded.packets[].cfo_ppm.sigma  number
+GET /v1/net/coded.packets[].cfo_ppm.value  number
+GET /v1/net/coded.packets[].ch_sel  boolean or null
+GET /v1/net/coded.packets[].channel  integer
+GET /v1/net/coded.packets[].crc_ok  boolean
+GET /v1/net/coded.packets[].df1_avg_khz  object or null
+GET /v1/net/coded.packets[].df1_avg_khz.sigma  number
+GET /v1/net/coded.packets[].df1_avg_khz.value  number
+GET /v1/net/coded.packets[].df2_avg_khz  object or null
+GET /v1/net/coded.packets[].df2_avg_khz.sigma  number
+GET /v1/net/coded.packets[].df2_avg_khz.value  number
+GET /v1/net/coded.packets[].df2_df1_ratio  object or null
+GET /v1/net/coded.packets[].df2_df1_ratio.sigma  number
+GET /v1/net/coded.packets[].df2_df1_ratio.value  number
+GET /v1/net/coded.packets[].drift_khz  object or null
+GET /v1/net/coded.packets[].drift_khz.sigma  number
+GET /v1/net/coded.packets[].drift_khz.value  number
+GET /v1/net/coded.packets[].drift_rate_hz_per_us  object or null
+GET /v1/net/coded.packets[].drift_rate_hz_per_us.sigma  number
+GET /v1/net/coded.packets[].drift_rate_hz_per_us.value  number
+GET /v1/net/coded.packets[].end_khz  object or null
+GET /v1/net/coded.packets[].end_khz.sigma  number
+GET /v1/net/coded.packets[].end_khz.value  number
+GET /v1/net/coded.packets[].fec_repairs  integer or null
+GET /v1/net/coded.packets[].length  integer
+GET /v1/net/coded.packets[].mod_index  object or null
+GET /v1/net/coded.packets[].mod_index.sigma  number
+GET /v1/net/coded.packets[].mod_index.value  number
+GET /v1/net/coded.packets[].pdu_type  string
+GET /v1/net/coded.packets[].phy  string
+GET /v1/net/coded.packets[].rx_add  string or null
+GET /v1/net/coded.packets[].seq  integer
+GET /v1/net/coded.packets[].sid  integer or null
+GET /v1/net/coded.packets[].snr_db  number or null
+GET /v1/net/coded.packets[].start_khz  object or null
+GET /v1/net/coded.packets[].start_khz.sigma  number
+GET /v1/net/coded.packets[].start_khz.value  number
+GET /v1/net/coded.packets[].tx_add  string
+GET /v1/net/coded.testimony  object
+GET /v1/net/coded.testimony.absent  string or null
+GET /v1/net/coded.testimony.at_unix_ms  integer or null
+GET /v1/net/coded.testimony.feed_loss  boolean
+GET /v1/net/coded.testimony.stale  boolean
+GET /v1/net/fer  object
+GET /v1/net/fer.bins  list
+GET /v1/net/fer.bins[]  object
+GET /v1/net/fer.bins[].crc_failed  integer
+GET /v1/net/fer.bins[].fer_pct  object or null
+GET /v1/net/fer.bins[].fer_pct.sigma  number
+GET /v1/net/fer.bins[].fer_pct.value  number
+GET /v1/net/fer.bins[].packets  integer
+GET /v1/net/fer.bins[].scope  string
+GET /v1/net/fer.bins[].snr_from_db  number or null
+GET /v1/net/fer.bins[].snr_to_db  number or null
+GET /v1/net/fer.note  string
+GET /v1/net/fer.testimony  object
+GET /v1/net/fer.testimony.absent  string or null
+GET /v1/net/fer.testimony.at_unix_ms  integer or null
+GET /v1/net/fer.testimony.feed_loss  boolean
+GET /v1/net/fer.testimony.stale  boolean
+GET /v1/net/wifi/airtime  object
+GET /v1/net/wifi/airtime.channel  integer or null
+GET /v1/net/wifi/airtime.ledger  reading
+GET /v1/net/wifi/airtime.ledger.value  list
+GET /v1/net/wifi/airtime.ledger.value[]  object
+GET /v1/net/wifi/airtime.ledger.value[].air_us  number
+GET /v1/net/wifi/airtime.ledger.value[].frames  integer
+GET /v1/net/wifi/airtime.ledger.value[].mean_us  number or null
+GET /v1/net/wifi/airtime.ledger.value[].per_s  number
+GET /v1/net/wifi/airtime.ledger.value[].share  number
+GET /v1/net/wifi/airtime.ledger.value[].stated  integer
+GET /v1/net/wifi/airtime.ledger.value[].who  string
+GET /v1/net/wifi/airtime.rhythm  reading
+GET /v1/net/wifi/airtime.rhythm.value  object
+GET /v1/net/wifi/airtime.rhythm.value.bins  list
+GET /v1/net/wifi/airtime.rhythm.value.bins[]  integer
+GET /v1/net/wifi/airtime.rhythm.value.corrected  integer
+GET /v1/net/wifi/airtime.rhythm.value.past  integer
+GET /v1/net/wifi/airtime.rhythm.value.under  integer
+GET /v1/net/wifi/airtime.rhythm.value.unplaced  integer
+GET /v1/net/wifi/airtime.share  reading
+GET /v1/net/wifi/airtime.share.value  object
+GET /v1/net/wifi/airtime.share.value.airtime  list
+GET /v1/net/wifi/airtime.share.value.airtime[]  object
+GET /v1/net/wifi/airtime.share.value.airtime[].family  string
+GET /v1/net/wifi/airtime.share.value.airtime[].share  number
+GET /v1/net/wifi/airtime.share.value.busy  object
+GET /v1/net/wifi/airtime.share.value.busy.mean  number
+GET /v1/net/wifi/airtime.share.value.busy.sigma  number or null
+GET /v1/net/wifi/airtime.share.value.columns  integer
+GET /v1/net/wifi/airtime.share.value.frames  object
+GET /v1/net/wifi/airtime.share.value.frames.mean  number
+GET /v1/net/wifi/airtime.share.value.frames.sigma  number or null
+GET /v1/net/wifi/airtime.share.value.heard_s  number
+GET /v1/net/wifi/airtime.share.value.span_s  number
+GET /v1/net/wifi/airtime.testimony  object
+GET /v1/net/wifi/airtime.testimony.absent  string or null
+GET /v1/net/wifi/airtime.testimony.at_unix_ms  integer or null
+GET /v1/net/wifi/airtime.testimony.feed_loss  boolean
+GET /v1/net/wifi/airtime.testimony.stale  boolean
+GET /v1/net/wifi/frames  object
+GET /v1/net/wifi/frames.channel  integer or null
+GET /v1/net/wifi/frames.frames  list
+GET /v1/net/wifi/frames.frames[]  object
+GET /v1/net/wifi/frames.frames[].age_s  integer
+GET /v1/net/wifi/frames.frames[].airtime_us  integer or null
+GET /v1/net/wifi/frames.frames[].centre_hz  number
+GET /v1/net/wifi/frames.frames[].epoch  integer
+GET /v1/net/wifi/frames.frames[].family  string or null
+GET /v1/net/wifi/frames.frames[].gap_us  number or null
+GET /v1/net/wifi/frames.frames[].offset_khz  object or null
+GET /v1/net/wifi/frames.frames[].offset_khz.sigma  number
+GET /v1/net/wifi/frames.frames[].offset_khz.value  number
+GET /v1/net/wifi/frames.frames[].run  integer
+GET /v1/net/wifi/frames.frames[].said  object
+GET /v1/net/wifi/frames.frames[].said.format  string
+GET /v1/net/wifi/frames.frames[].said.length_bytes  integer or null
+GET /v1/net/wifi/frames.frames[].said.network  string or null
+GET /v1/net/wifi/frames.frames[].said.rate  string or null
+GET /v1/net/wifi/frames.frames[].seq  integer
+GET /v1/net/wifi/frames.frames[].snr_db  number or null
+GET /v1/net/wifi/frames.frames[].start  integer
+GET /v1/net/wifi/frames.heard_session  integer
+GET /v1/net/wifi/frames.refused  string or null
+GET /v1/net/wifi/frames.testimony  object
+GET /v1/net/wifi/frames.testimony.absent  string or null
+GET /v1/net/wifi/frames.testimony.at_unix_ms  integer or null
+GET /v1/net/wifi/frames.testimony.feed_loss  boolean
+GET /v1/net/wifi/frames.testimony.stale  boolean
+GET /v1/net/wifi/paths  object
+GET /v1/net/wifi/paths.changing  reading
+GET /v1/net/wifi/paths.changing.value  object
+GET /v1/net/wifi/paths.changing.value.changing  boolean
+GET /v1/net/wifi/paths.changing.value.over_noise  number
+GET /v1/net/wifi/paths.changing.value.window_s  number
+GET /v1/net/wifi/paths.channel  integer or null
+GET /v1/net/wifi/paths.networks  list
+GET /v1/net/wifi/paths.networks[]  object
+GET /v1/net/wifi/paths.networks[].address  string
+GET /v1/net/wifi/paths.networks[].beacons  integer
+GET /v1/net/wifi/paths.networks[].due  number or null
+GET /v1/net/wifi/paths.networks[].followed  boolean
+GET /v1/net/wifi/paths.networks[].interval_ms  number or null
+GET /v1/net/wifi/paths.networks[].name  string or null
+GET /v1/net/wifi/paths.networks[].silent_s  number
+GET /v1/net/wifi/paths.picture  reading
+GET /v1/net/wifi/paths.picture.value  object
+GET /v1/net/wifi/paths.picture.value.beacons  integer
+GET /v1/net/wifi/paths.picture.value.change_db  number
+GET /v1/net/wifi/paths.picture.value.kept_s_ago  integer
+GET /v1/net/wifi/paths.picture.value.noise_db  number
+GET /v1/net/wifi/paths.response  reading
+GET /v1/net/wifi/paths.response.value  list
+GET /v1/net/wifi/paths.response.value[]  object
+GET /v1/net/wifi/paths.response.value[].db  number
+GET /v1/net/wifi/paths.response.value[].offset_mhz  number
+GET /v1/net/wifi/paths.response.value[].sigma_db  number
+GET /v1/net/wifi/paths.seconds  list
+GET /v1/net/wifi/paths.seconds[]  object
+GET /v1/net/wifi/paths.seconds[].at_s  integer
+GET /v1/net/wifi/paths.seconds[].beacons  integer
+GET /v1/net/wifi/paths.seconds[].change_db  number or null
+GET /v1/net/wifi/paths.seconds[].changing  boolean or null
+GET /v1/net/wifi/paths.seconds[].difference_db  list or null
+GET /v1/net/wifi/paths.seconds[].difference_db[]  number or null
+GET /v1/net/wifi/paths.seconds[].gap  boolean
+GET /v1/net/wifi/paths.seconds[].noise_db  number or null
+GET /v1/net/wifi/paths.seconds[].over_noise  number or null
+GET /v1/net/wifi/paths.seconds[].tone_snr_db  number or null
+GET /v1/net/wifi/paths.testimony  object
+GET /v1/net/wifi/paths.testimony.absent  string or null
+GET /v1/net/wifi/paths.testimony.at_unix_ms  integer or null
+GET /v1/net/wifi/paths.testimony.feed_loss  boolean
+GET /v1/net/wifi/paths.testimony.stale  boolean
+GET /v1/net/wifi/paths.tones_mhz  list
+GET /v1/net/wifi/paths.tones_mhz[]  number
+GET /v1/net/wifi/survey  object
+GET /v1/net/wifi/survey.channels  list
+GET /v1/net/wifi/survey.channels[]  object
+GET /v1/net/wifi/survey.channels[].airtime  list
+GET /v1/net/wifi/survey.channels[].airtime[]  object
+GET /v1/net/wifi/survey.channels[].airtime[].family  string
+GET /v1/net/wifi/survey.channels[].airtime[].share  number
+GET /v1/net/wifi/survey.channels[].busy  reading
+GET /v1/net/wifi/survey.channels[].busy.value  object
+GET /v1/net/wifi/survey.channels[].busy.value.mean  number
+GET /v1/net/wifi/survey.channels[].busy.value.seconds  number
+GET /v1/net/wifi/survey.channels[].busy.value.sigma  number or null
+GET /v1/net/wifi/survey.channels[].busy.value.visits  integer
+GET /v1/net/wifi/survey.channels[].channel  integer
+GET /v1/net/wifi/survey.least_busy  object
+GET /v1/net/wifi/survey.least_busy.channels  list
+GET /v1/net/wifi/survey.least_busy.channels[]  integer
+GET /v1/net/wifi/survey.least_busy.passes  integer or null
+GET /v1/net/wifi/survey.least_busy.status  string
+GET /v1/net/wifi/survey.least_busy.visited  integer or null
+GET /v1/net/wifi/survey.refused  string or null
+GET /v1/net/wifi/survey.testimony  object
+GET /v1/net/wifi/survey.testimony.absent  string or null
+GET /v1/net/wifi/survey.testimony.at_unix_ms  integer or null
+GET /v1/net/wifi/survey.testimony.feed_loss  boolean
+GET /v1/net/wifi/survey.testimony.stale  boolean
+GET /v1/pager  object
+GET /v1/pager.masked  boolean
+GET /v1/pager.mine  integer or null
+GET /v1/pager.pages  list
+GET /v1/pager.pages[]  object
+GET /v1/pager.pages[].bits_repaired  integer
+GET /v1/pager.pages[].centre_hz  integer
+GET /v1/pager.pages[].codewords_refused  integer
+GET /v1/pager.pages[].decided  string
+GET /v1/pager.pages[].end  string
+GET /v1/pager.pages[].function  string
+GET /v1/pager.pages[].kind  string
+GET /v1/pager.pages[].length  integer or null
+GET /v1/pager.pages[].link  object
+GET /v1/pager.pages[].link.batches  integer
+GET /v1/pager.pages[].link.baud  integer
+GET /v1/pager.pages[].link.clock_ppm  number
+GET /v1/pager.pages[].link.decision_snr_db  number or null
+GET /v1/pager.pages[].link.level_dbfs  number
+GET /v1/pager.pages[].link.measured_baud  number
+GET /v1/pager.pages[].link.offset_hz  number
+GET /v1/pager.pages[].link.preamble_bits  integer
+GET /v1/pager.pages[].link.shift_hz  number
+GET /v1/pager.pages[].link.sync_errors  integer
+GET /v1/pager.pages[].n  integer
+GET /v1/pager.pages[].ric  integer
+GET /v1/pager.pages[].text  reading
+GET /v1/pager.pages[].text.value  string
+GET /v1/pager.pages[].unix_s  number
+GET /v1/pager.testimony  object
+GET /v1/pager.testimony.absent  string or null
+GET /v1/pager.testimony.at_unix_ms  integer or null
+GET /v1/pager.testimony.feed_loss  boolean
+GET /v1/pager.testimony.stale  boolean
+GET /v1/provenance  a route
+GET /v1/radios  list
+GET /v1/radios[]  object
+GET /v1/radios[].backend  string
+GET /v1/radios[].label  string
+GET /v1/radios[].open  boolean
+GET /v1/radios[].serial  string or null
+GET /v1/radios[].verified  boolean
+GET /v1/recordings  object
+GET /v1/recordings.recordings  list
+GET /v1/recordings.recordings[]  object
+GET /v1/recordings.recordings[].data_bytes  integer or null
+GET /v1/recordings.recordings[].name  string
+GET /v1/recordings.recordings[].running  boolean
+GET /v1/recordings/{name}  a route
+GET /v1/snapshot  object
+GET /v1/snapshot.adsb  object
+GET /v1/snapshot.adsb.feed  object
+GET /v1/snapshot.adsb.feed.blocks_in  integer
+GET /v1/snapshot.adsb.feed.blocks_lost  integer
+GET /v1/snapshot.adsb.feed.gaps  integer
+GET /v1/snapshot.adsb.feed.load  number or null
+GET /v1/snapshot.adsb.feed.refused  integer
+GET /v1/snapshot.adsb.feed.refused_session  integer
+GET /v1/snapshot.adsb.funnel  object
+GET /v1/snapshot.adsb.funnel.accepted  integer
+GET /v1/snapshot.adsb.funnel.ambiguous  integer
+GET /v1/snapshot.adsb.funnel.crc_rejected  integer
+GET /v1/snapshot.adsb.funnel.incomplete  integer
+GET /v1/snapshot.adsb.funnel.unsupported_format  integer
+GET /v1/snapshot.adsb.placed  integer
+GET /v1/snapshot.adsb.readiness  string
+GET /v1/snapshot.adsb.readiness_detail  string or null
+GET /v1/snapshot.adsb.received_session  integer
+GET /v1/snapshot.adsb.testimony  object
+GET /v1/snapshot.adsb.testimony.absent  string or null
+GET /v1/snapshot.adsb.testimony.at_unix_ms  integer or null
+GET /v1/snapshot.adsb.testimony.feed_loss  boolean
+GET /v1/snapshot.adsb.testimony.stale  boolean
+GET /v1/snapshot.adsb.tracked  integer
+GET /v1/snapshot.at_unix_ms  integer
+GET /v1/snapshot.demod  object
+GET /v1/snapshot.demod.am  reading
+GET /v1/snapshot.demod.am.value  object
+GET /v1/snapshot.demod.am.value.carrier_dbfs  number
+GET /v1/snapshot.demod.am.value.depth_pct  number
+GET /v1/snapshot.demod.am.value.negative_pct  number
+GET /v1/snapshot.demod.am.value.positive_pct  number
+GET /v1/snapshot.demod.blocks_dropped  integer
+GET /v1/snapshot.demod.channel_rate_hz  reading
+GET /v1/snapshot.demod.channel_rate_hz.value  number
+GET /v1/snapshot.demod.ctcss  reading
+GET /v1/snapshot.demod.ctcss.value  object
+GET /v1/snapshot.demod.ctcss.value.deviation_hz  number
+GET /v1/snapshot.demod.ctcss.value.margin_db  number
+GET /v1/snapshot.demod.ctcss.value.tone_hz  number
+GET /v1/snapshot.demod.fm  reading
+GET /v1/snapshot.demod.fm.value  object
+GET /v1/snapshot.demod.fm.value.carrier_offset_hz  number
+GET /v1/snapshot.demod.fm.value.peak_dev_hz  number
+GET /v1/snapshot.demod.fm.value.rms_dev_hz  number
+GET /v1/snapshot.demod.forced  string or null
+GET /v1/snapshot.demod.offset_hz  integer
+GET /v1/snapshot.demod.pilot  reading
+GET /v1/snapshot.demod.pilot.value  object
+GET /v1/snapshot.demod.pilot.value.deviation_hz  number
+GET /v1/snapshot.demod.pilot.value.injection_pct  number
+GET /v1/snapshot.demod.pilot.value.state  string
+GET /v1/snapshot.demod.rds  reading
+GET /v1/snapshot.demod.rds.value  object
+GET /v1/snapshot.demod.rds.value.age_s  number
+GET /v1/snapshot.demod.rds.value.aged  boolean
+GET /v1/snapshot.demod.rds.value.groups_ok  integer
+GET /v1/snapshot.demod.rds.value.groups_session  integer
+GET /v1/snapshot.demod.rds.value.pi  integer or null
+GET /v1/snapshot.demod.rds.value.ps  string or null
+GET /v1/snapshot.demod.rds.value.pty  integer or null
+GET /v1/snapshot.demod.rds.value.rt  string or null
+GET /v1/snapshot.demod.rds.value.sync  boolean
+GET /v1/snapshot.demod.running  boolean
+GET /v1/snapshot.demod.testimony  object
+GET /v1/snapshot.demod.testimony.absent  string or null
+GET /v1/snapshot.demod.testimony.at_unix_ms  integer or null
+GET /v1/snapshot.demod.testimony.feed_loss  boolean
+GET /v1/snapshot.demod.testimony.stale  boolean
+GET /v1/snapshot.ft8  object
+GET /v1/snapshot.ft8.clock  reading
+GET /v1/snapshot.ft8.clock.value  object
+GET /v1/snapshot.ft8.clock.value.decodes  integer
+GET /v1/snapshot.ft8.clock.value.median_dt_s  number
+GET /v1/snapshot.ft8.clock.value.spread_s  number
+GET /v1/snapshot.ft8.decoded_session  integer
+GET /v1/snapshot.ft8.decoding  boolean
+GET /v1/snapshot.ft8.feed  object
+GET /v1/snapshot.ft8.feed.blocks_in  integer
+GET /v1/snapshot.ft8.feed.blocks_lost  integer
+GET /v1/snapshot.ft8.feed.gaps  integer
+GET /v1/snapshot.ft8.feed.load  number or null
+GET /v1/snapshot.ft8.feed.refused  integer
+GET /v1/snapshot.ft8.feed.refused_session  integer
+GET /v1/snapshot.ft8.held  integer
+GET /v1/snapshot.ft8.last_cycle  reading
+GET /v1/snapshot.ft8.last_cycle.value  object
+GET /v1/snapshot.ft8.last_cycle.value.candidates  integer
+GET /v1/snapshot.ft8.last_cycle.value.decodes  integer
+GET /v1/snapshot.ft8.last_cycle.value.dial_hz  integer
+GET /v1/snapshot.ft8.last_cycle.value.floor_db_hz  number or null
+GET /v1/snapshot.ft8.last_cycle.value.malformed  integer
+GET /v1/snapshot.ft8.last_cycle.value.outcome  string
+GET /v1/snapshot.ft8.last_cycle.value.seconds  number
+GET /v1/snapshot.ft8.last_cycle.value.start_unix  number
+GET /v1/snapshot.ft8.testimony  object
+GET /v1/snapshot.ft8.testimony.absent  string or null
+GET /v1/snapshot.ft8.testimony.at_unix_ms  integer or null
+GET /v1/snapshot.ft8.testimony.feed_loss  boolean
+GET /v1/snapshot.ft8.testimony.stale  boolean
+GET /v1/snapshot.iq  object
+GET /v1/snapshot.iq.corrected_by  string or null
+GET /v1/snapshot.iq.correction_applied  boolean
+GET /v1/snapshot.iq.dc_block_on  boolean
+GET /v1/snapshot.iq.dc_i  reading
+GET /v1/snapshot.iq.dc_i.value  number
+GET /v1/snapshot.iq.dc_over_signal_db  reading
+GET /v1/snapshot.iq.dc_over_signal_db.value  number
+GET /v1/snapshot.iq.dc_q  reading
+GET /v1/snapshot.iq.dc_q.value  number
+GET /v1/snapshot.iq.dc_spike_dbfs  reading
+GET /v1/snapshot.iq.dc_spike_dbfs.value  number
+GET /v1/snapshot.iq.gain_imbalance_db  reading
+GET /v1/snapshot.iq.gain_imbalance_db.value  number
+GET /v1/snapshot.iq.image_rejection  reading
+GET /v1/snapshot.iq.image_rejection.value  object
+GET /v1/snapshot.iq.image_rejection.value.at_least  boolean
+GET /v1/snapshot.iq.image_rejection.value.db  number
+GET /v1/snapshot.iq.lo_level_dbfs  reading
+GET /v1/snapshot.iq.lo_level_dbfs.value  number
+GET /v1/snapshot.iq.lo_offset_hz  integer
+GET /v1/snapshot.iq.phase_imbalance_deg  reading
+GET /v1/snapshot.iq.phase_imbalance_deg.value  number
+GET /v1/snapshot.iq.testimony  object
+GET /v1/snapshot.iq.testimony.absent  string or null
+GET /v1/snapshot.iq.testimony.at_unix_ms  integer or null
+GET /v1/snapshot.iq.testimony.feed_loss  boolean
+GET /v1/snapshot.iq.testimony.stale  boolean
+GET /v1/snapshot.mode  string
+GET /v1/snapshot.monas  string
+GET /v1/snapshot.net  object
+GET /v1/snapshot.net.addresses  string
+GET /v1/snapshot.net.ble_packets_heard  integer
+GET /v1/snapshot.net.coded_packets_heard  integer
+GET /v1/snapshot.net.devices  integer
+GET /v1/snapshot.net.feed  object
+GET /v1/snapshot.net.feed.blocks_in  integer
+GET /v1/snapshot.net.feed.blocks_lost  integer
+GET /v1/snapshot.net.feed.decode_load  number or null
+GET /v1/snapshot.net.feed.gaps  integer
+GET /v1/snapshot.net.feed.last_loss_s  number or null
+GET /v1/snapshot.net.feed.pairs_in  integer
+GET /v1/snapshot.net.feed.refused  integer
+GET /v1/snapshot.net.feed.refused_session  integer
+GET /v1/snapshot.net.mode  string
+GET /v1/snapshot.net.survey_refused  string or null
+GET /v1/snapshot.net.testimony  object
+GET /v1/snapshot.net.testimony.absent  string or null
+GET /v1/snapshot.net.testimony.at_unix_ms  integer or null
+GET /v1/snapshot.net.testimony.feed_loss  boolean
+GET /v1/snapshot.net.testimony.stale  boolean
+GET /v1/snapshot.pager  object
+GET /v1/snapshot.pager.feed  object
+GET /v1/snapshot.pager.feed.blocks_in  integer
+GET /v1/snapshot.pager.feed.blocks_lost  integer
+GET /v1/snapshot.pager.feed.gaps  integer
+GET /v1/snapshot.pager.feed.load  number or null
+GET /v1/snapshot.pager.feed.refused  integer
+GET /v1/snapshot.pager.feed.refused_session  integer
+GET /v1/snapshot.pager.held  integer
+GET /v1/snapshot.pager.locked_baud  integer or null
+GET /v1/snapshot.pager.masked  boolean
+GET /v1/snapshot.pager.mine  integer or null
+GET /v1/snapshot.pager.received_session  integer
+GET /v1/snapshot.pager.shown  integer
+GET /v1/snapshot.pager.testimony  object
+GET /v1/snapshot.pager.testimony.absent  string or null
+GET /v1/snapshot.pager.testimony.at_unix_ms  integer or null
+GET /v1/snapshot.pager.testimony.feed_loss  boolean
+GET /v1/snapshot.pager.testimony.stale  boolean
+GET /v1/snapshot.radio  object
+GET /v1/snapshot.radio.boost  reading
+GET /v1/snapshot.radio.boost.value  object
+GET /v1/snapshot.radio.boost.value.name  string
+GET /v1/snapshot.radio.boost.value.on  boolean
+GET /v1/snapshot.radio.chain_db  reading
+GET /v1/snapshot.radio.chain_db.value  number
+GET /v1/snapshot.radio.frequency_hz  integer
+GET /v1/snapshot.radio.name  string
+GET /v1/snapshot.radio.reference  reading
+GET /v1/snapshot.radio.reference.value  object
+GET /v1/snapshot.radio.reference.value.age_s  integer
+GET /v1/snapshot.radio.reference.value.ppm  number
+GET /v1/snapshot.radio.reference.value.provenance  string
+GET /v1/snapshot.radio.reference.value.sigma_ppm  number
+GET /v1/snapshot.radio.reference.value.source  string
+GET /v1/snapshot.radio.sample_rate_hz  number
+GET /v1/snapshot.radio.serial  string
+GET /v1/snapshot.radio.stages  list
+GET /v1/snapshot.radio.stages[]  object
+GET /v1/snapshot.radio.stages[].db  reading
+GET /v1/snapshot.radio.stages[].db.value  number
+GET /v1/snapshot.radio.stages[].name  string
+GET /v1/snapshot.radio.stages[].setting  number
+GET /v1/snapshot.radio.streaming  boolean
+GET /v1/snapshot.radio.testimony  object
+GET /v1/snapshot.radio.testimony.absent  string or null
+GET /v1/snapshot.radio.testimony.at_unix_ms  integer or null
+GET /v1/snapshot.radio.testimony.feed_loss  boolean
+GET /v1/snapshot.radio.testimony.stale  boolean
+GET /v1/snapshot.record  object
+GET /v1/snapshot.record.testimony  object
+GET /v1/snapshot.record.testimony.absent  string or null
+GET /v1/snapshot.record.testimony.at_unix_ms  integer or null
+GET /v1/snapshot.record.testimony.feed_loss  boolean
+GET /v1/snapshot.record.testimony.stale  boolean
+GET /v1/snapshot.record.value  object
+GET /v1/snapshot.record.value.bytes  integer
+GET /v1/snapshot.record.value.ended  string or null
+GET /v1/snapshot.record.value.file  string
+GET /v1/snapshot.record.value.lost  integer
+GET /v1/snapshot.record.value.pairs  integer
+GET /v1/snapshot.record.value.radio_drops  integer or null
+GET /v1/snapshot.record.value.rate_hz  number
+GET /v1/snapshot.record.value.running  boolean
+GET /v1/snapshot.record.value.short  number or null
+GET /v1/snapshot.signal  object
+GET /v1/snapshot.signal.channel_power_dbfs  reading
+GET /v1/snapshot.signal.channel_power_dbfs.value  number
+GET /v1/snapshot.signal.noise_floor_dbfs  reading
+GET /v1/snapshot.signal.noise_floor_dbfs.value  number
+GET /v1/snapshot.signal.occupied_bw_hz  reading
+GET /v1/snapshot.signal.occupied_bw_hz.value  integer
+GET /v1/snapshot.signal.peak_to_nf_db  reading
+GET /v1/snapshot.signal.peak_to_nf_db.value  number
+GET /v1/snapshot.signal.testimony  object
+GET /v1/snapshot.signal.testimony.absent  string or null
+GET /v1/snapshot.signal.testimony.at_unix_ms  integer or null
+GET /v1/snapshot.signal.testimony.feed_loss  boolean
+GET /v1/snapshot.signal.testimony.stale  boolean
+GET /v1/snapshot.vitals  object
+GET /v1/snapshot.vitals.adc_saturation_pct  reading
+GET /v1/snapshot.vitals.adc_saturation_pct.value  number
+GET /v1/snapshot.vitals.adc_saturation_peak_pct  reading
+GET /v1/snapshot.vitals.adc_saturation_peak_pct.value  number
+GET /v1/snapshot.vitals.cpu_pct  number
+GET /v1/snapshot.vitals.drops_per_s  reading
+GET /v1/snapshot.vitals.drops_per_s.value  integer
+GET /v1/snapshot.vitals.fft_blocks_dropped  reading
+GET /v1/snapshot.vitals.fft_blocks_dropped.value  object
+GET /v1/snapshot.vitals.fft_blocks_dropped.value.recent  integer
+GET /v1/snapshot.vitals.fft_blocks_dropped.value.session  integer
+GET /v1/snapshot.vitals.fft_queue_peak_pct  reading
+GET /v1/snapshot.vitals.fft_queue_peak_pct.value  number
+GET /v1/snapshot.vitals.lost_session  reading
+GET /v1/snapshot.vitals.lost_session.value  object
+GET /v1/snapshot.vitals.lost_session.value.all  integer
+GET /v1/snapshot.vitals.lost_session.value.driver  integer
+GET /v1/snapshot.vitals.lost_session.value.monas  integer
+GET /v1/snapshot.vitals.radio_drops  reading
+GET /v1/snapshot.vitals.radio_drops.value  object
+GET /v1/snapshot.vitals.radio_drops.value.longest_ms  number
+GET /v1/snapshot.vitals.radio_drops.value.stream  integer
+GET /v1/snapshot.vitals.rss_mb  integer
+GET /v1/snapshot.vitals.testimony  object
+GET /v1/snapshot.vitals.testimony.absent  string or null
+GET /v1/snapshot.vitals.testimony.at_unix_ms  integer or null
+GET /v1/snapshot.vitals.testimony.feed_loss  boolean
+GET /v1/snapshot.vitals.testimony.stale  boolean
+GET /v1/snapshot.vitals.throughput  reading
+GET /v1/snapshot.vitals.throughput.value  object
+GET /v1/snapshot.vitals.throughput.value.ceiling_mb_s  number
+GET /v1/snapshot.vitals.throughput.value.mb_s  number
+GET /v1/snapshot.vitals.throughput.value.utilisation  number
+GET /v1/snapshot.vitals.throughput.value.what  string
+GET /v1/snapshot.vitals.usb_errors_session  integer
+GET /v1/spectrum  object
+GET /v1/spectrum.testimony  object
+GET /v1/spectrum.testimony.absent  string or null
+GET /v1/spectrum.testimony.at_unix_ms  integer or null
+GET /v1/spectrum.testimony.feed_loss  boolean
+GET /v1/spectrum.testimony.stale  boolean
+GET /v1/spectrum.value  object
+GET /v1/spectrum.value.axis  string
+GET /v1/spectrum.value.bins_dbfs  list
+GET /v1/spectrum.value.bins_dbfs[]  number
+GET /v1/spectrum.value.center_hz  integer
+GET /v1/spectrum.value.enbw_hz  number
+GET /v1/spectrum.value.noise_floor_dbfs  number
+GET /v1/spectrum.value.sample_rate_hz  number
+GET /v1/spectrum.value.start_hz  number
+POST /v1/command  object
+POST /v1/command{command=addresses}  a kind
+POST /v1/command{command=addresses}.show  string
+POST /v1/command{command=agc}  a kind
+POST /v1/command{command=agc}.on  boolean
+POST /v1/command{command=airport}  a kind
+POST /v1/command{command=airport}.ident  string or null
+POST /v1/command{command=audio_sink}  a kind
+POST /v1/command{command=audio_sink}{sink=tcp}  a kind
+POST /v1/command{command=audio_sink}{sink=tcp}.listen  string or null
+POST /v1/command{command=audio_sink}{sink=tcp}.on  boolean
+POST /v1/command{command=audio_sink}{sink=tcp}.stereo  boolean or null
+POST /v1/command{command=audio_sink}{sink=udp}  a kind
+POST /v1/command{command=audio_sink}{sink=udp}.on  boolean
+POST /v1/command{command=audio_sink}{sink=udp}.stereo  boolean or null
+POST /v1/command{command=audio_sink}{sink=udp}.to  string or null
+POST /v1/command{command=boost}  a kind
+POST /v1/command{command=boost}.on  boolean
+POST /v1/command{command=custom}  a kind
+POST /v1/command{command=custom}.hz  integer or null
+POST /v1/command{command=dc_block}  a kind
+POST /v1/command{command=dc_block}.on  boolean
+POST /v1/command{command=denoise}  a kind
+POST /v1/command{command=denoise}.on  boolean
+POST /v1/command{command=device_option}  a kind
+POST /v1/command{command=device_option}.choice  string
+POST /v1/command{command=device_option}.id  string
+POST /v1/command{command=doppler}  a kind
+POST /v1/command{command=doppler}.carriers  list
+POST /v1/command{command=doppler}.carriers[]  object
+POST /v1/command{command=doppler}.carriers[].hz  integer
+POST /v1/command{command=doppler}.carriers[].resolution_hz  number
+POST /v1/command{command=doppler}.carriers[].span_hz  number
+POST /v1/command{command=floor_reset}  a kind
+POST /v1/command{command=floor}  a kind
+POST /v1/command{command=floor}.bin_hz  number
+POST /v1/command{command=floor}.zoom  object or null
+POST /v1/command{command=floor}.zoom.from_hz  integer
+POST /v1/command{command=floor}.zoom.to_hz  integer
+POST /v1/command{command=follow}  a kind
+POST /v1/command{command=follow}.mode  string
+POST /v1/command{command=follow}.mode = follow  a value
+POST /v1/command{command=follow}.mode = lock  a value
+POST /v1/command{command=gains}  a kind
+POST /v1/command{command=gains}.values  list
+POST /v1/command{command=gains}.values[]  number
+POST /v1/command{command=gain}  a kind
+POST /v1/command{command=gain}.db  number
+POST /v1/command{command=gain}.stage  string
+POST /v1/command{command=listen_off}  a kind
+POST /v1/command{command=listen}  a kind
+POST /v1/command{command=listen}.bandwidth_hz  number or null
+POST /v1/command{command=listen}.deemphasis_us  integer or null
+POST /v1/command{command=listen}.hz  integer
+POST /v1/command{command=listen}.mode  string
+POST /v1/command{command=listen}.mode = am  a value
+POST /v1/command{command=listen}.mode = cw  a value
+POST /v1/command{command=listen}.mode = lsb  a value
+POST /v1/command{command=listen}.mode = nfm  a value
+POST /v1/command{command=listen}.mode = sam  a value
+POST /v1/command{command=listen}.mode = usb  a value
+POST /v1/command{command=listen}.mode = wfm  a value
+POST /v1/command{command=live}  a kind
+POST /v1/command{command=pager}  a kind
+POST /v1/command{command=pager}.masked  boolean
+POST /v1/command{command=pager}.mine  integer or null
+POST /v1/command{command=path_picture}  a kind
+POST /v1/command{command=path_router}  a kind
+POST /v1/command{command=path_router}.address  string
+POST /v1/command{command=play_alert}  a kind
+POST /v1/command{command=play_alert}.id  integer or null
+POST /v1/command{command=play_back}  a kind
+POST /v1/command{command=play_earlier}  a kind
+POST /v1/command{command=play_earlier}.back_s  number
+POST /v1/command{command=play_earlier}.for_s  number or null
+POST /v1/command{command=play_over}  a kind
+POST /v1/command{command=play_over}.id  integer
+POST /v1/command{command=reset}  a kind
+POST /v1/command{command=sample_rate}  a kind
+POST /v1/command{command=sample_rate}.hz  number
+POST /v1/command{command=scan}  a kind
+POST /v1/command{command=scan}.on  boolean
+POST /v1/command{command=set_mode}  a kind
+POST /v1/command{command=set_mode}.section  string
+POST /v1/command{command=set_mode}.view  string
+POST /v1/command{command=skip}  a kind
+POST /v1/command{command=skip}.channel  integer
+POST /v1/command{command=skip}.skipped  boolean
+POST /v1/command{command=squelch}  a kind
+POST /v1/command{command=squelch}{by=off}  a kind
+POST /v1/command{command=squelch}{by=snr}  a kind
+POST /v1/command{command=squelch}{by=snr}.db  number
+POST /v1/command{command=squelch}{by=tone}  a kind
+POST /v1/command{command=squelch}{by=tone}.hz  number
+POST /v1/command{command=stream}  a kind
+POST /v1/command{command=stream}.on  boolean
+POST /v1/command{command=tune}  a kind
+POST /v1/command{command=tune}.hz  integer
+POST /v1/command{command=volume}  a kind
+POST /v1/command{command=volume}.level  number
+POST /v1/command{command=volume}.muted  boolean
+POST /v1/command{command=watch}  a kind
+POST /v1/command{command=watch}.at_hz  integer or null
+POST /v1/command{command=watch}.band  string or null
+POST /v1/export  a route
+POST /v1/listen/recording  a route
+POST /v1/listen/recording/stop  a route
+POST /v1/recording  a route
+POST /v1/recording/stop  a route
+a reply  object
+a reply{reply=applied}  a kind
+a reply{reply=applied}.detail  string
+a reply{reply=refused}  a kind
+a reply{reply=refused}.reason  string
+an event  object
+an event.event  object
+an event.event{event=applied}  a kind
+an event.event{event=applied}.command  object
+an event.event{event=applied}.command{command=addresses}  a kind
+an event.event{event=applied}.command{command=addresses}.show  string
+an event.event{event=applied}.command{command=agc}  a kind
+an event.event{event=applied}.command{command=agc}.on  boolean
+an event.event{event=applied}.command{command=airport}  a kind
+an event.event{event=applied}.command{command=airport}.ident  string or null
+an event.event{event=applied}.command{command=audio_sink}  a kind
+an event.event{event=applied}.command{command=audio_sink}{sink=tcp}  a kind
+an event.event{event=applied}.command{command=audio_sink}{sink=tcp}.listen  string or null
+an event.event{event=applied}.command{command=audio_sink}{sink=tcp}.on  boolean
+an event.event{event=applied}.command{command=audio_sink}{sink=tcp}.stereo  boolean or null
+an event.event{event=applied}.command{command=audio_sink}{sink=udp}  a kind
+an event.event{event=applied}.command{command=audio_sink}{sink=udp}.on  boolean
+an event.event{event=applied}.command{command=audio_sink}{sink=udp}.stereo  boolean or null
+an event.event{event=applied}.command{command=audio_sink}{sink=udp}.to  string or null
+an event.event{event=applied}.command{command=boost}  a kind
+an event.event{event=applied}.command{command=boost}.on  boolean
+an event.event{event=applied}.command{command=custom}  a kind
+an event.event{event=applied}.command{command=custom}.hz  integer or null
+an event.event{event=applied}.command{command=dc_block}  a kind
+an event.event{event=applied}.command{command=dc_block}.on  boolean
+an event.event{event=applied}.command{command=denoise}  a kind
+an event.event{event=applied}.command{command=denoise}.on  boolean
+an event.event{event=applied}.command{command=device_option}  a kind
+an event.event{event=applied}.command{command=device_option}.choice  string
+an event.event{event=applied}.command{command=device_option}.id  string
+an event.event{event=applied}.command{command=doppler}  a kind
+an event.event{event=applied}.command{command=doppler}.carriers  list
+an event.event{event=applied}.command{command=doppler}.carriers[]  object
+an event.event{event=applied}.command{command=doppler}.carriers[].hz  integer
+an event.event{event=applied}.command{command=doppler}.carriers[].resolution_hz  number
+an event.event{event=applied}.command{command=doppler}.carriers[].span_hz  number
+an event.event{event=applied}.command{command=floor_reset}  a kind
+an event.event{event=applied}.command{command=floor}  a kind
+an event.event{event=applied}.command{command=floor}.bin_hz  number
+an event.event{event=applied}.command{command=floor}.zoom  object or null
+an event.event{event=applied}.command{command=floor}.zoom.from_hz  integer
+an event.event{event=applied}.command{command=floor}.zoom.to_hz  integer
+an event.event{event=applied}.command{command=follow}  a kind
+an event.event{event=applied}.command{command=follow}.mode  string
+an event.event{event=applied}.command{command=follow}.mode = follow  a value
+an event.event{event=applied}.command{command=follow}.mode = lock  a value
+an event.event{event=applied}.command{command=gains}  a kind
+an event.event{event=applied}.command{command=gains}.values  list
+an event.event{event=applied}.command{command=gains}.values[]  number
+an event.event{event=applied}.command{command=gain}  a kind
+an event.event{event=applied}.command{command=gain}.db  number
+an event.event{event=applied}.command{command=gain}.stage  string
+an event.event{event=applied}.command{command=listen_off}  a kind
+an event.event{event=applied}.command{command=listen}  a kind
+an event.event{event=applied}.command{command=listen}.bandwidth_hz  number or null
+an event.event{event=applied}.command{command=listen}.deemphasis_us  integer or null
+an event.event{event=applied}.command{command=listen}.hz  integer
+an event.event{event=applied}.command{command=listen}.mode  string
+an event.event{event=applied}.command{command=listen}.mode = am  a value
+an event.event{event=applied}.command{command=listen}.mode = cw  a value
+an event.event{event=applied}.command{command=listen}.mode = lsb  a value
+an event.event{event=applied}.command{command=listen}.mode = nfm  a value
+an event.event{event=applied}.command{command=listen}.mode = sam  a value
+an event.event{event=applied}.command{command=listen}.mode = usb  a value
+an event.event{event=applied}.command{command=listen}.mode = wfm  a value
+an event.event{event=applied}.command{command=live}  a kind
+an event.event{event=applied}.command{command=pager}  a kind
+an event.event{event=applied}.command{command=pager}.masked  boolean
+an event.event{event=applied}.command{command=pager}.mine  integer or null
+an event.event{event=applied}.command{command=path_picture}  a kind
+an event.event{event=applied}.command{command=path_router}  a kind
+an event.event{event=applied}.command{command=path_router}.address  string
+an event.event{event=applied}.command{command=play_alert}  a kind
+an event.event{event=applied}.command{command=play_alert}.id  integer or null
+an event.event{event=applied}.command{command=play_back}  a kind
+an event.event{event=applied}.command{command=play_earlier}  a kind
+an event.event{event=applied}.command{command=play_earlier}.back_s  number
+an event.event{event=applied}.command{command=play_earlier}.for_s  number or null
+an event.event{event=applied}.command{command=play_over}  a kind
+an event.event{event=applied}.command{command=play_over}.id  integer
+an event.event{event=applied}.command{command=reset}  a kind
+an event.event{event=applied}.command{command=sample_rate}  a kind
+an event.event{event=applied}.command{command=sample_rate}.hz  number
+an event.event{event=applied}.command{command=scan}  a kind
+an event.event{event=applied}.command{command=scan}.on  boolean
+an event.event{event=applied}.command{command=set_mode}  a kind
+an event.event{event=applied}.command{command=set_mode}.section  string
+an event.event{event=applied}.command{command=set_mode}.view  string
+an event.event{event=applied}.command{command=skip}  a kind
+an event.event{event=applied}.command{command=skip}.channel  integer
+an event.event{event=applied}.command{command=skip}.skipped  boolean
+an event.event{event=applied}.command{command=squelch}  a kind
+an event.event{event=applied}.command{command=squelch}{by=off}  a kind
+an event.event{event=applied}.command{command=squelch}{by=snr}  a kind
+an event.event{event=applied}.command{command=squelch}{by=snr}.db  number
+an event.event{event=applied}.command{command=squelch}{by=tone}  a kind
+an event.event{event=applied}.command{command=squelch}{by=tone}.hz  number
+an event.event{event=applied}.command{command=stream}  a kind
+an event.event{event=applied}.command{command=stream}.on  boolean
+an event.event{event=applied}.command{command=tune}  a kind
+an event.event{event=applied}.command{command=tune}.hz  integer
+an event.event{event=applied}.command{command=volume}  a kind
+an event.event{event=applied}.command{command=volume}.level  number
+an event.event{event=applied}.command{command=volume}.muted  boolean
+an event.event{event=applied}.command{command=watch}  a kind
+an event.event{event=applied}.command{command=watch}.at_hz  integer or null
+an event.event{event=applied}.command{command=watch}.band  string or null
+an event.event{event=applied}.reply  object
+an event.event{event=applied}.reply{reply=applied}  a kind
+an event.event{event=applied}.reply{reply=applied}.detail  string
+an event.event{event=applied}.reply{reply=refused}  a kind
+an event.event{event=applied}.reply{reply=refused}.reason  string
+an event.event{event=gap}  a kind
+an event.event{event=gap}.at_unix_ms  integer
+an event.event{event=gap}.driver  integer
+an event.event{event=gap}.monas  integer
+an event.event{event=gap}.samples  integer
+an event.event{event=log}  a kind
+an event.event{event=log}.at_epoch_secs  integer
+an event.event{event=log}.level  string
+an event.event{event=log}.level = error  a value
+an event.event{event=log}.level = info  a value
+an event.event{event=log}.level = ok  a value
+an event.event{event=log}.level = warn  a value
+an event.event{event=log}.text  string
+an event.event{event=outage}  a kind
+an event.event{event=outage}.from_unix_ms  integer
+an event.event{event=outage}.reason  string
+an event.event{event=outage}.to_unix_ms  integer
+an event.event{event=stale}  a kind
+an event.event{event=stale}.stale  boolean
+an event.lost_before  integer

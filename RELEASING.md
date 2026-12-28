@@ -138,13 +138,25 @@ packaging/version.sh           # must print X.Y.Z, and nothing else
 On `main` the number has been `X.Y.Z-dev` since the last release (rite X); here
 the `-dev` falls away, and nothing else changes.
 
-The root `Cargo.toml` is the only file a bump touches: every crate inherits its
+The root `Cargo.toml` is the only file the number itself touches: every crate inherits its
 version from `[workspace.package]`, and every crate names the others through an
 exact `=X.Y.Z` pin, because a `monas` of one version works with an `sdrtop` of
 the same version and no other. Forget a pin and cargo refuses to resolve before
 you have finished typing; loosen one by accident (`"X.Y.Z"` without the `=`)
 and `the_internal_pins_are_the_workspace_version` fails in CI, on the bump
 commit, a long way before any tag.
+
+And while the ink is wet, bind the oath:
+
+```sh
+MONAS_PROMISE_API=1 cargo test -p monasd api_promise
+```
+
+`promise.txt` is every field and command the last release served, and this adds
+what the new one serves besides. From then on, taking any of it away fails the
+tests. Forget the rite and they fail too, but only once the `-dev` is gone,
+which is to say now. It adds; it never forgives. A promise you mean to break you
+strike out by hand, one line at a time, and confess in the changelog.
 
 `Cargo.lock` is not decorative. CI runs `--locked` in every job, and a lockfile
 still whispering the previous version fails the build in a way that looks

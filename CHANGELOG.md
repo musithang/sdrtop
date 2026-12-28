@@ -15,6 +15,8 @@ field falls back to a default rather than refusing to start.
 ### Changed
 
 - The user guide is in shorter pages, by menu and by symptom, and Monas, the engine, has a front page of its own.
+- monasd: a test now holds each release's API to the one before it, so a field or a command no longer changes unannounced.
+- monasd: the API reference describes what `GET /v1/recordings` returns, which it had only named.
 
 ## [0.8.6] - 2026-12-28
 

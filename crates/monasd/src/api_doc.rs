@@ -24,6 +24,8 @@
 //! reaches it, so a new one finds its place by itself; a route no page takes
 //! fails the test.
 
+mod promise;
+
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 /// One field of a struct or a struct variant.
@@ -372,6 +374,10 @@ impl Types {
             format!("{root}/monas-demod/src/watch/follow.rs"),
         ));
         files.push(("server".into(), format!("{root}/monasd/src/server.rs")));
+        files.push((
+            "record_files".into(),
+            format!("{root}/monasd/src/record.rs"),
+        ));
         let mut items = Vec::new();
         let mut uses = Vec::new();
         for (module, path) in files {
@@ -700,6 +706,11 @@ client that polls is sent each entry once.
 **`null`** is a field that has nothing to say for this entry, for the reason
 its description gives: a message with no locator, a stage with no measured
 dB here, a header that could not be read.
+
+**What you can lean on.** A test holds each release to what the one before it
+answered: a field keeps its name and its type, and a command keeps working as
+it was sent. New fields, commands and names for a value do appear, so skip what
+you don't know. If something has to break, the changelog says so.
 ";
 
 /// The page that describes a route: the one naming the longest beginning of

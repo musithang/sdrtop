@@ -51,6 +51,14 @@ One spectrum frame.
 | `noise_floor_dbfs` | number |  |
 | `bins_dbfs` | list of number | Power per bin, dBFS, from the axis's start. |
 
+## Listing
+
+The recordings in the folder, for their route.
+
+| Field | Type | |
+|---|---|---|
+| `recordings` | list of [`Entry`](#entry) | Oldest first, by name, which is by time. |
+
 ## LostSamples
 
 Samples lost this session: by the driver before the engine saw them, or by the engine's own intake.
@@ -83,6 +91,16 @@ What the process costs the machine.
 |---|---|---|
 | `cpu_pct` | number |  |
 | `rss_mb` | integer |  |
+
+## Entry
+
+One recording in the folder.
+
+| Field | Type | |
+|---|---|---|
+| `name` | string | Its name, without the `.sigmf-meta` or `.sigmf-data`. |
+| `data_bytes` | integer or null | The data file's size, where it is there. |
+| `running` | boolean | Whether it is the one being written now. |
 
 ## server::Feed
 

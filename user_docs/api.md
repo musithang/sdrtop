@@ -36,6 +36,11 @@ client that polls is sent each entry once.
 its description gives: a message with no locator, a stage with no measured
 dB here, a header that could not be read.
 
+**What you can lean on.** A test holds each release to what the one before it
+answered: a field keeps its name and its type, and a command keeps working as
+it was sent. New fields, commands and names for a value do appear, so skip what
+you don't know. If something has to break, the changelog says so.
+
 **The testimony** of a group:
 
 | Field | Type | |
@@ -58,7 +63,7 @@ dB here, a header that could not be read.
 | `GET /v1/spectrum` | The latest spectrum frame with its testimony, or why there is none. Its own route, so a client that wants the figures is not sent thousands of bins with every snapshot. | group of [`spectrum::Frame`](monas/api/radio.md#spectrumframe) or absent |
 | `POST /v1/recording` | Start a SigMF recording into the recordings folder, named by the time, with `{"seconds": .., "gigabytes": ..}` in place of the config's limits where given: answered as a command is. | [a reply](monas/api/commands.md#commands) |
 | `POST /v1/recording/stop` | Stop the recording running, keeping every block already captured: answered as a command is. | [a reply](monas/api/commands.md#commands) |
-| `GET /v1/recordings` | The recordings in the recordings folder, oldest first. Their data stays on this machine; their metadata is one route further. | `Listing` |
+| `GET /v1/recordings` | The recordings in the recordings folder, oldest first. Their data stays on this machine; their metadata is one route further. | [`Listing`](monas/api/radio.md#listing) |
 | `GET /v1/recordings/{name}` | One recording's `.sigmf-meta`, by the name the listing gives it: what it holds, where its samples are missing and why, and how it ended. | the recording's `.sigmf-meta`, as JSON; 404 for a name the folder does not hold |
 | `POST /v1/export` | Write the CSV export of what the engine computes, as the terminal's export key does: NET's six files in a NET mode, the FT8 decodes in an FT8 mode, into the folder the recordings go to. Answered as a command is, each file named with its rows. | [a reply](monas/api/commands.md#commands) |
 
@@ -127,7 +132,7 @@ dB here, a header that could not be read.
 
 What the routes return, each type on the page of the routes that serve it.
 
-**[The radio, the spectrum and the recordings](monas/api/radio.md)**: [`Health`](monas/api/radio.md#health), [`server::Radio`](monas/api/radio.md#serverradio), [`spectrum::Frame`](monas/api/radio.md#spectrumframe), [`LostSamples`](monas/api/radio.md#lostsamples), [`Feeds`](monas/api/radio.md#feeds), [`Process`](monas/api/radio.md#process), [`server::Feed`](monas/api/radio.md#serverfeed)
+**[The radio, the spectrum and the recordings](monas/api/radio.md)**: [`Health`](monas/api/radio.md#health), [`server::Radio`](monas/api/radio.md#serverradio), [`spectrum::Frame`](monas/api/radio.md#spectrumframe), [`Listing`](monas/api/radio.md#listing), [`LostSamples`](monas/api/radio.md#lostsamples), [`Feeds`](monas/api/radio.md#feeds), [`Process`](monas/api/radio.md#process), [`Entry`](monas/api/radio.md#entry), [`server::Feed`](monas/api/radio.md#serverfeed)
 
 **[The snapshot](monas/api/snapshot.md)**: [`Snapshot`](monas/api/snapshot.md#snapshot), [`view::Radio`](monas/api/snapshot.md#viewradio), [`Signal`](monas/api/snapshot.md#signal), [`Iq`](monas/api/snapshot.md#iq), [`Vitals`](monas/api/snapshot.md#vitals), [`Recording`](monas/api/snapshot.md#recording), [`Pager`](monas/api/snapshot.md#pager), [`Adsb`](monas/api/snapshot.md#adsb), [`Ft8`](monas/api/snapshot.md#ft8), [`Demod`](monas/api/snapshot.md#demod), [`Net`](monas/api/snapshot.md#net), [`Stage`](monas/api/snapshot.md#stage), [`Boost`](monas/api/snapshot.md#boost), [`Reference`](monas/api/snapshot.md#reference), [`Irr`](monas/api/snapshot.md#irr), [`Lost`](monas/api/snapshot.md#lost), [`RadioDrops`](monas/api/snapshot.md#radiodrops), [`Throughput`](monas/api/snapshot.md#throughput), [`Dropped`](monas/api/snapshot.md#dropped), [`pager::Feed`](monas/api/snapshot.md#pagerfeed), [`Funnel`](monas/api/snapshot.md#funnel), [`ClockVerdict`](monas/api/snapshot.md#clockverdict), [`Cycle`](monas/api/snapshot.md#cycle), [`Fm`](monas/api/snapshot.md#fm), [`Am`](monas/api/snapshot.md#am), [`Pilot`](monas/api/snapshot.md#pilot), [`Ctcss`](monas/api/snapshot.md#ctcss), [`Rds`](monas/api/snapshot.md#rds), [`NetFeed`](monas/api/snapshot.md#netfeed)
 
