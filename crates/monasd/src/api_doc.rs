@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 MusiThang <viktor.laszlo92@protonmail.com>
 
-//! The API reference, `user_docs/api.md`, generated from the source and held
-//! to it.
+//! The API reference, `user_docs/api.md` and the pages under
+//! `user_docs/monas/api/`, generated from the source and held to it.
 //!
 //! A reference typed by hand is the one that drifts (POLICY rule 7), so this
 //! reads what the API is made of instead: the routes from the router's
 //! `.route(` lines, what each serves from its handler's doc comment and
 //! return type, every type it returns from its struct or enum and the doc
 //! comments on its fields, the commands from `Command`, the events from
-//! `Event`. The test renders it and fails if the file differs; run it with
-//! `MONAS_WRITE_API=1` to write the file anew. A second test serialises a
+//! `Event`. The test renders it and fails if a file differs; run it with
+//! `MONAS_WRITE_API=1` to write them anew. A second test serialises a
 //! snapshot and holds its keys to the fields documented, so a rename or a
 //! flatten serde does cannot slip past the parser.
 //!
@@ -18,8 +18,13 @@
 //! opening on one line, a field to a line, the closing brace in the first
 //! column. That is the shape of every file it reads, and a test breaks if a
 //! type it needs goes missing.
+//!
+//! `api.md` has the conventions, every route and where each type is. A type
+//! is described on the page of the routes that serve it, the first page that
+//! reaches it, so a new one finds its place by itself; a route no page takes
+//! fails the test.
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 /// One field of a struct or a struct variant.
 #[derive(Clone, Debug)]
@@ -585,16 +590,88 @@ fn routes(server: &str) -> Vec<Route> {
     out
 }
 
-const INTRO: &str = "\
-# The monasd API
+/// The page the reader starts from, and where its folder of others is.
+const HUB: &str = "api.md";
+const FOLDER: &str = "monas/api/";
 
+/// A page of the reference: its file, its title, what it says of itself, and
+/// the routes it describes, each by how its path under `/v1/` begins.
+struct Page {
+    file: &'static str,
+    title: &'static str,
+    about: &'static str,
+    routes: &'static [&'static str],
+}
+
+/// The page of the commands and the events.
+const COMMANDS: &str = "commands.md";
+
+const PAGES: [Page; 8] = [
+    Page {
+        file: "radio.md",
+        title: "The radio, the spectrum and the recordings",
+        about: "Whether the radio delivers, which one it is, the spectrum, and the files.",
+        routes: &[
+            "health",
+            "radios",
+            "config",
+            "provenance",
+            "spectrum",
+            "recording",
+            "recordings",
+            "export",
+        ],
+    },
+    Page {
+        file: "snapshot.md",
+        title: "The snapshot",
+        about: "Everything the engine reads, in one answer, group by group.",
+        routes: &["snapshot"],
+    },
+    Page {
+        file: "decoders.md",
+        title: "The decoders and the slow measurements",
+        about: "The pager, the aircraft, FT8, the doppler lab and the floor lab.",
+        routes: &["pager", "adsb", "ft8", "doppler", "floor"],
+    },
+    Page {
+        file: "listen.md",
+        title: "Listening",
+        about: "What is listened to, and a band of channels watched whole.",
+        routes: &["listen"],
+    },
+    Page {
+        file: "listen-hf.md",
+        title: "Listening to shortwave and the ham bands",
+        about: "The broadcasters and the voices, band by band.",
+        routes: &["listen/shortwave", "listen/ham"],
+    },
+    Page {
+        file: "listen-vhf.md",
+        title: "Listening to the airband and the weather radio",
+        about: "An airport's frequencies, and NOAA Weather Radio's seven channels.",
+        routes: &["listen/airband", "listen/noaa"],
+    },
+    Page {
+        file: "net.md",
+        title: "Bluetooth and Wi-Fi",
+        about: "The 2.4 GHz band, its transmitters and their packets.",
+        routes: &["net"],
+    },
+    Page {
+        file: COMMANDS,
+        title: "Commands and events",
+        about: "Telling the radio what to do, and hearing what happened.",
+        routes: &["command", "events"],
+    },
+];
+
+const GENERATED: &str = "\
 <!-- Generated from the source by crates/monasd/src/api_doc.rs. Do not edit:
      MONAS_WRITE_API=1 cargo test -p monasd api_reference writes it anew. -->
+";
 
-← [monasd](monas/monasd.md)
-
----
-
+const INTRO: &str = "\
 This page is written by a test, from the code that serves the API: the
 routes from the router, every field from the type it is serialised from,
 each description from the comment above it in the source. If the two ever
@@ -604,10 +681,9 @@ of the version it came with, and a little dry, because I didn't write it.
 
 Everything is under `http://ADDR/v1`, JSON in and out. Off loopback every
 request carries `Authorization: Bearer TOKEN`.
+";
 
-**Contents:** [Conventions](#conventions) · [Routes](#routes) ·
-[Commands](#commands) · [Events](#events) · [Types](#types)
-
+const CONVENTIONS: &str = "\
 ## Conventions
 
 **A reading** is `{\"value\": ...}` or `{\"absent\": \"why\"}`, never a bare
@@ -626,65 +702,64 @@ its description gives: a message with no locator, a stage with no measured
 dB here, a header that could not be read.
 ";
 
-/// The Markdown of the reference.
-fn reference() -> String {
-    let types = Types::load();
-    let server = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/server.rs"))
-        .expect("server.rs");
-    let mut queue: VecDeque<(String, String)> = VecDeque::new();
-    let mut out = String::from(INTRO);
+/// The page that describes a route: the one naming the longest beginning of
+/// its path, so a screen's own page wins over its family's.
+fn page_of(path: &str) -> &'static Page {
+    let path = path.trim_start_matches("/v1/");
+    PAGES
+        .iter()
+        .flat_map(|page| page.routes.iter().map(move |r| (r.len(), page, *r)))
+        .filter(|(_, _, r)| {
+            path.strip_prefix(r)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+        })
+        .max_by_key(|(len, ..)| *len)
+        .map(|(_, page, _)| page)
+        .unwrap_or_else(|| panic!("no page of the reference takes /v1/{path}"))
+}
 
-    let testimony = types
-        .find("testimony::Testimony", "testimony")
-        .expect("the Testimony type");
-    out.push_str("\n**The testimony** of a group:\n\n");
-    out.push_str(&fields_table(testimony, &types, &mut VecDeque::new()));
-
-    out.push_str("\n## Routes\n\n| Route | What it serves | Returns |\n|---|---|---|\n");
-    for r in routes(&server) {
-        let returns = match r.path.as_str() {
-            "/v1/command" | "/v1/recording" | "/v1/recording/stop" | "/v1/export" => {
-                "[a reply](#commands)".to_string()
+/// What a route returns, in words, its types queued to be described.
+fn returned(r: &Route, types: &Types, queue: &mut VecDeque<(String, String)>) -> String {
+    match r.path.as_str() {
+        "/v1/command" | "/v1/recording" | "/v1/recording/stop" | "/v1/export" => {
+            "[a reply](#commands)".to_string()
+        }
+        "/v1/recordings/{name}" => {
+            "the recording's `.sigmf-meta`, as JSON; 404 for a name the folder does not hold"
+                .to_string()
+        }
+        "/v1/events" => "[a WebSocket of events](#events)".to_string(),
+        "/v1/config" => "the engine's blocks of the config, as JSON".to_string(),
+        "/v1/provenance" => {
+            "an object: `monas` (the version) and each header field by name, as text".to_string()
+        }
+        _ => {
+            let ty = r
+                .returns
+                .strip_prefix("Json<")
+                .and_then(|t| t.strip_suffix('>'));
+            match ty {
+                Some(t) => render(t, "server", types, queue),
+                None => r.returns.clone(),
             }
-            "/v1/recordings/{name}" => {
-                "the recording's `.sigmf-meta`, as JSON; 404 for a name the folder does not hold"
-                    .to_string()
-            }
-            "/v1/events" => "[a WebSocket of events](#events)".to_string(),
-            "/v1/config" => "the engine's blocks of the config, as JSON".to_string(),
-            "/v1/provenance" => {
-                "an object: `monas` (the version) and each header field by name, as text"
-                    .to_string()
-            }
-            _ => {
-                let ty = r
-                    .returns
-                    .strip_prefix("Json<")
-                    .and_then(|t| t.strip_suffix('>'));
-                match ty {
-                    Some(t) => render(t, "server", &types, &mut queue),
-                    None => r.returns.clone(),
-                }
-            }
-        };
-        out.push_str(&format!(
-            "| `{} {}` | {} | {} |\n",
-            r.method, r.path, r.doc, returns
-        ));
+        }
     }
+}
 
+/// The commands and the events, as their page opens with them.
+fn commands_and_events(types: &Types, queue: &mut VecDeque<(String, String)>) -> String {
     let command = types.find("command::Command", "command").expect("Command");
     let reply = types.find("command::Reply", "command").expect("Reply");
-    out.push_str("\n## Commands\n\n");
+    let mut out = String::from("\n## Commands\n\n");
     out.push_str(
         "`POST /v1/command` takes one command as JSON, named by its `command` field. \
          It is answered `200` with `{\"reply\": \"applied\", ...}` when it was done, \
          or `422` with `{\"reply\": \"refused\", \"reason\": ...}` when it was not, and \
          then nothing was changed.\n\n",
     );
-    out.push_str(&enum_section(command, &types, &mut queue));
+    out.push_str(&enum_section(command, types, queue));
     out.push_str("\nThe reply:\n\n");
-    out.push_str(&enum_section(reply, &types, &mut queue));
+    out.push_str(&enum_section(reply, types, queue));
 
     let delivered = types
         .find("events::Delivered", "events")
@@ -695,14 +770,34 @@ fn reference() -> String {
         "`GET /v1/events` opens a WebSocket that sends one JSON message per event, \
          each as it is delivered to this client:\n\n",
     );
-    out.push_str(&fields_table(delivered, &types, &mut queue));
+    out.push_str(&fields_table(delivered, types, queue));
     out.push_str("\nThe event, named by its `event` field:\n\n");
-    out.push_str(&enum_section(event, &types, &mut queue));
+    out.push_str(&enum_section(event, types, queue));
+    out
+}
 
-    out.push_str("\n## Types\n");
-    let mut done: BTreeSet<(String, String)> = BTreeSet::new();
-    // The conventions and the sections above describe these already.
-    for skip in [
+/// The headings of a page, down to the types'.
+fn headings(text: &str) -> impl Iterator<Item = &str> {
+    text.lines().filter_map(|l| l.strip_prefix("## "))
+}
+
+/// The way from the page `from` to the page `to`, both under `user_docs/`.
+fn way(from: &str, to: &str) -> String {
+    match (from.strip_prefix(FOLDER), to.strip_prefix(FOLDER)) {
+        (Some(_), Some(file)) => file.to_string(),
+        (Some(_), None) => format!("../../{to}"),
+        (None, _) => to.to_string(),
+    }
+}
+
+/// The reference: every page's Markdown, by its path under `user_docs/`.
+fn reference() -> BTreeMap<String, String> {
+    let types = Types::load();
+    let server = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/server.rs"))
+        .expect("server.rs");
+    let all = routes(&server);
+    // The conventions and the commands' page describe these already.
+    let mut done: BTreeSet<(String, String)> = [
         ("view", "Reading"),
         ("view", "Group"),
         ("testimony", "Testimony"),
@@ -710,29 +805,119 @@ fn reference() -> String {
         ("command", "Reply"),
         ("events", "Event"),
         ("events", "Delivered"),
-    ] {
-        done.insert((skip.0.into(), skip.1.into()));
+    ]
+    .map(|(module, name)| (module.to_string(), name.to_string()))
+    .into();
+
+    let mut pages = BTreeMap::new();
+    let mut routes_said = String::from("\n## Routes\n");
+    let mut types_said = String::from(
+        "\n## Types\n\nWhat the routes return, each type on the page of the routes that serve it.\n",
+    );
+    for page in &PAGES {
+        let path = format!("{FOLDER}{}", page.file);
+        let mut queue = VecDeque::new();
+        routes_said.push_str(&format!(
+            "\n### [{}]({path})\n\n| Route | What it serves | Returns |\n|---|---|---|\n",
+            page.title
+        ));
+        for r in &all {
+            if page_of(&r.path).file != page.file {
+                continue;
+            }
+            routes_said.push_str(&format!(
+                "| `{} {}` | {} | {} |\n",
+                r.method,
+                r.path,
+                r.doc,
+                returned(r, &types, &mut queue)
+            ));
+        }
+        let mut out = format!(
+            "# {}\n\n{GENERATED}\n← [The monasd API](../../{HUB})\n\n---\n\n{} The routes, and \
+             what *absent*, *group* and `?since` mean, are on [the first page](../../{HUB}).\n",
+            page.title, page.about
+        );
+        if page.file == COMMANDS {
+            out.push_str(&commands_and_events(&types, &mut queue));
+        }
+        let mut here = Vec::new();
+        while let Some(key) = queue.pop_front() {
+            if !done.insert(key.clone()) {
+                continue;
+            }
+            let item = types
+                .items
+                .iter()
+                .find(|i| i.module == key.0 && i.name == key.1)
+                .expect("a queued type");
+            let title = types.title(item);
+            out.push_str(&format!("\n## {title}\n\n"));
+            here.push(format!("[`{title}`](#{})", slug(&title)));
+            if !item.doc.is_empty() {
+                out.push_str(&format!("{}\n\n", item.doc));
+            }
+            match &item.shape {
+                Shape::Struct(_) => out.push_str(&fields_table(item, &types, &mut queue)),
+                Shape::Enum { .. } => out.push_str(&enum_section(item, &types, &mut queue)),
+            }
+        }
+        out.push_str(&format!("\n---\n\n← [The monasd API](../../{HUB})\n"));
+        if !here.is_empty() {
+            types_said.push_str(&format!(
+                "\n**[{}]({path})**: {}\n",
+                page.title,
+                here.join(", ")
+            ));
+        }
+        pages.insert(path, out);
     }
-    while let Some(key) = queue.pop_front() {
-        if !done.insert(key.clone()) {
-            continue;
-        }
-        let item = types
-            .items
-            .iter()
-            .find(|i| i.module == key.0 && i.name == key.1)
-            .expect("a queued type");
-        out.push_str(&format!("\n### {}\n\n", types.title(item)));
-        if !item.doc.is_empty() {
-            out.push_str(&format!("{}\n\n", item.doc));
-        }
-        match &item.shape {
-            Shape::Struct(_) => out.push_str(&fields_table(item, &types, &mut queue)),
-            Shape::Enum { .. } => out.push_str(&enum_section(item, &types, &mut queue)),
+
+    let testimony = types
+        .find("testimony::Testimony", "testimony")
+        .expect("the Testimony type");
+    let mut hub = format!(
+        "# The monasd API\n\n{GENERATED}\n← [monasd](monas/monasd.md)\n\n---\n\n{INTRO}\n\
+         **Contents:** [Conventions](#conventions) · [Routes](#routes) · [Types](#types) · \
+         [Commands and events]({FOLDER}{COMMANDS})\n\n{CONVENTIONS}\n\
+         **The testimony** of a group:\n\n"
+    );
+    hub.push_str(&fields_table(testimony, &types, &mut VecDeque::new()));
+    hub.push_str(&routes_said);
+    hub.push_str(&types_said);
+    hub.push_str("\n---\n\n← [monasd](monas/monasd.md)\n");
+    pages.insert(HUB.to_string(), hub);
+    link_across(pages)
+}
+
+/// Every `](#anchor)` sent to the page its heading is on.
+fn link_across(pages: BTreeMap<String, String>) -> BTreeMap<String, String> {
+    let mut home: BTreeMap<String, String> = BTreeMap::new();
+    for (path, text) in &pages {
+        for heading in headings(text) {
+            home.insert(slug(heading), path.clone());
         }
     }
-    out.push_str("\n---\n\n← [monasd](monas/monasd.md)\n");
-    out
+    pages
+        .into_iter()
+        .map(|(path, text)| {
+            let mut parts = text.split("](#");
+            let mut out = parts.next().unwrap_or_default().to_string();
+            for part in parts {
+                let anchor = part.split(')').next().unwrap_or_default();
+                let to = home
+                    .get(anchor)
+                    .unwrap_or_else(|| panic!("{path} links to #{anchor}, which is no heading"));
+                out.push_str("](");
+                if *to != path {
+                    out.push_str(&way(&path, to));
+                }
+                out.push('#');
+                out.push_str(part);
+            }
+            (path, out)
+        })
+        .collect()
 }
 
 fn fields_table(item: &Item, types: &Types, queue: &mut VecDeque<(String, String)>) -> String {
@@ -833,20 +1018,28 @@ fn keys_of(ty: &str, context: &str, types: &Types) -> Option<BTreeSet<String>> {
 
 #[test]
 fn api_reference_is_generated_from_the_source_and_current() {
-    let text = reference();
-    assert!(!text.contains('\u{2014}'), "an em dash in the reference");
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../user_docs/api.md");
+    let pages = reference();
+    let docs = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../user_docs"));
     if std::env::var_os("MONAS_WRITE_API").is_some() {
-        std::fs::write(path, &text).expect("write user_docs/api.md");
+        std::fs::create_dir_all(docs.join(FOLDER)).expect("the reference's folder");
+        for (path, text) in &pages {
+            std::fs::write(docs.join(path), text).expect("write a page of the reference");
+        }
     }
-    let on_disk = std::fs::read_to_string(path).unwrap_or_default();
-    if on_disk != text {
-        let fresh = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/api.md");
-        let _ = std::fs::write(fresh, &text);
-        panic!(
-            "user_docs/api.md is not what the source says (the fresh one is in target/api.md); \
+    for (path, text) in &pages {
+        assert!(!text.contains('\u{2014}'), "an em dash in {path}");
+        let on_disk = std::fs::read_to_string(docs.join(path)).unwrap_or_default();
+        assert!(
+            on_disk == *text,
+            "user_docs/{path} is not what the source says; \
              MONAS_WRITE_API=1 cargo test -p monasd api_reference writes it"
         );
+    }
+    // A page left from an earlier split is not kept true by anything.
+    for entry in std::fs::read_dir(docs.join(FOLDER)).expect("the reference's folder") {
+        let name = entry.expect("an entry").file_name();
+        let path = format!("{FOLDER}{}", name.to_string_lossy());
+        assert!(pages.contains_key(&path), "nothing writes user_docs/{path}");
     }
 }
 
@@ -866,43 +1059,51 @@ fn api_reference_every_route_says_what_it_serves() {
             r.path
         );
     }
-    let text = reference();
+    let pages = reference();
     for r in &rs {
         assert!(
-            text.contains(&format!("`{} {}`", r.method, r.path)),
+            pages[HUB].contains(&format!("`{} {}`", r.method, r.path)),
             "{}",
             r.path
         );
     }
-    assert!(
-        !text.contains("](#)"),
-        "a link with no target in the reference"
-    );
     // Every type a field names is found: a bare `Name` in a type column is
-    // one the parser lost.
-    for line in text
-        .lines()
+    // one the parser lost. (A link to no heading stops the rendering.)
+    let mut rows = 0;
+    for line in pages
+        .values()
+        .flat_map(|text| text.lines())
         .filter(|l| l.starts_with("| `") && !l.starts_with("| `GET ") && !l.starts_with("| `POST "))
     {
+        rows += 1;
         let ty = line.split(" | ").nth(1).unwrap_or("");
         let bare = ty.split('`').skip(1).step_by(2).any(|t| {
             t.chars().next().is_some_and(char::is_uppercase) && !ty.contains(&format!("[`{t}`]"))
         });
         assert!(!bare, "an unresolved type in: {line}");
     }
-    // Every link points at a heading that exists.
-    let headings: BTreeSet<String> = text
-        .lines()
-        .filter_map(|l| l.strip_prefix("### "))
-        .map(slug)
-        .collect();
-    for part in text.split("](#").skip(1) {
-        let target = part.split(')').next().unwrap();
-        let sections = ["conventions", "routes", "commands", "events", "types"];
-        assert!(
-            headings.contains(target) || sections.contains(&target),
-            "a link to #{target}, which is no heading"
-        );
+    assert!(rows > 500, "only {rows} rows were checked");
+}
+
+/// A screen's route goes to the page that names it, not to its family's, and
+/// a route no page names is an error rather than a gap in the reference.
+#[test]
+fn api_reference_finds_the_page_of_a_route() {
+    assert_eq!(page_of("/v1/listen").file, "listen.md");
+    assert_eq!(page_of("/v1/listen/recording/stop").file, "listen.md");
+    assert_eq!(page_of("/v1/listen/ham").file, "listen-hf.md");
+    assert_eq!(page_of("/v1/net/wifi/paths").file, "net.md");
+    assert!(std::panic::catch_unwind(|| page_of("/v1/listening")).is_err());
+}
+
+/// No heading is on two pages, or a link to it could not say which.
+#[test]
+fn api_reference_has_each_heading_once() {
+    let mut seen = BTreeSet::new();
+    for (path, text) in reference() {
+        for heading in headings(&text) {
+            assert!(seen.insert(slug(heading)), "'{heading}' again, in {path}");
+        }
     }
 }
 
