@@ -83,15 +83,15 @@ https://github.com/user-attachments/assets/af278500-24ff-4d98-8129-b421fd513a49
 
 <sub>It's a terminal app, so brace yourself for the visual spectacle of monospace text in color. The only special effects are honest dBFS numbers.</sub>
 
-**Piconet follow** · classic Bluetooth<br>
-<sub>One piconet, found by the access code at the start of every packet and read packet by packet. [How it works](user_docs/net-classic.md)</sub>
+**The sky over your house** · ADS-B<br>
+<sub>Every aircraft where to look for it, and when it comes closest to you, read off 1090 MHz. [How it works](user_docs/radio-adsb.md)</sub>
 
-https://github.com/user-attachments/assets/a9c554c0-bb78-4ac9-9970-b569650d4d08
+https://github.com/user-attachments/assets/8ec06eb1-87d8-4020-a898-1f0c80b0217c
 
-**RDS demodulation** · FM broadcast<br>
-<sub>Station name, programme type and RadioText, read off the 57 kHz subcarrier. [How it works](user_docs/monas/demodulator.md#rds-in-two-halves)</sub>
+**Ham voice** · SSB, 160 m to 70 cm<br>
+<sub>The voices on a band, found and listed, and the one you pick through your speakers. [How it works](user_docs/listen/ham.md)</sub>
 
-https://github.com/user-attachments/assets/0586cbb9-a0e7-48e0-81b5-664c7c9cfd5a
+https://github.com/user-attachments/assets/cb442def-7464-4318-b642-0d35ee8e69d8
 
 ---
 
