@@ -51,7 +51,12 @@ Welcome. This is the plain-language guide to using sdrtop.
 
 | Page | What's in it |
 |---|---|
-| [The Lab presets](lab.md) | The four benches: what each measurement means and how to act on it |
+| [The Lab presets](lab.md) | The four benches, the banner they share, and how to use them in practice |
+| [IQ balance](lab/iq.md) | `Receiver 1`: the constellation, the image, and correcting both |
+| [Gain & noise](lab/gain-noise.md) | `Receiver 2`: the gain lineup, the ADC's bits, and the noise step |
+| [USB & timing](lab/timing.md) | `Receiver 3`: whether your computer keeps up with the radio |
+| [Signal quality](lab/signal.md) | `Receiver 4`: what that signal is, and what's inside it, RDS included |
+| [Band sweep](lab/sweep.md) | `Sweep 1`: a band too wide to see at once |
 | [Tips and tricks](tips-and-tricks.md) | Setting gain, pulling weak signals out of the noise, capture checklists |
 | [Advanced features](advanced.md) | Multiple radios, observer mode, the session log, what sdrtop deliberately doesn't do |
 | [monasd](monasd.md) | The engine with no screen: starting it, the token, the API, running it as a service |

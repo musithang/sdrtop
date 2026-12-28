@@ -90,7 +90,7 @@ Press `K` again to stop early. However you leave it, by finishing, by stopping,
 by stopping RX or by quitting the app, the stage goes back where it was. Stopping
 early reports nothing at all: an interrupted measurement has no answer.
 
-See [the RF bench](../lab.md#the-noise-step-k) for what the reading says and,
+See [the RF bench](../lab/gain-noise.md#the-noise-step-k) for what the reading says and,
 just as importantly, what it does not.
 
 ---

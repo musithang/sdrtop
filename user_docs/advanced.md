@@ -316,7 +316,7 @@ first group, tell me how it went.
   you: `--device soapy=driver=airspy,serial=644064DC3639AF31`.
 - **Sample rate ceilings are USB-bound.** USB 2.0 limits the HackRF to about
   20 Msps in practice, and an older hub or a long cable will lower that. If drops
-  appear, the [timing bench](lab.md#timing-bench--usb--timing-receiver-3) will tell you
+  appear, the [timing bench](lab/timing.md#timing-bench--usb--timing-receiver-3) will tell you
   whether it's the bus or your CPU.
 - **No in-app config editing.** The TOML is hand-edited. On the roadmap.
 

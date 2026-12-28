@@ -338,7 +338,7 @@ comparable at the same rate.
 It also drags the modulation badge along, which is why a broadcast station on a
 very wide span can classify as `NFM`. Force the demodulator with `T` rather than
 trusting the badge. Full explanation in
-[The Lab presets](lab.md#about-occupied-bandwidth).
+[The Lab presets](lab/signal.md#about-occupied-bandwidth).
 
 ### The noise floor jumped when I changed the sample rate
 
