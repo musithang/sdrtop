@@ -9,25 +9,6 @@
   <sub>Spectrum, waterfall, and the measurements a plot cannot give you.</sub>
 </p>
 
-<table>
-<tr>
-<td width="50%" align="center" valign="top">
-<br><img src="user_docs/pics/sdrtop_logo.png" alt="" height="56"><br><br>
-<b>sdrtop</b><br><b>the terminal</b><br><br>
-Look at your radio.<br>Spectrum, waterfall, lab benches, and a kitchen radio I did not plan.<br><br>
-<a href="#install">Install</a> · <a href="user_docs/README.md">Guide</a> · <a href="user_docs/keys.md">Keys</a><br><br>
-</td>
-<td width="50%" align="center" valign="top">
-<br><picture><source media="(prefers-color-scheme: dark)" srcset="user_docs/pics/monas/monas-mark-on-dark-512.png"><img src="user_docs/pics/monas/monas-mark-on-light-512.png" alt="" height="56"></picture><br><br>
-<b>Monas</b><br><b>the engine</b><br><br>
-Build on your radio.<br>The same measurements over HTTP, no screen and no opinions about colours.<br><br>
-<a href="monas/README.md">Meet Monas</a> · <a href="monas/README.md#try-it">Try it</a> · <a href="user_docs/api.md">API</a><br><br>
-</td>
-</tr>
-</table>
-
-<p align="center"><sub>One repository, two ways in. Every number in the left one comes from the right one.</sub></p>
-
 <p align="center">
   <a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/rust-1.88%2B-orange?logo=rust&logoColor=white" alt="Rust 1.88+"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue" alt="GPL-3.0-or-later"></a>
@@ -74,12 +55,29 @@ Build on your radio.<br>The same measurements over HTTP, no screen and no opinio
   <a href="#install">Install</a> ·
   <a href="#supported-hardware">Hardware</a> ·
   <a href="user_docs/README.md">Full guide</a> ·
+  <a href="monas/README.md">Monas, the engine</a> ·
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
 **Hey there! This is my take on a terminal monitor for SDR hardware.** Raw, real-time diagnostics from your radio, with a spectrum, a waterfall and a set of bench instruments, in a tmux pane, an SSH session, or the postage-stamp screen of a cyberdeck. I set out to print a few numbers. There is now a Friis noise figure model in here. I'm not entirely sure how that happened.
 
 Honestly, I made it for *you* ❤️. Beat on it, open issues, send ideas and pull requests. This is an open table, not my private garage.
+
+<table>
+<tr>
+<td width="190" align="center">
+<a href="monas/README.md"><picture><source media="(prefers-color-scheme: dark)" srcset="user_docs/pics/monas/monas-mark-on-dark-512.png"><img src="user_docs/pics/monas/monas-mark-on-light-512.png" alt="Monas" width="120"></picture></a>
+</td>
+<td>
+<h3><a href="monas/README.md">Monas, the engine underneath</a></h3>
+Every number sdrtop shows you is measured by Monas, and you can have it without the screen. <b>monasd</b> serves the same measurements over HTTP and a WebSocket, for your own programs, and for the radio you put in the attic and would rather not visit.
+<pre>$ curl -s http://127.0.0.1:7373/v1/spectrum | jq .value.noise_floor_dbfs
+-89.76129</pre>
+It has no opinions about colours. It has several about measurements.<br><br>
+<b><a href="monas/README.md">Meet Monas</a></b> · <a href="monas/README.md#try-it">Try it</a> · <a href="user_docs/monas/monasd.md">monasd</a> · <a href="user_docs/api.md">The API</a><br><br>
+</td>
+</tr>
+</table>
 
 https://github.com/user-attachments/assets/af278500-24ff-4d98-8129-b421fd513a49
 
@@ -106,9 +104,6 @@ https://github.com/user-attachments/assets/0586cbb9-a0e7-48e0-81b5-664c7c9cfd5a
 - **NET: the 2.4 GHz band, measured.** Bluetooth (BLE, LE Coded, classic) and Wi-Fi, decoded and held against the specification. Never transmits, never joins. [Details](user_docs/net.md)
 - **IQ correction, band sweeps, SigMF recording, observer mode** for a radio another app holds, and every lab panel marked **[STALE]** the moment its data stops being live.
 - **Research you can repeat**: measurements made with monasd and a radio on a desk, each with its recipe and its method, for research and education only. The first: [the flaw in the quartz](research/quartz/), Bluetooth LE devices placed by their crystal's error. [All of them](research/)
-- **monasd, the same engine with no screen**: the radio in the attic, an HTTP API and a WebSocket to drive it and read every measurement the screen has, each with when it was taken and why it's missing when it is. It records SigMF, exports CSV, and when the radio goes away it waits for it to come back and writes down how long it was gone. [Details](user_docs/monas/monasd.md) · [The API](user_docs/api.md)
-
-There are three names in here, sorry: **[Monas](monas/README.md)** is the engine (the radio, the receivers, the measurements), **sdrtop** is the terminal on top of it, and **monasd** is Monas with no screen. To look at a radio you need the second, to write a program for one the third, and the first comes along with either.
 
 > Because the only thing worse than no data is confidently wrong data.
 
