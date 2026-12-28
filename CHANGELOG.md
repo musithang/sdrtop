@@ -12,21 +12,26 @@ field falls back to a default rather than refusing to start.
 
 ## [Unreleased]
 
+## [0.8.6] - 2026-12-28
+
+NOAA Weather Radio gets a screen of its own that watches all seven channels and reads the alerts on them, the pictures can be drawn in pixels on terminals that know sixel, and 2 m and 70 cm FM are back. Config files carry over unchanged; one optional setting is added, `graphics` in `[display]`.
+
 ### Added
 
 - Lab › Wi-Fi › 2.4 GHz › Room › Paths: the radio path from one router to your antenna, read from its 802.11b beacons: whether it is changing now, the last minute of it, and how far each tone is from a picture kept earlier. `n` follows the next router, `k` keeps a new picture, `o` writes it to a file. A router that beacons in OFDM is not read yet.
 - monasd: `GET /v1/net/wifi/paths` and `--mode wifi_paths`, with the router chosen by command.
 - Radio › Ham bands: 2 m FM and 70 cm FM are back beside the SSB screen. They open on your IARU Region's frequency, from your position: 145.500 and 433.500 MHz in Region 1, 146.520 and 446.000 MHz in the Americas (#34).
-- Radio › Weather radio: NOAA Weather Radio's seven channels measured at once, each with its level, its change in ten minutes, its last hour and a waterfall of 30 seconds, 10 minutes or an hour. It opens on the strongest channel and names the nearest transmitter on NOAA's list as the likely one. On a terminal of 180 columns or more a map shows them round you. Tested on made-up signals only, not yet on the air (#35).
-- Radio › Weather radio: alerts are read on all seven channels at once and listed, each with the message after it kept in memory to play again (`p`, or a click). A warning in force takes the top panel with the time it still holds; `Backspace` puts it aside. Tried on made-up signals and on NOAA's own sample, not on air yet (#35).
+- Radio › Weather radio: NOAA Weather Radio's seven channels measured at once, each with its level, its change in ten minutes, its last hour and a waterfall of 30 seconds, 10 minutes or an hour. It opens on the strongest channel and names the nearest transmitter on NOAA's list as the likely one. On a terminal of 180 columns or more a map shows them round you. Received live by @thejasonhowell in Peoria, Illinois (#35).
+- Radio › Weather radio: alerts are read on all seven channels at once and listed, each with the message after it kept in memory to play again (`p`, or a click). A warning in force takes the top panel with the time it still holds; `Backspace` puts it aside. Tried on made-up signals and on NOAA's own sample; nobody has caught a live one with it yet (#35).
 - monasd: `GET /v1/listen/noaa` and the `play_alert` command.
+- The `monas-same` crate, the alert decoder on its own.
 - The waterfall in pixels, on terminals that draw sixel: finer columns and twice the history on the same height. Off by default, under Options › Display › Pictures. Tried on foot; not inside tmux yet (#32).
+- The same for the waterfall under BAND on Shortwave and Walkie-talkies, for SOUND on the Listen screens, and for the waterfalls on Ham voice and NOAA Weather Radio (#32).
 - SOUND in pixels hears five times the bands and four times the columns it did, so a melody is a line and not a row of blocks.
 - The spectrum and the sweep in pixels too, with the passband and the squelch line, where the terminal says what its background colour is.
 - The Lab's plots in pixels too: the I/Q constellation and histogram, the FT8 frequency track, reach, noise floor and SNR against distance, a piconet's traces, the clock dial, the image-rejection scope, the FM multiplex and the callback strip chart (#32).
 - The maps in pixels too: FT8, the ADS-B map and sky, the NOAA Weather Radio transmitters around you, and the path to a Wi-Fi router (#32).
 - The two heatmaps in pixels too, twice as far back in the same height: Coexistence, and the Wi-Fi path against the kept picture (#32).
-- The same for the waterfall under BAND on Shortwave and Walkie-talkies, for SOUND on the Listen screens, and for the waterfalls on Ham voice and NOAA Weather Radio (#32).
 
 ### Fixed
 
@@ -1718,7 +1723,8 @@ sdrtop stopped being a one-radio program.
   image rejection ratio, wavelength and antenna metrics.
 - Config file with atomic save on quit, and the CLI flags that override it.
 
-[Unreleased]: https://github.com/musithang/sdrtop/compare/v0.8.5...HEAD
+[Unreleased]: https://github.com/musithang/sdrtop/compare/v0.8.6...HEAD
+[0.8.6]: https://github.com/musithang/sdrtop/compare/v0.8.5...v0.8.6
 [0.8.5]: https://github.com/musithang/sdrtop/compare/v0.8.4...v0.8.5
 [0.8.4]: https://github.com/musithang/sdrtop/compare/v0.8.3...v0.8.4
 [0.8.3]: https://github.com/musithang/sdrtop/compare/v0.8.2...v0.8.3

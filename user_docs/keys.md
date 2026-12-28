@@ -422,8 +422,9 @@ NOAA Weather Radio (Radio, then Weather radio) is the National Weather
 Service reading the forecast out loud, all day, all over the United States,
 on seven channels between 162.400 and 162.550 MHz. I live in Hungary, where
 the nearest one is an ocean away, so this screen is built from its published
-channels and tested on signals I made up. If you hear a real one on it, you
-are ahead of me.
+channels and tested on signals I made up. Then Jason in Peoria, Illinois,
+turned it on and it landed on his local station by itself, seven kilometres
+away. The alerts are still waiting for their first real one.
 
 | Key | What it does |
 |-----|-------------|
