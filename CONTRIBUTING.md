@@ -40,7 +40,7 @@ Every part of the signal chain is written in this repository: filters,
 oscillators, demodulators, symbol timing, CRCs, protocol decoders. The
 `monas-*` crates under `crates/` are ours, and they are where it is written.
 Two outside crates are the only exceptions, and both are named in
-[the honest ledger](user_docs/demodulator.md#the-honest-ledger):
+[the honest ledger](user_docs/monas/demodulator.md#the-honest-ledger):
 
 - `rustfft`, for the forward FFT
 - `num-complex`, for the complex number type

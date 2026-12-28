@@ -248,7 +248,15 @@ fn every_address_of_our_own_pages_in_the_code_lands_somewhere() {
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 
-/// A page nothing links to is a page nobody reads.
+/// Whether a page is only a signpost: left at an address that published
+/// versions and other sites still send people to, pointing at the page that
+/// moved.
+fn signpost(page: &Path) -> bool {
+    std::fs::read_to_string(page).is_ok_and(|text| text.contains("This signpost is here for old"))
+}
+
+/// A page nothing links to is a page nobody reads. A signpost is the other
+/// way round: it is for links we cannot change, and none of ours goes there.
 #[test]
 fn every_page_of_the_guide_can_be_reached_from_the_front_page() {
     let mut reached = BTreeSet::new();
@@ -269,12 +277,19 @@ fn every_page_of_the_guide_can_be_reached_from_the_front_page() {
     let mut guide = Vec::new();
     files(&root().join("user_docs"), &[".md"], &mut guide);
     assert!(guide.len() > 40, "the guide was not found");
+    let (signposts, guide): (Vec<_>, Vec<_>) = guide.iter().partition(|p| signpost(p));
     let lost: Vec<String> = guide
         .iter()
-        .filter(|p| !reached.contains(*p))
+        .filter(|p| !reached.contains(**p))
         .map(|p| shown(p))
         .collect();
     assert!(lost.is_empty(), "nothing links to {lost:?}");
+    let detours: Vec<String> = signposts
+        .iter()
+        .filter(|p| reached.contains(**p))
+        .map(|p| shown(p))
+        .collect();
+    assert!(detours.is_empty(), "link past the signposts {detours:?}");
 }
 
 #[test]

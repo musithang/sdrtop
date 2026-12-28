@@ -16,7 +16,7 @@ cargo install monasd --locked    # the same engine with no screen, if you want i
 sdrtop is on [crates.io](https://crates.io/crates/sdrtop), with the engine it
 is built on beside it (the `monas` crates, published only so that this line can
 work). Building needs Rust 1.88+ and a C compiler/linker. Native SDR libraries
-are optional at runtime. What [monasd](monasd.md) is for has a page of its own.
+are optional at runtime. What [monasd](monas/monasd.md) is for has a page of its own.
 
 On Linux that builds in sound, and wants the ALSA headers for it. If the build
 stops with a complaint about `alsa`, [this is what it is after](install.md#sound).

@@ -55,7 +55,7 @@ Listening beyond loopback needs a token; the guide says how.
 
 ## More
 
-- [The monasd guide](https://github.com/musithang/sdrtop/blob/main/user_docs/monasd.md): modes, flags, the token, the config block, logging the band.
+- [The monasd guide](https://github.com/musithang/sdrtop/blob/main/user_docs/monas/monasd.md): modes, flags, the token, the config block, logging the band.
 - [The API reference](https://github.com/musithang/sdrtop/blob/main/user_docs/api.md): every route, field, command and event, written from the code by a test.
 - `monasd --help` and `man monasd`.
 

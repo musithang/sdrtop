@@ -58,7 +58,7 @@ The release binary has sound. When the installer has to compile instead, it
 builds with sound if the ALSA headers are there, and silent with a warning
 saying which package to install if they aren't.
 
-The installer puts sdrtop into `/usr/local/bin`, and [monasd](monasd.md)
+The installer puts sdrtop into `/usr/local/bin`, and [monasd](monas/monasd.md)
 beside it: it is small next to the terminal, and the server is the program
 people forget they wanted until they are standing next to one. Use `--prefix
 ~/.local` for a user-local install. It runs both binaries to check they work on
@@ -144,7 +144,7 @@ They conflict with each other, so it's one of the three. `paru` or a plain
 [releases page](https://github.com/musithang/sdrtop/releases), with its checksum pinned in the PKGBUILD.
 The other two compile with cargo, so expect the usual few minutes. All three
 install the binary to `/usr/bin`, the man page, and these docs under
-`/usr/share/doc`. Whether they carry [monasd](monasd.md) too is the packager's call, not
+`/usr/share/doc`. Whether they carry [monasd](monas/monasd.md) too is the packager's call, not
 mine; until they do, `cargo install monasd --locked` puts it next to them.
 
 The optional dependencies are `hackrf`, `rtl-sdr` and `soapysdr`. The Airspy

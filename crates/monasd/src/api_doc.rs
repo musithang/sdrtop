@@ -591,7 +591,7 @@ const INTRO: &str = "\
 <!-- Generated from the source by crates/monasd/src/api_doc.rs. Do not edit:
      MONAS_WRITE_API=1 cargo test -p monasd api_reference writes it anew. -->
 
-← [monasd](monasd.md)
+← [monasd](monas/monasd.md)
 
 ---
 
@@ -600,7 +600,7 @@ routes from the router, every field from the type it is serialised from,
 each description from the comment above it in the source. If the two ever
 disagree, the test fails before a release does. So everything here is true
 of the version it came with, and a little dry, because I didn't write it.
-[monasd](monasd.md) is the page with the context, the token and examples.
+[monasd](monas/monasd.md) is the page with the context, the token and examples.
 
 Everything is under `http://ADDR/v1`, JSON in and out. Off loopback every
 request carries `Authorization: Bearer TOKEN`.
@@ -731,7 +731,7 @@ fn reference() -> String {
             Shape::Enum { .. } => out.push_str(&enum_section(item, &types, &mut queue)),
         }
     }
-    out.push_str("\n---\n\n← [monasd](monasd.md)\n");
+    out.push_str("\n---\n\n← [monasd](monas/monasd.md)\n");
     out
 }
 

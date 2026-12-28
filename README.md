@@ -72,7 +72,7 @@ https://github.com/user-attachments/assets/af278500-24ff-4d98-8129-b421fd513a49
 https://github.com/user-attachments/assets/a9c554c0-bb78-4ac9-9970-b569650d4d08
 
 **RDS demodulation** · FM broadcast<br>
-<sub>Station name, programme type and RadioText, read off the 57 kHz subcarrier. [How it works](user_docs/demodulator.md#rds-in-two-halves)</sub>
+<sub>Station name, programme type and RadioText, read off the 57 kHz subcarrier. [How it works](user_docs/monas/demodulator.md#rds-in-two-halves)</sub>
 
 https://github.com/user-attachments/assets/0586cbb9-a0e7-48e0-81b5-664c7c9cfd5a
 
@@ -82,11 +82,11 @@ https://github.com/user-attachments/assets/0586cbb9-a0e7-48e0-81b5-664c7c9cfd5a
 
 - **Spectrum and waterfall**, plus the Command Rail cockpit: frequency, S-meter, SNR, noise figure and saturation on live traces.
 - **Four lab benches** for what a plot can't answer: quadrature, front-end staging, timing, and what *is* that signal. [Details](user_docs/lab.md)
-- **A demodulator that reads radios**: FM deviation, pilot, stereo, CTCSS, AM depth, RDS. [Details](user_docs/demodulator.md)
+- **A demodulator that reads radios**: FM deviation, pilot, stereo, CTCSS, AM depth, RDS. [Details](user_docs/monas/demodulator.md)
 - **NET: the 2.4 GHz band, measured.** Bluetooth (BLE, LE Coded, classic) and Wi-Fi, decoded and held against the specification. Never transmits, never joins. [Details](user_docs/net.md)
 - **IQ correction, band sweeps, SigMF recording, observer mode** for a radio another app holds, and every lab panel marked **[STALE]** the moment its data stops being live.
 - **Research you can repeat**: measurements made with monasd and a radio on a desk, each with its recipe and its method, for research and education only. The first: [the flaw in the quartz](research/quartz/), Bluetooth LE devices placed by their crystal's error. [All of them](research/)
-- **monasd, the same engine with no screen**: the radio in the attic, an HTTP API and a WebSocket to drive it and read every measurement the screen has, each with when it was taken and why it's missing when it is. It records SigMF, exports CSV, and when the radio goes away it waits for it to come back and writes down how long it was gone. [Details](user_docs/monasd.md) · [The API](user_docs/api.md)
+- **monasd, the same engine with no screen**: the radio in the attic, an HTTP API and a WebSocket to drive it and read every measurement the screen has, each with when it was taken and why it's missing when it is. It records SigMF, exports CSV, and when the radio goes away it waits for it to come back and writes down how long it was gone. [Details](user_docs/monas/monasd.md) · [The API](user_docs/api.md)
 
 Under the hood there are three names: **Monas** is the engine (the radio, the receivers, the measurements), **sdrtop** is the terminal on top of it, and **monasd** is Monas with no screen. You mostly only need the second one.
 
@@ -102,7 +102,7 @@ Everything else, every key and every config field, is in the **[full user guide]
 curl -fsSL https://raw.githubusercontent.com/musithang/sdrtop/main/packaging/install.sh | sh
 ```
 
-The installer takes the prebuilt binary, or compiles from source when that can't run on your machine, and puts [monasd](user_docs/monasd.md) beside sdrtop while it's at it. Add your radio's runtime with `sh -s -- --hackrf`, `--rtlsdr`, `--airspy`, `--airspyhf` or `--soapy`; `--sdrplay` checks SDRplay's API and service. Piping a script into `sh` means running code you haven't read, so read it first: [`packaging/install.sh`](packaging/install.sh). I'd want to.
+The installer takes the prebuilt binary, or compiles from source when that can't run on your machine, and puts [monasd](user_docs/monas/monasd.md) beside sdrtop while it's at it. Add your radio's runtime with `sh -s -- --hackrf`, `--rtlsdr`, `--airspy`, `--airspyhf` or `--soapy`; `--sdrplay` checks SDRplay's API and service. Piping a script into `sh` means running code you haven't read, so read it first: [`packaging/install.sh`](packaging/install.sh). I'd want to.
 
 **On Arch**, from the [AUR](https://aur.archlinux.org/packages?K=sdrtop):
 

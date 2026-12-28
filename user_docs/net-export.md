@@ -52,7 +52,7 @@ skip by default. One, written from a test's radio:
 
 | Line | What it records |
 |------|-----------------|
-| first line | The program that wrote it and its version, with the commit: `sdrtop`, or `monasd` when the file came [over the API](monasd.md#exports) |
+| first line | The program that wrote it and its version, with the commit: `sdrtop`, or `monasd` when the file came [over the API](monas/monasd.md#exports) |
 | `exported` | When, in UTC |
 | `device` | The radio and its serial |
 | `tuning` | Frequency, sample rate, sample width and full scale |

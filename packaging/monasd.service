@@ -24,7 +24,7 @@
 
 [Unit]
 Description=monasd, Monas with no screen: one radio and its measurements over HTTP
-Documentation=man:monasd(1) https://github.com/musithang/sdrtop/blob/main/user_docs/monasd.md
+Documentation=man:monasd(1) https://github.com/musithang/sdrtop/blob/main/user_docs/monas/monasd.md
 After=network-online.target
 Wants=network-online.target
 

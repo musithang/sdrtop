@@ -331,7 +331,7 @@ entirely.
 
 ## Who writes what
 
-Two programs read this file now, sdrtop and [monasd](monasd.md), and they share
+Two programs read this file now, sdrtop and [monasd](monas/monasd.md), and they share
 it by each writing only the blocks that are theirs. Everything else in the file
 is left exactly as it was, including a block neither of them knows, so a key you
 added by hand, or one a newer version wrote, survives either of them.
@@ -351,7 +351,7 @@ The `[monasd]` block holds `listen` (the address it serves on, `host:port`),
 `token` (what a client off this machine has to present; required for anything
 but loopback), `mode` (what it computes, by a view's name) and `job`
 (`occupancy` logs the 2.4 GHz band a minute at a time). A flag on
-monasd's command line wins over the file. The [monasd page](monasd.md) has the
+monasd's command line wins over the file. The [monasd page](monas/monasd.md) has the
 rest.
 
 ---

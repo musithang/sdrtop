@@ -17,6 +17,7 @@ Welcome. This is the plain-language guide to using sdrtop.
 [Listening](#listening) ·
 [Signals and decoders](#signals-and-decoders) ·
 [NET: the 2.4 GHz band](#net-the-24-ghz-band) ·
+[Monas: the engine](#monas-the-engine) ·
 [Recording](#recording) ·
 [Hardware](#hardware) ·
 [Making it yours](#making-it-yours) ·
@@ -31,7 +32,7 @@ Welcome. This is the plain-language guide to using sdrtop.
 | Install sdrtop and get a picture on screen | [Getting started](getting-started.md) |
 | Find a key I forgot | [Keyboard shortcuts](keys.md) |
 | Know what a number on screen means | [What you see on screen](screens.md) |
-| Know how sdrtop gets from samples to that number | [From the antenna to the screen](signal-path.md) |
+| Know how sdrtop gets from samples to that number | [From the antenna to the screen](monas/signal-path.md) |
 | Just hear something | [Listen](listen.md) |
 | Set the gain properly | [Tips and tricks](tips-and-tricks.md) |
 | Check whether my radio works with sdrtop | [Supported hardware](hardware.md) |
@@ -61,9 +62,6 @@ Welcome. This is the plain-language guide to using sdrtop.
 | [Band sweep](lab/sweep.md) | `Sweep 1`: a band too wide to see at once |
 | [Tips and tricks](tips-and-tricks.md) | Setting gain, pulling weak signals out of the noise, capture checklists |
 | [Advanced features](advanced.md) | Multiple radios, observer mode, the session log, what sdrtop deliberately doesn't do |
-| [monasd](monasd.md) | The engine with no screen: starting it, the token, the API, running it as a service |
-| [The monasd API](api.md) | Every route, field, command and event, written from the code by a test |
-| [From the antenna to the screen](signal-path.md) | How a sample travels through sdrtop, what happens when one gets lost, and a nerd section with the threads |
 
 ## Listening
 
@@ -81,7 +79,6 @@ Welcome. This is the plain-language guide to using sdrtop.
 
 | Page | What's in it |
 |---|---|
-| [The demodulator](demodulator.md) | The signal chain behind the FM, RDS, CTCSS and AM readings, written from scratch in Rust |
 | [The pager](radio-pocsag.md) | POCSAG pages on a pager's own face, and the link each one came on |
 | [FT8](radio-ft8.md) | The world's FT8 stations on a map around you, and the clock as the stations judge it |
 | [The FT8 Lab](radio-ft8-lab.md) | One transmission tone by tone, the band's reach over the hour, your own station |
@@ -117,6 +114,18 @@ the bench. **[The NET section](net.md)** is the front door; start there.
 | [Channel survey](net-wifi.md) | `Channel 1`: how much of each channel's time is taken |
 | [Frames](net-wifi-frames.md) | `Channel 2`: one channel's traffic, frame by frame |
 | [Airtime](net-wifi-airtime.md) | `Channel 3`: what a channel's time went on, second by second |
+
+## Monas: the engine
+
+Everything sdrtop measures is measured by Monas, the engine underneath. It has
+a life without the terminal too.
+
+| Page | What's in it |
+|---|---|
+| [monasd](monas/monasd.md) | The engine with no screen: starting it, the token, the API, running it as a service |
+| [The monasd API](api.md) | Every route, field, command and event, written from the code by a test |
+| [From the antenna to the screen](monas/signal-path.md) | How a sample travels, what happens when one gets lost, and a nerd section with the threads |
+| [The demodulator](monas/demodulator.md) | The signal chain behind the FM, RDS, CTCSS and AM readings, written from scratch in Rust |
 
 ## Recording
 

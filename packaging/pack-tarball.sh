@@ -69,7 +69,7 @@ cp "$REPO/target/man/sdrtop.1" "$REPO/target/man/monasd.1" "$OUT/"
 # install.sh travels with the tarball as well as being the one-liner on the
 # release page, so an unpacked tarball can install itself offline.
 cp "$REPO/packaging/install.sh" "$OUT/"
-# The service unit, an example to adapt (user_docs/monasd.md says how).
+# The service unit, an example to adapt (user_docs/monas/monasd.md says how).
 cp "$REPO/packaging/monasd.service" "$OUT/"
 # The whole guide, folders and images, so relative links work offline.
 cp -R "$REPO/user_docs" "$OUT/"
