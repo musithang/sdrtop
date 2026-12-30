@@ -112,6 +112,9 @@ opt-level = 3
 [profile.dev.package.monas-ft8]
 opt-level = 3
 
+[profile.dev.package.monas-iridium]
+opt-level = 3
+
 [profile.dev.package.monas-pocsag]
 opt-level = 3
 

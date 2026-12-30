@@ -1272,6 +1272,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "monas-iridium"
+version = "0.8.7-dev"
+dependencies = [
+ "monas-dsp",
+ "num-complex",
+ "rustfft",
+]
+
+[[package]]
 name = "monas-pocsag"
 version = "0.8.7-dev"
 dependencies = [

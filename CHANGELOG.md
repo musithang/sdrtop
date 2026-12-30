@@ -12,6 +12,10 @@ field falls back to a default rather than refusing to start.
 
 ## [Unreleased]
 
+### Added
+
+- The `monas-iridium` crate: it reads the ring calls of Iridium satellites, which satellite, which beam and where it is. Nothing in sdrtop or monasd uses it yet.
+
 ### Changed
 
 - The user guide is in shorter pages, by menu and by symptom, and Monas, the engine, has a front page of its own.

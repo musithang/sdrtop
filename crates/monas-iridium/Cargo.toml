@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 MusiThang <viktor.laszlo92@protonmail.com>
+
+[package]
+name = "monas-iridium"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+description = "Monas's decoder of the ring calls Iridium satellites broadcast. Internal; no stability promise."
+readme = "README.md"
+
+[features]
+# Made-up calls for this crate's measurements and other crates' tests. Switched
+# on only from `[dev-dependencies]`, so no release build carries them.
+testing = []
+
+[dependencies]
+num-complex.workspace = true
+rustfft.workspace = true
+
+[dev-dependencies]
+# By path alone, so the published manifest leaves it out: this crate's first
+# version goes up by hand, before the `monas-dsp` of the same number is there.
+monas-dsp = { path = "../monas-dsp", features = ["testing"] }
+
+[[example]]
+name = "sensitivity"
+required-features = ["testing"]
