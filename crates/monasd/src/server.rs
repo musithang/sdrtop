@@ -130,6 +130,7 @@ pub fn router(access: Access) -> Router {
         .route("/v1/spectrum", get(spectrum))
         .route("/v1/pager", get(pager))
         .route("/v1/adsb", get(adsb))
+        .route("/v1/castaway", get(castaway))
         .route("/v1/ft8", get(ft8))
         .route("/v1/doppler", get(doppler))
         .route("/v1/floor", get(floor))
@@ -480,6 +481,20 @@ async fn adsb(
 ) -> Json<crate::engine::view::Group<crate::engine::view::adsb::Aircraft>> {
     let state = access.engine.snapshot();
     Json(crate::engine::view::adsb::aircraft(
+        &state,
+        crate::engine::view::Clock::now(),
+    ))
+}
+
+/// What a radio that knows nothing has worked out from Iridium's ring calls:
+/// where it is, its frequency error, which way its aerial sees and which
+/// satellites are overhead, each with how far off it may be or why there is
+/// none yet. The place is your own.
+async fn castaway(
+    State(access): State<Access>,
+) -> Json<crate::engine::view::Group<crate::engine::view::castaway::Night>> {
+    let state = access.engine.snapshot();
+    Json(crate::engine::view::castaway::night(
         &state,
         crate::engine::view::Clock::now(),
     ))
@@ -953,7 +968,8 @@ mod tests {
         assert!(json["radio"]["frequency_hz"].is_u64(), "{json}");
         assert!(json["at_unix_ms"].as_u64().unwrap() > 1_700_000_000_000);
         for group in [
-            "radio", "signal", "iq", "vitals", "record", "pager", "adsb", "ft8", "demod",
+            "radio", "signal", "iq", "vitals", "record", "pager", "adsb", "castaway", "ft8",
+            "demod",
         ] {
             assert!(json[group]["testimony"].is_object(), "no {group}: {json}");
         }
@@ -988,6 +1004,11 @@ mod tests {
             json["aircraft"].as_array().is_some_and(Vec::is_empty),
             "{json}"
         );
+        let (status, json) = ask(app.clone(), get("/v1/castaway")).await;
+        assert_eq!(status, StatusCode::OK);
+        for answer in ["time", "place", "crystal", "window", "ways", "overhead"] {
+            assert!(json[answer]["absent"].is_string(), "{answer}: {json}");
+        }
         let (status, json) = ask(app, get("/v1/ft8")).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(

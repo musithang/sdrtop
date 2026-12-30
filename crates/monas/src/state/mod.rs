@@ -4,6 +4,7 @@
 mod acc;
 pub mod adsb;
 pub mod alerts;
+pub mod castaway;
 mod demod;
 pub mod doppler;
 pub mod earlier;
@@ -54,6 +55,7 @@ pub use net::ROSTER_SORT_KEYS;
 // Named by the NET worker, which counts its arrivals into it, and Wi-Fi's
 // funnel and latest frame with it.
 pub use adsb::AdsbState;
+pub use castaway::CastawayState;
 pub use doppler::DopplerState;
 pub use floor::FloorState;
 pub use ft8::{verdict as ft8_verdict, CycleEntry, CycleOutcome, Ft8State, Station};
@@ -162,6 +164,9 @@ pub struct SdrMetrics {
     pub pager: PagerState,
     /// What the ADS-B receiver has heard. See [`AdsbState`].
     pub adsb: AdsbState,
+    /// What the Iridium receiver has heard and worked out. See
+    /// [`CastawayState`].
+    pub castaway: CastawayState,
     /// What the FT8 receiver has heard. See [`Ft8State`].
     pub ft8: Ft8State,
     /// The doppler lab's carriers and their rows. See [`DopplerState`].

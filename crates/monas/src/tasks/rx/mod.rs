@@ -449,6 +449,8 @@ mod power_control_tests {
             pager_feed: FeedHealth::default(),
             adsb_tx: crossbeam_channel::bounded(1).0,
             adsb_feed: FeedHealth::default(),
+            castaway_tx: crossbeam_channel::bounded(1).0,
+            castaway_feed: FeedHealth::default(),
             ft8_tx: crossbeam_channel::bounded(1).0,
             ft8_feed: FeedHealth::default(),
             doppler_tx: crossbeam_channel::bounded(1).0,

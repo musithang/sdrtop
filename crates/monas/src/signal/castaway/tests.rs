@@ -215,20 +215,97 @@ fn the_window_and_the_roof_across_the_way_come_back() {
 }
 
 #[test]
-fn an_open_roof_faces_nowhere_and_an_hour_is_too_early_to_say() {
+fn an_open_roof_faces_nowhere() {
     let fleet = Fleet::new(6);
     let calls = listener(&fleet).calls(0.0, 24.0 * HOUR);
-    let day = solve(&calls, &all(24.0 * HOUR));
-    assert_eq!(day.sky.unwrap().facing(), Facing::AllRound);
-    let hour: Vec<Call> = calls.into_iter().filter(|c| c.t < HOUR).collect();
-    let sky = solve(&hour, &all(HOUR)).sky.unwrap();
-    assert!(matches!(sky.facing(), Facing::Early(c) if c < 0.5));
+    let day = solve(&calls, &all(24.0 * HOUR)).sky.unwrap();
+    assert_eq!(day.facing(), Facing::AllRound);
+}
+
+#[test]
+fn the_window_is_known_once_every_bearing_was_flown_through() {
+    let fleet = Fleet::new(6);
+    let l = Listener {
+        open: window,
+        ..listener(&fleet)
+    };
+    let calls = l.calls(0.0, 3.0 * HOUR);
+    let sky = solve(&calls, &all(3.0 * HOUR)).sky.unwrap();
+    let Facing::Towards {
+        bearing_deg,
+        within_deg,
+    } = sky.facing()
+    else {
+        panic!("{:?}", sky.facing())
+    };
+    assert!((bearing_deg - 220.0).abs() < 20.0, "{bearing_deg}");
+    assert_eq!(within_deg, 20.0);
+}
+
+/// Everything heard, but half the horizon not flown past yet: no direction.
+#[test]
+fn one_side_nobody_flew_past_is_not_called_shut() {
+    let fleet = Fleet::new(6);
+    let calls = listener(&fleet).calls(0.0, 0.3 * HOUR);
+    let sky = solve(&calls, &all(0.3 * HOUR)).sky.unwrap();
+    assert!(
+        matches!(sky.facing(), Facing::Early(n) if (1..36).contains(&n)),
+        "{:?}",
+        sky.facing()
+    );
+    assert!(sky.round().iter().any(|s| s.is_none()));
     // Where nobody has flown there is no share, not a share of none.
     assert!(sky
         .cells
         .iter()
         .flatten()
         .any(|c| c.there == 0 && c.share().is_none()));
+}
+
+#[test]
+fn an_edge_needs_three_separate_passes() {
+    let fleet = Fleet::new(6);
+    let calls = listener(&fleet).calls(0.0, 12.0 * HOUR);
+    let day = solve(&calls, &all(12.0 * HOUR)).sky.unwrap();
+    assert!(day.ways().iter().all(|w| w.half_from_deg.is_some()));
+    let mut few = day.clone();
+    few.trails.truncate(2);
+    assert!(few.ways().iter().any(|w| w.share.is_some()));
+    assert!(few.ways().iter().all(|w| w.half_from_deg.is_none()));
+    // The same pass in two pieces is still one.
+    few.trails = vec![day.trails[0].clone(); 4];
+    assert!(few.ways().iter().all(|w| w.half_from_deg.is_none()));
+}
+
+#[test]
+fn a_trail_breaks_where_the_radio_was_not_listening() {
+    let fleet = Fleet::new(8);
+    let calls = listener(&fleet).calls(0.0, 2.0 * HOUR);
+    let whole = solve(&calls, &all(2.0 * HOUR)).sky.unwrap();
+    // Two minutes out of the middle of the longest pass.
+    let long = whole.trails.iter().max_by_key(|t| t.points.len()).unwrap();
+    let mid = long.points[long.points.len() / 2].t;
+    let spans = [
+        Span {
+            from: 0.0,
+            to: mid - 60.0,
+        },
+        Span {
+            from: mid + 60.0,
+            to: 2.0 * HOUR,
+        },
+    ];
+    let broken = solve(&calls, &spans).sky.unwrap();
+    let parts: Vec<_> = broken
+        .trails
+        .iter()
+        .filter(|t| (t.satellite, t.pass) == (long.satellite, long.pass))
+        .collect();
+    assert_eq!(parts.len(), 2);
+    for trail in &broken.trails {
+        let gap = trail.points.windows(2).all(|p| p[1].t - p[0].t == 10.0);
+        assert!(gap, "SV {}", trail.satellite);
+    }
 }
 
 /// The radio was off, or lost samples: the satellites that went over then
@@ -308,12 +385,12 @@ fn a_day_at_doha_comes_out_where_the_window_was() {
     let took = begun.elapsed();
     let p = found(&s);
     println!(
-        "{} calls, {} odd, {} passes, {} orbits, {took:.1?}\nplace {:.5} {:.5} within {:.1} km, chance {:.2?}, residual {:.1} Hz, {} left out\ncrystal {:.3} to {:.3} ppm\nfacing {:.1?}, crossed {:.3}, pieces {:.0?}",
+        "{} calls, {} odd, {} passes, {} orbits, {took:.1?}\nplace {:.5} {:.5} within {:.1} km, chance {:.2?}, residual {:.1} Hz, {} left out\ncrystal {:.3} to {:.3} ppm\nfacing {:.1?}, {} bearings, pieces {:.0?}",
         calls.len(), s.odd, s.passes, s.orbits.len(),
         p.at.0, p.at.1, p.within_km, p.chance_km, p.residual_hz, p.left_out,
         p.crystal.iter().map(|h| h.ppm).fold(f64::MAX, f64::min),
         p.crystal.iter().map(|h| h.ppm).fold(f64::MIN, f64::max),
-        s.sky.as_ref().unwrap().facing(), s.sky.as_ref().unwrap().crossed(),
+        s.sky.as_ref().unwrap().facing(), s.sky.as_ref().unwrap().round().iter().flatten().count(),
         s.sky.as_ref().unwrap().pieces(),
     );
     if let Ok(want) = std::env::var("MONAS_CASTAWAY_WANT") {

@@ -637,8 +637,8 @@ const PAGES: [Page; 8] = [
     Page {
         file: "decoders.md",
         title: "The decoders and the slow measurements",
-        about: "The pager, the aircraft, FT8, the doppler lab and the floor lab.",
-        routes: &["pager", "adsb", "ft8", "doppler", "floor"],
+        about: "The pager, the aircraft, Iridium, FT8, the doppler lab and the floor lab.",
+        routes: &["pager", "adsb", "castaway", "ft8", "doppler", "floor"],
     },
     Page {
         file: "listen.md",

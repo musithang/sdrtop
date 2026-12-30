@@ -33,6 +33,8 @@ pub struct Feeds {
     pub pager: bool,
     /// The ADS-B decoder.
     pub adsb: bool,
+    /// The Iridium ring call decoder.
+    pub castaway: bool,
     /// The FT8 decoder.
     pub ft8: bool,
     /// The demodulator: FM and AM, the pilot, CTCSS and RDS. The terminal
@@ -100,6 +102,7 @@ impl Mode {
                 net,
                 pager: section == crate::signal::pocsag::SECTION,
                 adsb: section == crate::signal::adsb::SECTION,
+                castaway: section == crate::signal::castaway::SECTION,
                 ft8: crate::signal::ft8::SECTIONS.contains(&section),
                 demod: DEMOD_VIEWS.contains(&view),
                 doppler: view == DOPPLER_VIEW,
@@ -156,6 +159,7 @@ pub const MODES: &[(&str, &str)] = &[
     (WIFI_PATHS_VIEW, "wifi_room"),
     ("radio_pocsag", crate::signal::pocsag::SECTION),
     ("radio_adsb", crate::signal::adsb::SECTION),
+    ("radio_castaway", crate::signal::castaway::SECTION),
     ("radio_ft8", crate::signal::ft8::SECTION),
     ("lab_ft8_signal", crate::signal::ft8::LAB_SECTION),
     ("lab_ft8_band", crate::signal::ft8::LAB_SECTION),
@@ -225,6 +229,17 @@ mod tests {
     }
 
     /// The ADS-B view asks for its own feed and nothing else's.
+    #[test]
+    fn radio_castaway_feeds_its_worker_and_nothing_else() {
+        let m = Mode::named("radio_castaway").unwrap();
+        let only = Feeds {
+            castaway: true,
+            ..Feeds::default()
+        };
+        assert_eq!(m.feeds, only);
+        assert!(!Mode::named("radio_adsb").unwrap().feeds.castaway);
+    }
+
     #[test]
     fn radio_adsb_feeds_the_adsb_worker_and_nothing_else() {
         let m = Mode::named("radio_adsb").unwrap();

@@ -209,6 +209,14 @@ pub(super) fn drain(
     if adsb_drops > 0 {
         m.adsb.feed.last_loss = Some(now);
     }
+    // The Castaway feed's, the same way.
+    let (castaway_depth, castaway_drops) = rx_ctx.castaway_feed.take();
+    m.castaway.feed.peak_depth = castaway_depth;
+    m.castaway.feed.refused = castaway_drops;
+    m.castaway.feed.refused_session += castaway_drops;
+    if castaway_drops > 0 {
+        m.castaway.feed.last_loss = Some(now);
+    }
     // The FT8 feed's, the same way.
     let (ft8_depth, ft8_drops) = rx_ctx.ft8_feed.take();
     m.ft8.feed.peak_depth = ft8_depth;
@@ -291,6 +299,8 @@ mod tests {
             pager_feed: FeedHealth::default(),
             adsb_tx: crossbeam_channel::bounded(1).0,
             adsb_feed: FeedHealth::default(),
+            castaway_tx: crossbeam_channel::bounded(1).0,
+            castaway_feed: FeedHealth::default(),
             ft8_tx: crossbeam_channel::bounded(1).0,
             ft8_feed: FeedHealth::default(),
             doppler_tx: crossbeam_channel::bounded(1).0,

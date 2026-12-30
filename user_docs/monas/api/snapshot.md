@@ -25,6 +25,7 @@ Everything the engine reads, at one moment.
 | `record` | group of [`Recording`](#recording) or absent |  |
 | `pager` | group of [`Pager`](#pager) |  |
 | `adsb` | group of [`Adsb`](#adsb) |  |
+| `castaway` | group of [`Castaway`](#castaway) |  |
 | `ft8` | group of [`Ft8`](#ft8) |  |
 | `demod` | group of [`Demod`](#demod) |  |
 | `net` | group of [`Net`](#net) |  |
@@ -135,6 +136,19 @@ The receiver's summary, for the snapshot.
 | `tracked` | integer | Aircraft heard within the time they are kept, each at least twice. |
 | `placed` | integer | Aircraft with a fresh position. |
 | `funnel` | [`Funnel`](#funnel) |  |
+| `feed` | [`pager::Feed`](#pagerfeed) |  |
+
+## Castaway
+
+The receiver's summary, for the snapshot. It holds no place.
+
+| Field | Type | |
+|---|---|---|
+| `readiness` | string | `waiting`, `listening`, `beside_the_channel` or `too_slow`. |
+| `readiness_detail` | string or null | What to do about it, in words, when it is not listening. |
+| `listened_s` | number | Seconds listened, of the calls held. |
+| `calls` | integer | Ring calls held: two days' at most. |
+| `placed` | boolean | Whether a place has been worked out. |
 | `feed` | [`pager::Feed`](#pagerfeed) |  |
 
 ## Ft8

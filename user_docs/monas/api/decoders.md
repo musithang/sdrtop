@@ -7,7 +7,7 @@
 
 ---
 
-The pager, the aircraft, FT8, the doppler lab and the floor lab. The routes, and what *absent*, *group* and `?since` mean, are on [the first page](../../api.md).
+The pager, the aircraft, Iridium, FT8, the doppler lab and the floor lab. The routes, and what *absent*, *group* and `?since` mean, are on [the first page](../../api.md).
 
 ## Pages
 
@@ -26,6 +26,27 @@ The aircraft, for their own route and for the screen.
 | Field | Type | |
 |---|---|---|
 | `aircraft` | list of [`Plane`](#plane) |  |
+
+## Night
+
+All that has been worked out, for its own route and for the screen.
+
+| Field | Type | |
+|---|---|---|
+| `listened_s` | number | Seconds listened, of the calls held. |
+| `calls` | integer | Ring calls held: two days' at most. |
+| `passes` | integer | Separate passes heard, of all satellites. |
+| `answered_ago_s` | number or absent | Seconds since the answers below were worked out. |
+| `clock_jumped` | boolean | What was heard before was dropped: the computer had slept, or its clock was set. |
+| `time` | number or absent | Always absent: the channel does not say. |
+| `place` | [`Spot`](#spot) or absent | Where the radio is. |
+| `under` | [`Under`](#under) or absent | Before there is a place: the ground under a beam that was heard. |
+| `crystal` | [`Crystal`](#crystal) or absent | How far off the radio's own frequency is. |
+| `window` | [`Window`](#window) or absent | Which way the aerial sees. |
+| `ways` | list of [`Way`](#way) or absent | How much is heard each way, north first and round by east. What stands in the way is not known. |
+| `satellites_known` | integer | Satellites with an orbit worked out, of 66. |
+| `overhead` | list of [`Up`](#up) or absent | Those of them over the horizon now, highest first. |
+| `next` | list of [`Rising`](#rising) or absent | Those of them that come up next, soonest first. |
 
 ## Decodes
 
@@ -111,6 +132,71 @@ One aircraft.
 | `closest` | [`Pass`](#pass) or absent |  |
 | `path` | list of [`PathPoint`](#pathpoint) | Oldest first. |
 | `levels` | list of [`Level`](#level) | Each frame's preamble contrast, oldest first. |
+
+## Spot
+
+| Field | Type | |
+|---|---|---|
+| `latitude_deg` | number |  |
+| `longitude_deg` | number |  |
+| `within_km` | number | How far off it may be. Never said to be under 2 km. |
+| `residual_hz` | number | What the calls' pitch still differs by, rms. |
+| `calls` | integer | Calls it is from. |
+
+## Under
+
+| Field | Type | |
+|---|---|---|
+| `satellite` | integer |  |
+| `beam` | integer |  |
+| `latitude_deg` | number |  |
+| `longitude_deg` | number |  |
+| `within_km` | number |  |
+
+## Crystal
+
+The radio's frequency error, taking the satellites' for none.
+
+| Field | Type | |
+|---|---|---|
+| `ppm` | number | Over the last hour it was heard in. Above zero, what is received reads too high. |
+| `hz` | number | The same at the ring channel. |
+| `hours` | list of [`CrystalHour`](#crystalhour) | Hour by hour, oldest first. |
+
+## Window
+
+| Field | Type | |
+|---|---|---|
+| `faces` | string | `towards` one way, or `all_round`. |
+| `bearing_deg` | number or null | Degrees clockwise from true north, when it faces one way. |
+| `within_deg` | number or null |  |
+
+## Way
+
+| Field | Type | |
+|---|---|---|
+| `way` | string | `N`, `NE`, and so on. |
+| `share` | number or absent | The share of the time a satellite 9 to 60 degrees up there was heard. |
+| `half_from_deg` | number or absent | How high one must be to be heard half of the time. |
+
+## Up
+
+| Field | Type | |
+|---|---|---|
+| `satellite` | integer |  |
+| `bearing_deg` | number | Degrees clockwise from true north. |
+| `elevation_deg` | number |  |
+| `range_km` | number |  |
+| `heard_ago_s` | number | Since its last call. |
+
+## Rising
+
+| Field | Type | |
+|---|---|---|
+| `satellite` | integer |  |
+| `in_s` | number |  |
+| `bearing_deg` | number | Where it comes up, degrees clockwise from true north. |
+| `top_deg` | number | How high it will get. |
 
 ## Decode
 
@@ -355,6 +441,14 @@ How clearly one frame stood out.
 |---|---|---|
 | `age_s` | number |  |
 | `contrast` | number | The preamble's pulses over its gaps, 0 to 1: a relative level, not a power. |
+
+## CrystalHour
+
+| Field | Type | |
+|---|---|---|
+| `ago_s` | number | Seconds ago. |
+| `ppm` | number |  |
+| `calls` | integer |  |
 
 ## RowView
 

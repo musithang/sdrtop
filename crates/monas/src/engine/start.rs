@@ -152,6 +152,7 @@ pub struct Feeds {
     net_rx: crossbeam_channel::Receiver<hardware::StreamBlock>,
     pager_rx: crossbeam_channel::Receiver<hardware::StreamBlock>,
     adsb_rx: crossbeam_channel::Receiver<hardware::StreamBlock>,
+    castaway_rx: crossbeam_channel::Receiver<hardware::StreamBlock>,
     ft8_rx: crossbeam_channel::Receiver<hardware::TimedBlock>,
     doppler_rx: crossbeam_channel::Receiver<hardware::StreamBlock>,
     floor_rx: crossbeam_channel::Receiver<hardware::StreamBlock>,
@@ -189,6 +190,8 @@ pub fn feeds(
     // 10 MS/s a block is under two milliseconds, so eight hold a hiccup of
     // the machine without hiding a loss.
     let (adsb_tx, adsb_rx) = crossbeam_channel::bounded::<crate::hardware::StreamBlock>(8);
+    // The Castaway queue, the ADS-B one's depth for the same reason.
+    let (castaway_tx, castaway_rx) = crossbeam_channel::bounded::<crate::hardware::StreamBlock>(8);
     // The FT8 queue is deep, for its own reason: nothing there needs a
     // block soon, and a stall of the machine must not cost a cycle.
     let (ft8_tx, ft8_rx) = crossbeam_channel::bounded::<crate::hardware::TimedBlock>(
@@ -223,6 +226,8 @@ pub fn feeds(
         pager_feed: hardware::FeedHealth::default(),
         adsb_tx,
         adsb_feed: hardware::FeedHealth::default(),
+        castaway_tx,
+        castaway_feed: hardware::FeedHealth::default(),
         ft8_tx,
         ft8_feed: hardware::FeedHealth::default(),
         doppler_tx,
@@ -248,6 +253,7 @@ pub fn feeds(
             net_rx,
             pager_rx,
             adsb_rx,
+            castaway_rx,
             ft8_rx,
             doppler_rx,
             floor_rx,
@@ -372,6 +378,17 @@ pub fn run(
             threads.push(spawn_worker("adsb-worker", move || {
                 crate::signal::adsb::worker::AdsbWorker::new(feeds.adsb_rx, adsb_state, geometry)
                     .run()
+            }));
+
+            // Spawned always, as the pager's.
+            let castaway_state = Arc::clone(state);
+            threads.push(spawn_worker("castaway-worker", move || {
+                crate::signal::castaway::worker::CastawayWorker::new(
+                    feeds.castaway_rx,
+                    castaway_state,
+                    geometry,
+                )
+                .run()
             }));
 
             // Spawned always, as the pager's: while the mode asks for no FT8

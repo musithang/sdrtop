@@ -1618,6 +1618,12 @@ pub struct RxContext {
     pub adsb_tx: crossbeam_channel::Sender<StreamBlock>,
     /// What the ADS-B feed did with the blocks handed to it, for the poll task.
     pub adsb_feed: FeedHealth,
+    /// To the Castaway worker, while an Iridium view is on screen. Counted as
+    /// the ADS-B feed is.
+    pub castaway_tx: crossbeam_channel::Sender<StreamBlock>,
+    /// What the Castaway feed did with the blocks handed to it, for the poll
+    /// task.
+    pub castaway_feed: FeedHealth,
     /// Fifth, independently lossy feed, to the FT8 worker, while the FT8
     /// view is on screen. Its blocks carry the wall clock at their arrival
     /// ([`TimedBlock`]); counted as the pager's, for the pager's reason.

@@ -87,6 +87,7 @@ and the person at the terminal mean the same thing by net_survey:
   Wi-Fi              wifi_survey, wifi_frames, wifi_airtime, wifi_paths
   Pagers             radio_pocsag
   Aircraft           radio_adsb
+  Iridium            radio_castaway
   FT8                radio_ft8
   FT8 Lab            lab_ft8_signal, lab_ft8_band, lab_ft8_receiver
   Demodulator        lab_signal
@@ -111,6 +112,8 @@ Everything is under http://ADDR/v1, JSON in and out:
   GET  /v1/pager       the pages, as the pager shows them (?since=N: newer)
   GET  /v1/adsb        the aircraft heard, each field dated, where to look,
                        and when each comes closest if it holds its course
+  GET  /v1/castaway    where Iridium's calls say this radio is, its frequency
+                       error, which way its aerial sees, or why not yet
   GET  /v1/ft8         the FT8 decodes and their physics (?since=N: newer)
   GET  /v1/doppler     each carrier's spectrogram rows, its line and the
                        differential our oscillator cancels from (?since=N)

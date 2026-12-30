@@ -21,6 +21,7 @@ pub mod adsb;
 pub mod airband;
 pub mod ble;
 pub mod bt;
+pub mod castaway;
 pub mod demod;
 pub mod doppler;
 pub mod floor;
@@ -134,6 +135,7 @@ pub struct Snapshot {
     pub record: Group<Reading<record::Recording>>,
     pub pager: Group<pager::Pager>,
     pub adsb: Group<adsb::Adsb>,
+    pub castaway: Group<castaway::Castaway>,
     pub ft8: Group<ft8::Ft8>,
     pub demod: Group<demod::Demod>,
     pub net: Group<net::Net>,
@@ -152,6 +154,7 @@ pub fn snapshot(m: &SdrMetrics, clock: Clock) -> Snapshot {
         record: record::record(m),
         pager: pager::pager(m, clock),
         adsb: adsb::adsb(m, clock),
+        castaway: castaway::castaway(m, clock),
         ft8: ft8::ft8(m),
         demod: demod::demod(m, clock),
         net: net::net(m, clock),

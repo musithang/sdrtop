@@ -218,6 +218,7 @@ pub struct Arrival {
     net_enabled: bool,
     pager_enabled: bool,
     adsb_enabled: bool,
+    castaway_enabled: bool,
     ft8_enabled: bool,
     doppler_enabled: bool,
     floor_enabled: bool,
@@ -278,6 +279,7 @@ pub fn arrive(
         net_enabled,
         pager_enabled,
         adsb_enabled,
+        castaway_enabled,
         ft8_enabled,
         doppler_enabled,
         floor_enabled,
@@ -298,6 +300,7 @@ pub fn arrive(
             m.mode.feeds.net,
             m.mode.feeds.pager,
             m.mode.feeds.adsb,
+            m.mode.feeds.castaway,
             m.mode.feeds.ft8,
             m.mode.feeds.doppler,
             m.mode.feeds.floor,
@@ -351,6 +354,7 @@ pub fn arrive(
         net_enabled,
         pager_enabled,
         adsb_enabled,
+        castaway_enabled,
         ft8_enabled,
         doppler_enabled,
         floor_enabled,
@@ -439,6 +443,7 @@ pub fn digest(
         net_enabled,
         pager_enabled,
         adsb_enabled,
+        castaway_enabled,
         ft8_enabled,
         doppler_enabled,
         floor_enabled,
@@ -620,6 +625,21 @@ pub fn digest(
             })
             .is_ok();
         ctx.adsb_feed.record(ctx.adsb_tx.len(), taken);
+    }
+    // And Iridium's.
+    if castaway_enabled {
+        let taken = ctx
+            .castaway_tx
+            .try_send(super::StreamBlock {
+                seq: block_seq,
+                gap_before: dropped_pairs > 0,
+                bytes: forward.clone(),
+                first_pair,
+                centre_hz,
+                rate_hz,
+            })
+            .is_ok();
+        ctx.castaway_feed.record(ctx.castaway_tx.len(), taken);
     }
     // The fifth, for the pager's reason, with the arrival time FT8's cycles
     // are cut by.
@@ -1010,6 +1030,8 @@ pub(crate) mod tests {
             pager_feed: crate::hardware::FeedHealth::default(),
             adsb_tx: crossbeam_channel::bounded(1).0,
             adsb_feed: crate::hardware::FeedHealth::default(),
+            castaway_tx: crossbeam_channel::bounded(1).0,
+            castaway_feed: crate::hardware::FeedHealth::default(),
             ft8_tx: crossbeam_channel::bounded(1).0,
             ft8_feed: crate::hardware::FeedHealth::default(),
             doppler_tx: crossbeam_channel::bounded(1).0,
@@ -1439,6 +1461,8 @@ pub(crate) mod tests {
             pager_feed: crate::hardware::FeedHealth::default(),
             adsb_tx: crossbeam_channel::bounded(1).0,
             adsb_feed: crate::hardware::FeedHealth::default(),
+            castaway_tx: crossbeam_channel::bounded(1).0,
+            castaway_feed: crate::hardware::FeedHealth::default(),
             ft8_tx: crossbeam_channel::bounded(1).0,
             ft8_feed: crate::hardware::FeedHealth::default(),
             doppler_tx: crossbeam_channel::bounded(1).0,
@@ -1497,6 +1521,8 @@ pub(crate) mod tests {
             pager_feed: crate::hardware::FeedHealth::default(),
             adsb_tx,
             adsb_feed: crate::hardware::FeedHealth::default(),
+            castaway_tx: crossbeam_channel::bounded(1).0,
+            castaway_feed: crate::hardware::FeedHealth::default(),
             ft8_tx: crossbeam_channel::bounded(1).0,
             ft8_feed: crate::hardware::FeedHealth::default(),
             doppler_tx: crossbeam_channel::bounded(1).0,
@@ -1553,6 +1579,8 @@ pub(crate) mod tests {
             pager_feed: crate::hardware::FeedHealth::default(),
             adsb_tx: crossbeam_channel::bounded(1).0,
             adsb_feed: crate::hardware::FeedHealth::default(),
+            castaway_tx: crossbeam_channel::bounded(1).0,
+            castaway_feed: crate::hardware::FeedHealth::default(),
             ft8_tx: crossbeam_channel::bounded(1).0,
             ft8_feed: crate::hardware::FeedHealth::default(),
             doppler_tx,
@@ -1606,6 +1634,8 @@ pub(crate) mod tests {
             pager_feed: crate::hardware::FeedHealth::default(),
             adsb_tx: crossbeam_channel::bounded(1).0,
             adsb_feed: crate::hardware::FeedHealth::default(),
+            castaway_tx: crossbeam_channel::bounded(1).0,
+            castaway_feed: crate::hardware::FeedHealth::default(),
             ft8_tx: crossbeam_channel::bounded(1).0,
             ft8_feed: crate::hardware::FeedHealth::default(),
             doppler_tx: crossbeam_channel::bounded(1).0,
@@ -1659,6 +1689,8 @@ pub(crate) mod tests {
             pager_feed: crate::hardware::FeedHealth::default(),
             adsb_tx: crossbeam_channel::bounded(1).0,
             adsb_feed: crate::hardware::FeedHealth::default(),
+            castaway_tx: crossbeam_channel::bounded(1).0,
+            castaway_feed: crate::hardware::FeedHealth::default(),
             ft8_tx: crossbeam_channel::bounded(1).0,
             ft8_feed: crate::hardware::FeedHealth::default(),
             doppler_tx: crossbeam_channel::bounded(1).0,
@@ -1711,6 +1743,8 @@ pub(crate) mod tests {
             pager_feed: crate::hardware::FeedHealth::default(),
             adsb_tx: crossbeam_channel::bounded(1).0,
             adsb_feed: crate::hardware::FeedHealth::default(),
+            castaway_tx: crossbeam_channel::bounded(1).0,
+            castaway_feed: crate::hardware::FeedHealth::default(),
             ft8_tx: crossbeam_channel::bounded(1).0,
             ft8_feed: crate::hardware::FeedHealth::default(),
             doppler_tx: crossbeam_channel::bounded(1).0,
@@ -1778,6 +1812,8 @@ pub(crate) mod tests {
             pager_feed: crate::hardware::FeedHealth::default(),
             adsb_tx: crossbeam_channel::bounded(1).0,
             adsb_feed: crate::hardware::FeedHealth::default(),
+            castaway_tx: crossbeam_channel::bounded(1).0,
+            castaway_feed: crate::hardware::FeedHealth::default(),
             ft8_tx,
             ft8_feed: crate::hardware::FeedHealth::default(),
             doppler_tx: crossbeam_channel::bounded(1).0,

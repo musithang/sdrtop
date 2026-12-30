@@ -502,6 +502,7 @@ pub fn initial_metrics(cfg: &EngineConfig, boot: Boot) -> anyhow::Result<SdrMetr
         demod: crate::state::DemodState::default(),
         net: crate::state::NetState::default(),
         adsb: crate::state::AdsbState::default(),
+        castaway: crate::state::CastawayState::default(),
         pager: crate::state::PagerState {
             view: crate::state::PagerView {
                 night: cfg.pager.night,

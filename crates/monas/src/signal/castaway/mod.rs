@@ -8,7 +8,10 @@
 //! - [`Place`]: where the radio is, and how wrong its crystal is.
 //! - [`Sky`]: what it hears by direction, and so which way it looks.
 //!
-//! Pure functions of the calls: no clock, no thread, no lock. All of a night
+//! - [`worker`]: the thread that listens, and the one that works it out.
+//!
+//! All but the last are pure functions of the calls: no clock, no thread, no
+//! lock. All of a night
 //! is worked out again each time, so nothing depends on what an earlier
 //! answer was.
 //!
@@ -23,6 +26,7 @@ pub mod sky;
 pub mod testing;
 #[cfg(test)]
 mod tests;
+pub mod worker;
 
 use std::collections::BTreeMap;
 
@@ -32,6 +36,9 @@ pub use place::{Hour, Place, LEAST_KM};
 pub use sky::{Facing, Sky};
 
 use crate::geo::ellipsoid::{self, length, less, Km};
+
+/// The layout section its screens are in, and its mode's.
+pub const SECTION: &str = "castaway";
 
 /// A ring call, as the working out takes it.
 #[derive(Clone, Copy, Debug, PartialEq)]
