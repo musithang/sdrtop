@@ -34,6 +34,7 @@ monas-bt = { path = "crates/monas-bt", version = "=0.8.7-dev" }
 monas-demod = { path = "crates/monas-demod", version = "=0.8.7-dev" }
 monas-dsp = { path = "crates/monas-dsp", version = "=0.8.7-dev" }
 monas-ft8 = { path = "crates/monas-ft8", version = "=0.8.7-dev" }
+monas-iridium = { path = "crates/monas-iridium", version = "=0.8.7-dev" }
 monas-pocsag = { path = "crates/monas-pocsag", version = "=0.8.7-dev" }
 monas-rds = { path = "crates/monas-rds", version = "=0.8.7-dev" }
 monas-same = { path = "crates/monas-same", version = "=0.8.7-dev" }

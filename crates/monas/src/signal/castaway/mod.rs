@@ -1,0 +1,204 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 MusiThang <viktor.laszlo92@protonmail.com>
+
+//! Castaway: what a radio can find out from Iridium's ring calls alone. The
+//! decoder (`monas_iridium`) is named here, and the working out done.
+//!
+//! - [`Orbit`]: where a satellite was at any moment, from what it said.
+//! - [`Place`]: where the radio is, and how wrong its crystal is.
+//! - [`Sky`]: what it hears by direction, and so which way it looks.
+//!
+//! Pure functions of the calls: no clock, no thread, no lock. All of a night
+//! is worked out again each time, so nothing depends on what an earlier
+//! answer was.
+//!
+//! No list of orbits is read from anywhere. What is taken for granted is how
+//! the fleet as a whole is built: its height, its tilt and its period.
+
+mod fit;
+mod orbit;
+mod place;
+pub mod sky;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
+#[cfg(test)]
+mod tests;
+
+use std::collections::BTreeMap;
+
+pub use monas_iridium::*;
+pub use orbit::Orbit;
+pub use place::{Hour, Place, UNEXPLAINED_KM};
+pub use sky::{Facing, Sky};
+
+use crate::geo::ellipsoid::{self, length, less, Km};
+
+/// A ring call, as the working out takes it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Call {
+    /// Seconds, on one clock for all of them.
+    pub t: f64,
+    pub satellite: u8,
+    pub beam: u8,
+    /// The place it gave, km from the Earth's centre.
+    pub km: Km,
+    /// Whose place that is.
+    pub position: Position,
+    /// Hertz over the channel's own frequency, as the radio read it.
+    pub offset_hz: f64,
+}
+
+impl Call {
+    /// `tuned_hz` is what the middle of the receiver's band was tuned to.
+    pub fn new(heard: &Heard, t: f64, tuned_hz: f64) -> Self {
+        Self {
+            t,
+            satellite: heard.call.satellite,
+            beam: heard.call.beam,
+            km: heard.call.xyz.map(|v| v as f64 * 4.0),
+            position: heard.call.position(),
+            offset_hz: tuned_hz + heard.evidence.offset_hz - RING_CHANNEL_HZ,
+        }
+    }
+}
+
+/// A stretch the radio listened through with nothing lost, on the calls'
+/// clock.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Span {
+    pub from: f64,
+    pub to: f64,
+}
+
+/// Where the radio is, as far as it is known.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Where {
+    /// No call has given a place on the ground.
+    Unknown,
+    /// Too few passes to work out more: under a beam somebody heard.
+    Under {
+        satellite: u8,
+        beam: u8,
+        at: (f64, f64),
+        within_km: f64,
+    },
+    Found(Place),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Solution {
+    pub place: Where,
+    /// By Iridium's number for the satellite.
+    pub orbits: BTreeMap<u8, Orbit>,
+    /// With the place, and only with it.
+    pub sky: Option<Sky>,
+    /// Separate passes heard, of all satellites.
+    pub passes: usize,
+    /// Calls that do not fit the satellite they name: misread.
+    pub odd: usize,
+    /// Calls of satellites not heard enough yet to have an orbit.
+    pub waiting: usize,
+}
+
+/// Passes a place is worked out from.
+pub const PASSES: usize = 3;
+/// How far from the middle of a beam it can be heard, as a rule.
+const BEAM_KM: f64 = 200.0;
+/// How far the ground a satellite calls down to may be from it.
+const SIGHT_KM: f64 = 3300.0;
+
+/// Work it all out from `calls`, by time, heard while `listened`.
+pub fn solve(calls: &[Call], listened: &[Span]) -> Solution {
+    let mut by_satellite: BTreeMap<u8, Vec<Call>> = BTreeMap::new();
+    for c in calls {
+        by_satellite.entry(c.satellite).or_default().push(*c);
+    }
+    let (mut passes, mut waiting) = (0, 0);
+    let mut orbits = BTreeMap::new();
+    let mut good: Vec<Call> = Vec::with_capacity(calls.len());
+    for (n, calls) in &by_satellite {
+        let said: Vec<(f64, Km)> = calls
+            .iter()
+            .filter(|c| c.position == Position::Satellite)
+            .map(|c| (c.t, c.km))
+            .collect();
+        let Some(orbit) = Orbit::fit(&said) else {
+            waiting += calls.len();
+            continue;
+        };
+        let from = good.len();
+        good.extend(calls.iter().filter(|c| {
+            let off = length(less(c.km, orbit.at(c.t)));
+            off < match c.position {
+                Position::Satellite => orbit::ASTRAY_KM,
+                Position::Ground => SIGHT_KM,
+            }
+        }));
+        let t: Vec<f64> = good[from..].iter().map(|c| c.t).collect();
+        passes += orbit::passes(&t).filter(|p| p.len() > 1).count();
+        orbits.insert(*n, orbit);
+    }
+    let under = under(if good.is_empty() { calls } else { &good });
+    let place = under
+        .as_ref()
+        .filter(|_| passes >= PASSES)
+        .and_then(|(_, middle)| {
+            let readings: Vec<place::Reading> = good
+                .iter()
+                .filter_map(|c| {
+                    let orbit = orbits.get(&c.satellite)?;
+                    Some(place::Reading {
+                        t: c.t,
+                        at: orbit.at(c.t),
+                        velocity: orbit.velocity(c.t),
+                        offset_hz: c.offset_hz,
+                    })
+                })
+                .collect();
+            place::solve(&readings, *middle)
+        });
+    let sky = place
+        .as_ref()
+        .map(|p| Sky::over(p.at, &orbits, &good, listened));
+    Solution {
+        place: match (place, under) {
+            (Some(p), _) => Where::Found(p),
+            (None, Some((under, _))) => under,
+            (None, None) => Where::Unknown,
+        },
+        orbits,
+        sky,
+        passes,
+        odd: calls.len() - good.len() - waiting,
+        waiting,
+    }
+}
+
+/// The beam heard most, and the middle of all the ground called.
+fn under(calls: &[Call]) -> Option<(Where, Km)> {
+    let mut beams: BTreeMap<(u8, u8), (usize, Km)> = BTreeMap::new();
+    let mut middle = [0.0; 3];
+    for c in calls.iter().filter(|c| c.position == Position::Ground) {
+        let beam = beams.entry((c.satellite, c.beam)).or_default();
+        beam.0 += 1;
+        for i in 0..3 {
+            beam.1[i] += c.km[i];
+            middle[i] += c.km[i];
+        }
+    }
+    let ((satellite, beam), (_, km)) = beams.into_iter().max_by_key(|b| b.1 .0)?;
+    // On the ground, whatever the sum's length.
+    let down = |p: Km| {
+        let r = length(p).max(1.0);
+        p.map(|v| v / r * 6371.0)
+    };
+    Some((
+        Where::Under {
+            satellite,
+            beam,
+            at: ellipsoid::place(down(km)),
+            within_km: BEAM_KM,
+        },
+        down(middle),
+    ))
+}

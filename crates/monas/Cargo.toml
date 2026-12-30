@@ -21,7 +21,7 @@ readme = "README.md"
 # monasd never does. Built together in one workspace build, monasd gets it
 # too, which is why the release builds the two apart.
 audio = ["dep:cpal"]
-testing = ["monas-adsb/testing", "monas-ble/testing", "monas-bt/testing", "monas-dsp/testing", "monas-ft8/testing", "monas-pocsag/testing", "monas-rds/testing", "monas-same/testing", "monas-wifi/testing"]
+testing = ["monas-adsb/testing", "monas-ble/testing", "monas-bt/testing", "monas-dsp/testing", "monas-ft8/testing", "monas-iridium/testing", "monas-pocsag/testing", "monas-rds/testing", "monas-same/testing", "monas-wifi/testing"]
 
 [dependencies]
 monas-adsb.workspace = true
@@ -30,6 +30,7 @@ monas-bt.workspace = true
 monas-demod.workspace = true
 monas-dsp.workspace = true
 monas-ft8.workspace = true
+monas-iridium.workspace = true
 monas-pocsag.workspace = true
 monas-same.workspace = true
 monas-rds.workspace = true
@@ -56,6 +57,7 @@ monas-ble = { workspace = true, features = ["testing"] }
 monas-bt = { workspace = true, features = ["testing"] }
 monas-dsp = { workspace = true, features = ["testing"] }
 monas-ft8 = { workspace = true, features = ["testing"] }
+monas-iridium = { workspace = true, features = ["testing"] }
 monas-pocsag = { workspace = true, features = ["testing"] }
 monas-same = { workspace = true, features = ["testing"] }
 monas-rds = { workspace = true, features = ["testing"] }

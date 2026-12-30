@@ -1,0 +1,329 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 MusiThang <viktor.laszlo92@protonmail.com>
+
+use super::testing::{Fleet, Listener};
+use super::*;
+use crate::geo::sphere::distance_km;
+use monas_dsp::testkit::Rng;
+
+const HOUR: f64 = 3600.0;
+const HERE: (f64, f64) = (47.5, 19.0);
+
+/// A window looking south-west with a low roof across the way.
+fn window(bearing: f64, up: f64) -> f64 {
+    let aside = ((bearing - 220.0 + 180.0).rem_euclid(360.0) - 180.0).abs();
+    match () {
+        _ if up < 6.0 => 0.0,
+        _ if aside > 85.0 => 0.03,
+        _ if (200.0..230.0).contains(&bearing) && up < 25.0 => 0.0,
+        _ => 0.9,
+    }
+}
+
+fn roof(_: f64, up: f64) -> f64 {
+    if up < 6.0 {
+        0.0
+    } else {
+        0.9
+    }
+}
+
+fn listener(fleet: &Fleet) -> Listener<'_> {
+    Listener {
+        fleet,
+        place: HERE,
+        crystal: |_| 0.4,
+        open: roof,
+        seed: 7,
+    }
+}
+
+fn all(to: f64) -> [Span; 1] {
+    [Span { from: 0.0, to }]
+}
+
+fn found(s: &Solution) -> &Place {
+    match &s.place {
+        Where::Found(p) => p,
+        other => panic!("{other:?}, {} passes, {} odd", s.passes, s.odd),
+    }
+}
+
+#[test]
+fn the_place_and_the_crystal_come_back_from_two_hours_on_a_roof() {
+    let fleet = Fleet::new(1);
+    let s = solve(&listener(&fleet).calls(0.0, 2.0 * HOUR), &all(2.0 * HOUR));
+    let p = found(&s);
+    assert!(distance_km(p.at, HERE) < 0.5, "{p:?}");
+    assert!((50.0..75.0).contains(&p.residual_hz), "{p:?}");
+    assert!(
+        p.crystal.iter().all(|h| (h.ppm - 0.4).abs() < 0.01),
+        "{p:?}"
+    );
+    assert!(p.chance_km.is_some_and(|c| c.0.max(c.1) < 0.5), "{p:?}");
+    assert_eq!(s.odd, 0);
+}
+
+/// Whatever the calls agree on, the part nobody can explain yet is in it.
+#[test]
+fn a_place_is_never_said_to_be_better_than_what_is_unexplained() {
+    let fleet = Fleet::new(1);
+    let s = solve(&listener(&fleet).calls(0.0, 6.0 * HOUR), &all(6.0 * HOUR));
+    assert!(found(&s).within_km >= UNEXPLAINED_KM);
+}
+
+#[test]
+fn a_crystal_that_warms_is_followed_by_the_hour() {
+    let fleet = Fleet::new(2);
+    let l = Listener {
+        crystal: |t| -0.5 + t / HOUR * 0.1,
+        open: window,
+        ..listener(&fleet)
+    };
+    let s = solve(&l.calls(0.0, 5.0 * HOUR), &all(5.0 * HOUR));
+    let p = found(&s);
+    assert_eq!(p.crystal.len(), 5);
+    for (i, h) in p.crystal.iter().enumerate() {
+        assert!((h.ppm + 0.45 - 0.1 * i as f64).abs() < 0.03, "{h:?}");
+    }
+    assert!(distance_km(p.at, HERE) < 2.0, "{p:?}");
+}
+
+#[test]
+fn before_three_passes_it_is_under_a_beam_and_no_more() {
+    let fleet = Fleet::new(1);
+    let calls = listener(&fleet).calls(0.0, 3.0 * HOUR);
+    let one: Vec<Call> = calls
+        .iter()
+        .filter(|c| c.satellite == calls[0].satellite && c.t < 1200.0)
+        .copied()
+        .collect();
+    let s = solve(&one, &all(1200.0));
+    let Where::Under {
+        satellite,
+        at,
+        within_km,
+        ..
+    } = s.place
+    else {
+        panic!("{:?}", s.place)
+    };
+    assert_eq!((satellite, within_km), (calls[0].satellite, 200.0));
+    assert!(distance_km(at, HERE) < 700.0);
+    assert_eq!(s.sky, None);
+}
+
+#[test]
+fn nothing_heard_is_nothing_known() {
+    let s = solve(&[], &all(HOUR));
+    assert_eq!(s.place, Where::Unknown);
+    assert!(s.orbits.is_empty() && s.sky.is_none() && s.passes == 0);
+}
+
+/// A call read wrong names another satellite, or another place, or both.
+#[test]
+fn two_wrong_calls_in_a_hundred_change_nothing() {
+    let fleet = Fleet::new(3);
+    let mut calls = listener(&fleet).calls(0.0, 3.0 * HOUR);
+    let mut rng = Rng::new(4);
+    let mut right = Vec::new();
+    for c in calls.iter_mut() {
+        if rng.next_u64() % 50 == 0 {
+            c.satellite = (c.satellite + 7) % 128;
+            c.km = [c.km[1], c.km[2], c.km[0]];
+        } else {
+            right.push(*c);
+        }
+    }
+    let wrong = calls.len() - right.len();
+    let without = solve(&right, &all(3.0 * HOUR));
+    let with = solve(&calls, &all(3.0 * HOUR));
+    let moved = distance_km(found(&with).at, found(&without).at);
+    assert!(moved < 0.1, "{moved} km");
+    let caught = with.odd + with.waiting - without.odd - without.waiting;
+    assert!(caught >= wrong * 9 / 10, "{caught} of {wrong}");
+}
+
+#[test]
+fn a_place_by_the_date_line_or_in_the_south_is_found_as_well() {
+    for (i, place) in [(-17.7, 179.9), (-33.9, -70.6), (64.1, -179.95), (0.1, 0.05)]
+        .into_iter()
+        .enumerate()
+    {
+        let fleet = Fleet::new(10 + i as u64);
+        let l = Listener {
+            place,
+            ..listener(&fleet)
+        };
+        let s = solve(&l.calls(0.0, 3.0 * HOUR), &all(3.0 * HOUR));
+        assert!(
+            distance_km(found(&s).at, place) < 1.0,
+            "{place:?} {:?}",
+            s.place
+        );
+    }
+}
+
+#[test]
+fn two_evenings_with_a_day_between_are_one_answer() {
+    let fleet = Fleet::new(5);
+    let l = listener(&fleet);
+    let late = 26.0 * HOUR;
+    let mut calls = l.calls(0.0, 1.5 * HOUR);
+    calls.extend(l.calls(late, late + 1.5 * HOUR));
+    let spans = [
+        Span {
+            from: 0.0,
+            to: 1.5 * HOUR,
+        },
+        Span {
+            from: late,
+            to: late + 1.5 * HOUR,
+        },
+    ];
+    let s = solve(&calls, &spans);
+    let p = found(&s);
+    assert!(distance_km(p.at, HERE) < 1.0, "{p:?}");
+    assert!(p.crystal.len() <= 5, "{:?}", p.crystal);
+}
+
+#[test]
+fn the_window_and_the_roof_across_the_way_come_back() {
+    let fleet = Fleet::new(6);
+    let l = Listener {
+        open: window,
+        ..listener(&fleet)
+    };
+    let s = solve(&l.calls(0.0, 24.0 * HOUR), &all(24.0 * HOUR));
+    let sky = s.sky.as_ref().unwrap();
+    let Facing::Towards {
+        bearing_deg,
+        within_deg,
+    } = sky.facing()
+    else {
+        panic!("{:?}", sky.facing())
+    };
+    assert!((bearing_deg - 220.0).abs() < 6.0, "{bearing_deg}");
+    assert!((10.0..20.0).contains(&within_deg), "{within_deg}");
+    let cell = |bearing: f64, up: f64| sky.cells[(up / 3.0) as usize][(bearing / 5.0) as usize];
+    // The roof, over it, the open side, and behind the house.
+    assert!(cell(215.0, 16.0).share().unwrap() < 0.1);
+    assert!(cell(215.0, 34.0).share().unwrap() > 0.6);
+    assert!(cell(270.0, 16.0).share().unwrap() > 0.6);
+    assert!(cell(40.0, 16.0).share().unwrap() < 0.3);
+    assert!(cell(215.0, 16.0).passes >= 3);
+}
+
+#[test]
+fn an_open_roof_faces_nowhere_and_an_hour_is_too_early_to_say() {
+    let fleet = Fleet::new(6);
+    let calls = listener(&fleet).calls(0.0, 24.0 * HOUR);
+    let day = solve(&calls, &all(24.0 * HOUR));
+    assert_eq!(day.sky.unwrap().facing(), Facing::AllRound);
+    let hour: Vec<Call> = calls.into_iter().filter(|c| c.t < HOUR).collect();
+    let sky = solve(&hour, &all(HOUR)).sky.unwrap();
+    assert!(matches!(sky.facing(), Facing::Early(c) if c < 0.5));
+    // Where nobody has flown there is no share, not a share of none.
+    assert!(sky
+        .cells
+        .iter()
+        .flatten()
+        .any(|c| c.there == 0 && c.share().is_none()));
+}
+
+/// The radio was off, or lost samples: the satellites that went over then
+/// were not kept out by anything.
+#[test]
+fn time_not_listened_to_blocks_nothing() {
+    let fleet = Fleet::new(8);
+    let mut calls = listener(&fleet).calls(0.0, 12.0 * HOUR);
+    calls.retain(|c| c.t < 4.0 * HOUR || c.t > 8.0 * HOUR);
+    let spans = [
+        Span {
+            from: 0.0,
+            to: 4.0 * HOUR,
+        },
+        Span {
+            from: 8.0 * HOUR,
+            to: 12.0 * HOUR,
+        },
+    ];
+    let heard = |spans: &[Span]| {
+        let sky = solve(&calls, spans).sky.unwrap();
+        let sum =
+            |f: fn(&sky::Cell) -> u32| sky.cells[4..].iter().flatten().map(f).sum::<u32>() as f64;
+        sum(|c| c.heard) / sum(|c| c.there)
+    };
+    let (told, untold) = (heard(&spans), heard(&all(12.0 * HOUR)));
+    assert!(told > 0.95 && untold < 0.8, "{told} {untold}");
+}
+
+/// Real calls, at a window in Doha in 2020 whose place its publishers give
+/// (Oligeri, Sciancalepore, Di Pietro; CC BY 4.0). Not in the repository: one
+/// line a call, of the start's Unix time, milliseconds since, satellite, beam,
+/// latitude, longitude, height in km, confidence and hertz.
+#[test]
+#[ignore = "needs a recording: MONAS_CASTAWAY_CALLS"]
+fn a_day_at_doha_comes_out_as_the_first_working_out_had_it() {
+    let path = std::env::var("MONAS_CASTAWAY_CALLS").expect("a path");
+    let span = std::env::var("MONAS_CASTAWAY_HOURS").unwrap_or("0,24".into());
+    let (from, to) = span.split_once(',').expect("from,to");
+    let (from, to): (f64, f64) = (from.parse().unwrap(), to.parse().unwrap());
+    let mut calls = Vec::new();
+    for line in std::fs::read_to_string(path).unwrap().lines() {
+        let v: Vec<f64> = line.split(' ').map(|v| v.parse().unwrap()).collect();
+        let t = v[1] / 1e3 - from * HOUR;
+        let own = (700.0..900.0).contains(&v[6]);
+        if t < 0.0 || t >= (to - from) * HOUR || (v[8] - RING_CHANNEL_HZ).abs() > 60e3 {
+            continue;
+        }
+        // Listed as seen from the Earth's centre, over a ball.
+        let (sp, cp) = v[4].to_radians().sin_cos();
+        let (sl, cl) = v[5].to_radians().sin_cos();
+        let r = 6371.0 + v[6];
+        calls.push(Call {
+            t,
+            satellite: v[2] as u8,
+            beam: v[3] as u8,
+            km: [r * cp * cl, r * cp * sl, r * sp],
+            position: if own {
+                Position::Satellite
+            } else {
+                Position::Ground
+            },
+            offset_hz: v[8] - RING_CHANNEL_HZ,
+        });
+    }
+    // The recording does not say when it was running: while it heard anything
+    // within five minutes.
+    let mut spans: Vec<Span> = Vec::new();
+    for c in &calls {
+        match spans.last_mut() {
+            Some(s) if c.t - s.to <= 600.0 => s.to = c.t,
+            _ => spans.push(Span { from: c.t, to: c.t }),
+        }
+    }
+    let begun = std::time::Instant::now();
+    let s = solve(&calls, &spans);
+    let took = begun.elapsed();
+    let p = found(&s);
+    println!(
+        "{} calls, {} odd, {} passes, {} orbits, {took:.1?}\nplace {:.5} {:.5} within {:.1} km, chance {:.2?}, residual {:.1} Hz, {} left out\ncrystal {:.3} to {:.3} ppm\nfacing {:.1?}, crossed {:.3}, pieces {:.0?}",
+        calls.len(), s.odd, s.passes, s.orbits.len(),
+        p.at.0, p.at.1, p.within_km, p.chance_km, p.residual_hz, p.left_out,
+        p.crystal.iter().map(|h| h.ppm).fold(f64::MAX, f64::min),
+        p.crystal.iter().map(|h| h.ppm).fold(f64::MIN, f64::max),
+        s.sky.as_ref().unwrap().facing(), s.sky.as_ref().unwrap().crossed(),
+        s.sky.as_ref().unwrap().pieces(),
+    );
+    if let Ok(want) = std::env::var("MONAS_CASTAWAY_WANT") {
+        let v: Vec<f64> = want.split(',').map(|v| v.parse().unwrap()).collect();
+        println!(
+            "from the first working out: {:.3} km",
+            distance_km(p.at, (v[0], v[1]))
+        );
+        assert!(distance_km(p.at, (v[0], v[1])) < 0.1);
+        assert!(matches!(s.sky.unwrap().facing(),
+            Facing::Towards { bearing_deg, .. } if (bearing_deg - v[2]).abs() < 1.0));
+    }
+}
