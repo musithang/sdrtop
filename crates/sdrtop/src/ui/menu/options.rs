@@ -113,7 +113,7 @@ fn lines(
     out.push(Line::from(""));
     out.push(heading("  Display", iw, theme));
     let about = match m.ui.graphics_refused {
-        None => "Waterfalls, plots and maps in pixels, by sixel.",
+        None => "Waterfalls, plots and maps in pixels, by sixel or kitty graphics.",
         Some(refused) => refused.why(),
     };
     for row in chrome::wrap(about, iw.saturating_sub(2), 3) {
@@ -186,8 +186,8 @@ fn station_line(
     ])
 }
 
-/// `[display] graphics`. Where the terminal cannot, the setting is still the
-/// config's, and shown as something there is no switching.
+/// `[display] graphics`. Where the terminal can do neither, the setting is
+/// still the config's, and shown as something there is no switching.
 fn pictures_line(
     ui: &crate::ui::UiState,
     active: bool,
@@ -204,9 +204,8 @@ fn pictures_line(
     let content = iw - 2;
     let label_width = content.min(12).min(content / 2);
     let value = ui.graphics.label();
-    let (value, style) = match ui.graphics_refused {
-        Some(_) => (value.to_string(), Style::default().fg(theme.border_dim)),
-        None => (
+    let (value, style) = if ui.graphics_offered.any() {
+        (
             format!("\u{25c0} {value} \u{25b6}"),
             Style::default()
                 .fg(if active { theme.value_hi } else { theme.value })
@@ -215,7 +214,9 @@ fn pictures_line(
                 } else {
                     Modifier::empty()
                 }),
-        ),
+        )
+    } else {
+        (value.to_string(), Style::default().fg(theme.border_dim))
     };
     Line::from(vec![
         Span::styled(marker, Style::default().fg(theme.border_accent)),
@@ -497,20 +498,38 @@ mod tests {
 
     #[test]
     fn pictures_show_their_choice_or_why_there_is_none() {
-        use crate::{config::Graphics, ui::picture::Refused};
+        use crate::{
+            config::Graphics,
+            ui::picture::{Offered, Refused},
+        };
         let m = SdrMetrics::fixture();
         let mut ui = crate::ui::UiState::default();
         let last = rows(0) - 1;
+        ui.graphics_offered = Offered {
+            sixel: true,
+            kitty: true,
+        };
         let t = text(&crate::ui::View::new(&m, &ui), last, 60, 20);
         assert!(t.contains("\u{25b8} Pictures"), "{t}");
         assert!(t.contains("\u{25c0} off \u{25b6}"), "{t}");
         ui.graphics = Graphics::Sixel;
         let t = text(&crate::ui::View::new(&m, &ui), last, 60, 20);
         assert!(t.contains("\u{25c0} sixel \u{25b6}"), "{t}");
+        ui.graphics = Graphics::Kitty;
+        let t = text(&crate::ui::View::new(&m, &ui), last, 60, 20);
+        assert!(t.contains("\u{25c0} kitty \u{25b6}"), "{t}");
+        // Refused what is set but not the other: why, and the way to it.
+        ui.graphics = Graphics::Sixel;
+        ui.graphics_offered.sixel = false;
+        ui.graphics_refused = Some(Refused::NoSixel);
+        let t = text(&crate::ui::View::new(&m, &ui), last, 60, 20);
+        assert!(t.contains(Refused::NoSixel.why()), "{t}");
+        assert!(t.contains("\u{25c0} sixel \u{25b6}"), "{t}");
         // What the config asks for stays, with no arrows to change it by.
+        ui.graphics_offered = Offered::default();
         for refused in [
             Refused::Silent,
-            Refused::NoSixel,
+            Refused::NoProtocol,
             Refused::Tmux,
             Refused::NoCell,
         ] {

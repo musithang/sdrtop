@@ -4,18 +4,19 @@
 //! Pictures drawn in pixels, for the terminals that can show them.
 //!
 //! A [`Picture`] says what is to be seen and nothing about how a terminal is
-//! told: [`sixel`] turns one into the bytes that draw it. [`ask()`] finds out
-//! whether the terminal can, and [`Canvas`] puts pictures and text on one
-//! screen.
+//! told: [`sixel`] and [`kitty`] turn one into the bytes that draw it, each by
+//! its protocol. [`ask()`] finds out which the terminal can, and [`Canvas`]
+//! puts pictures and text on one screen.
 
 mod ask;
 mod canvas;
 mod heat;
 mod ink;
+mod kitty;
 mod plot;
 mod sixel;
 
-pub use ask::{ask, Refused, Said};
+pub use ask::{ask, Offered, Refused, Said};
 pub use canvas::Canvas;
 pub use heat::{picture_of, rgb, Rows, Scale, STEPS};
 pub use ink::{faded, ground, At, Ink, Sheet};

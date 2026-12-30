@@ -50,10 +50,10 @@ locator is worked out from the two coordinates; there is nothing to type
 there, and nothing to get wrong. They are saved with the rest of the config
 when you quit ([`[station]`](../config.md#the-whole-file)).
 
-Under that is **Display**, with one row so far: **Pictures**, `off` or `sixel`,
-which draws the plots, maps and waterfalls [in pixels](../advanced.md#pictures-in-pixels).
-`Left`, `Right` and `Enter` switch it. Where your terminal can't, the row is dim
-and says why.
+Under that is **Display**, with one row so far: **Pictures**, `off`, `sixel` or
+`kitty`, which draws the plots, maps and waterfalls [in pixels](../advanced.md#pictures-in-pixels).
+`Left`, `Right` and `Enter` go round the ones your terminal can draw. Where it
+can draw none, the row is dim and says why.
 
 **Numbers belong to a group.** `2` is Gain & noise inside Receiver and Full
 spectrum inside Spectrum, and each group starts again at `1`. This is what keeps

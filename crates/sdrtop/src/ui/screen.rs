@@ -375,8 +375,10 @@ pub struct UiState {
     pub noaa_put_by: Option<u64>,
     /// What the plots that can be are drawn with, `[display] graphics`.
     pub graphics: crate::config::Graphics,
-    /// Why this terminal gets no pictures, whatever `graphics` asks for;
-    /// `None` where it can have them.
+    /// The protocols this terminal can be given pictures by.
+    pub graphics_offered: crate::ui::picture::Offered,
+    /// Why `graphics` draws nothing here; `None` where it would.
+    /// `graphics_offered` may still have the other protocol.
     pub graphics_refused: Option<crate::ui::picture::Refused>,
     /// The airport the listener chose with the arrows or a click, by its
     /// ident; `None` is the nearest. Kept in `[airband] airport`.
@@ -631,6 +633,7 @@ impl Default for UiState {
             noaa_range_km: 0,
             noaa_put_by: None,
             graphics: crate::config::Graphics::Off,
+            graphics_offered: Default::default(),
             graphics_refused: None,
             noaa_span_s: crate::ui::panels::radio::noaa::SPANS_S[0],
             airband_choice: None,

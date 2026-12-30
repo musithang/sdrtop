@@ -492,6 +492,11 @@ impl App {
         Ok(())
     }
 
+    /// However the session ended, before the terminal is given back.
+    pub fn close_pictures(&self) -> io::Result<()> {
+        self.canvas.close()
+    }
+
     /// What could not be saved when the session ended, if anything.
     pub fn unsaved(&self) -> Option<&str> {
         self.unsaved.as_deref()
@@ -877,12 +882,12 @@ impl App {
             .unwrap_or(0);
         // The terminal is asked for its size in pixels only where somebody
         // wants to know: a picture, or the menu's row about them.
-        let sixel = ui.graphics == crate::config::Graphics::Sixel;
-        if sixel || ui.menu.is_some() {
+        let wanted = ui.graphics;
+        if wanted != crate::config::Graphics::Off || ui.menu.is_some() {
             let window = terminal.backend_mut().window_size().ok();
-            ui.graphics_refused = self.canvas.begin(sixel, window);
+            (ui.graphics_offered, ui.graphics_refused) = self.canvas.begin(wanted, window);
         } else {
-            self.canvas.begin(false, None);
+            self.canvas.begin(wanted, None);
         }
         let ui = ui;
         // The Frames capture is as long as the river's lanes on this screen,
