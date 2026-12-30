@@ -38,7 +38,14 @@ impl Fleet {
     /// Where number `n` is, km from the Earth's centre and turning with it.
     pub fn at(&self, n: usize, t: f64) -> Km {
         let [tilt, node, phase, rate, turning] = self.0[n];
-        let along = phase + rate * t;
+        // An ellipse with its lowest point furthest north, walked round by
+        // Kepler's own equation, and the pull of the Earth's waist on it.
+        let (e, waist) = (0.00127, 1.08263e-3 * (6378.137f64 / 7157.3).powi(2));
+        let mean = phase + rate * t - TAU / 4.0;
+        let bent = (0..6).fold(mean, |b, _| mean + e * b.sin());
+        let real = 2.0 * (((1.0 + e) / (1.0f64 - e)).sqrt() * (bent / 2.0).tan()).atan();
+        let along = real + TAU / 4.0 + waist / 8.0 * (2.0 * (mean + TAU / 4.0)).sin();
+        let out = 7157.3 * (1.0 - e * bent.cos() + waist / 4.0 * (2.0 * along).cos());
         let node = node + (turning - 7.292_115_9e-5) * t;
         let flat = [
             along.cos(),
@@ -50,7 +57,7 @@ impl Fleet {
             flat[0] * node.sin() + flat[1] * node.cos(),
             flat[2],
         ]
-        .map(|v| v * 7155.8)
+        .map(|v| v * out)
     }
 }
 

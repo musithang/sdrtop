@@ -28,7 +28,7 @@ use std::collections::BTreeMap;
 
 pub use monas_iridium::*;
 pub use orbit::Orbit;
-pub use place::{Hour, Place, UNEXPLAINED_KM};
+pub use place::{Hour, Place, LEAST_KM};
 pub use sky::{Facing, Sky};
 
 use crate::geo::ellipsoid::{self, length, less, Km};

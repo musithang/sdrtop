@@ -4,12 +4,18 @@
 //! A satellite's orbit, from what it says of its own place.
 //!
 //! A call gives the place in steps of 4 km, now and then, while the satellite
-//! is overhead. A circle through those says where it was at every other
+//! is overhead. An orbit through those says where it was at every other
 //! moment, too: also when it was up there and nothing was heard, which is the
 //! whole of what a sky map needs.
 //!
-//! The circle turns with a plane that itself turns, slowly, because the Earth
-//! is not a ball. Five numbers. One pass hardly tells the slow three (the
+//! **It is not a circle.** The whole fleet flies 9 km lower in the north than
+//! over the equator and 9 km higher in the south: the one ellipse the Earth's
+//! uneven pull leaves standing still, so nobody has to steer against it. The
+//! satellites say so themselves in the heights they give. Taken for circles,
+//! they put a listener 3 to 4 km from where he was.
+//!
+//! The orbit's plane itself turns, slowly, because the Earth is not a ball.
+//! Five numbers to find, the ellipse being everyone's. One pass hardly tells the slow three (the
 //! tilt, the rate, the plane's turning), so they start from what the whole
 //! fleet is built to, and leave it as far as the calls say.
 
@@ -20,8 +26,15 @@ use crate::geo::ellipsoid::{length, less, Km};
 
 /// The Earth's turning, radians a second.
 const EARTH: f64 = 7.292_115_9e-5;
-/// From the Earth's centre.
-pub(super) const RADIUS_KM: f64 = 7155.8;
+/// From the Earth's centre, the middle of the ellipse.
+const RADIUS_KM: f64 = 7157.3;
+/// How far from a circle it is, lowest at its northernmost. Both this and the
+/// radius are what 66 satellites said of their own heights over two days
+/// (0.00126 and 0.00129), not what puts a listener in the right place.
+const ELLIPSE: f64 = 0.001_27;
+/// The Earth's waist pulls each of them down and up twice a turn: its J2
+/// times the square of its radius over the orbit's.
+const WAIST: f64 = 1.082_63e-3 * (6378.137 / RADIUS_KM) * (6378.137 / RADIUS_KM);
 /// Once round, radians a second.
 const RATE: f64 = TAU / 6026.0;
 /// How the fleet flies, and how far from it one of them may be: tilt in
@@ -53,6 +66,15 @@ pub struct Orbit {
     from: f64,
     /// How far the calls' places lie from it, the middle one, km.
     pub off_km: f64,
+}
+
+/// How far round from the node, and how far out, a satellite is that would be
+/// `even` round if it went at one speed. To the ellipse's second power.
+fn uneven(even: f64) -> (f64, f64) {
+    let round = even - 2.0 * ELLIPSE * even.cos()
+        + (WAIST / 8.0 - 1.25 * ELLIPSE * ELLIPSE) * (2.0 * even).sin();
+    let out = 1.0 - ELLIPSE * round.sin() + WAIST / 4.0 * (2.0 * round).cos();
+    (round, out * RADIUS_KM)
 }
 
 /// `p` turned about the Earth's axis.
@@ -164,10 +186,14 @@ impl Orbit {
         (orbit.off_km < 25.0).then_some(orbit)
     }
 
+    fn round(&self, t: f64) -> (f64, f64) {
+        uneven(self.phase + (RATE + self.faster) * (t - self.from))
+    }
+
     /// The direction at `t`, not turning with the Earth.
     fn fixed(&self, t: f64) -> Km {
         let dt = t - self.from;
-        let (sw, cw) = (self.phase + (RATE + self.faster) * dt).sin_cos();
+        let (sw, cw) = self.round(t).0.sin_cos();
         let (so, co) = (self.node + self.turning * dt).sin_cos();
         let (si, ci) = self.tilt.sin_cos();
         [cw * co - sw * ci * so, cw * so + sw * ci * co, sw * si]
@@ -175,7 +201,7 @@ impl Orbit {
 
     /// Where it is at `t`, as the ground sees it.
     pub fn at(&self, t: f64) -> Km {
-        turned(self.fixed(t), -EARTH * (t - self.from)).map(|v| v * RADIUS_KM)
+        turned(self.fixed(t), -EARTH * (t - self.from)).map(|v| v * self.round(t).1)
     }
 
     /// Kilometres a second, as the ground sees it.
@@ -220,6 +246,23 @@ mod tests {
             let off = worst(&o, &f, n, (0..60).map(|i| 7000.0 + i as f64 * 10.0));
             assert!(off < 60.0, "{off} km");
         }
+    }
+
+    /// What the heights show: low in the north, high in the south.
+    #[test]
+    fn the_orbit_is_lower_in_the_north_than_in_the_south() {
+        let f = Fleet::new(4);
+        let o = Orbit::fit(&said(&f, 3, |t| t < 600.0)).unwrap();
+        let far = |north: bool| {
+            let at = (0..603).map(|i| o.at(i as f64 * 10.0));
+            let pole = at.max_by(|a, b| {
+                let up = |p: &Km| if north { p[2] } else { -p[2] };
+                up(a).total_cmp(&up(b))
+            });
+            length(pole.unwrap())
+        };
+        let lower = far(false) - far(true);
+        assert!((17.0..19.5).contains(&lower), "{lower} km");
     }
 
     #[test]

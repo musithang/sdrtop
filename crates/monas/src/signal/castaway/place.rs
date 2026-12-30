@@ -20,10 +20,14 @@ const SCALE_HZ: f64 = 100.0;
 const CALLS: usize = 40;
 /// Readings this far off as a rule are not of one place.
 const LOST_HZ: f64 = 400.0;
-/// **What does not average out.** Two days of calls at a window whose place
-/// is known gave places 3 and 4 km wrong, while their parts agreed to under
-/// one. Until the reason is known no place is said to be better than this.
-pub const UNEXPLAINED_KM: f64 = 5.0;
+/// **What more calls do not mend at once.** The satellites pass northwards
+/// for half a day and southwards for the other, and a tenth of a second
+/// between a call's time and its place moves the listener 0.7 km along with
+/// them. Over a day that cancels; at a window whose place is known, whole
+/// days came out 0.1 km off and single hours up to 1.3. Two kilometres held
+/// every piece of twenty minutes to six hours there. One window only, so no
+/// place is said to be better than this.
+pub const LEAST_KM: f64 = 2.0;
 /// The chance part while there are too few parts to tell it.
 const UNTOLD_KM: f64 = 10.0;
 
@@ -202,7 +206,7 @@ pub(super) fn solve(readings: &[Reading], near: Km) -> Option<Place> {
     kept.iter().for_each(|r| count[hour(r)] += 1);
     Some(Place {
         at,
-        within_km: UNEXPLAINED_KM.hypot(n.max(e)),
+        within_km: LEAST_KM.hypot(n.max(e)),
         chance_km,
         residual_hz,
         crystal: (0..hours)
