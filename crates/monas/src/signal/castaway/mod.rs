@@ -21,6 +21,8 @@
 //! the fleet as a whole is built: its height, its tilt and its period.
 
 pub mod beams;
+mod channel;
+mod ears;
 mod fit;
 pub mod forecast;
 mod orbit;
@@ -30,6 +32,7 @@ pub mod sky;
 pub mod testing;
 #[cfg(test)]
 mod tests;
+pub mod time;
 pub mod worker;
 
 use std::collections::BTreeMap;

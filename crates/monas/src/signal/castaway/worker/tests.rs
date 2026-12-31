@@ -3,14 +3,20 @@
 
 use std::time::Duration;
 
-use monas_dsp::testkit::Rng;
-use monas_iridium::testing::{add, frame, Sits, CALL_A};
-use monas_iridium::SAMPLES_PER_SYMBOL;
+use monas_dsp::{nco::Nco, resample::Resampler, testkit::Rng};
+use monas_iridium::testing::{add, frame, Sits, BROADCAST_A, CALL_A};
+use monas_iridium::{sub_band_hz, Broadcast, Message, RingCall, Says, SAMPLES_PER_SYMBOL};
+use num_complex::Complex;
 
+use super::super::channel::ratio;
 use super::super::testing::{Fleet, Listener};
+use super::super::time::{self, Moved};
 use super::*;
 use crate::geo::ellipsoid::Watcher;
 use crate::hardware::SampleFormat;
+
+/// A quarter of a megahertz under the channel, as at a radio's least rate.
+const CENTRE_HZ: u64 = 1_626_020_833;
 
 fn geometry() -> SampleGeometry {
     SampleGeometry {
@@ -35,17 +41,35 @@ const AT_S: f64 = 0.05;
 /// A fifth of a second at `rate`, tuned to `centre_hz`, with one call in it
 /// `offset_hz` over the ring channel, and noise.
 fn air(rate: f64, centre_hz: u64, offset_hz: f64) -> Vec<Complex<f32>> {
+    let mut out = burst(rate, centre_hz, RING_CHANNEL_HZ + offset_hz, AT_S, &CALL_A);
+    let mut rng = Rng::new(5);
+    for z in &mut out {
+        let (a, b) = rng.normal_pair();
+        *z += Complex::new(a as f32, b as f32) * 0.01;
+    }
+    out
+}
+
+/// A fifth of a second with nothing in it but `says`, `at_s` into it at
+/// `at_hz`.
+fn burst(
+    rate: f64,
+    centre_hz: u64,
+    at_hz: f64,
+    at_s: f64,
+    says: &impl Message,
+) -> Vec<Complex<f32>> {
     let slow = monas_iridium::RATE_HZ;
     let mut x = vec![Complex::default(); (0.2 * slow) as usize];
     let sits = Sits {
-        at: AT_S * slow,
-        offset_hz,
+        at: at_s * slow,
+        offset_hz: 0.0,
         drift_hz_s: 0.0,
         phase: 0.2,
         energy: 0.1,
     };
-    add(&mut x, &frame(&CALL_A, 200, 1), sits);
-    let (down, up) = ratio(rate);
+    add(&mut x, &frame(says, 200, 1), sits);
+    let (down, up) = ratio(rate, monas_iridium::RATE_HZ);
     let mut r = Resampler::new(up, down, 0.3, 70.0);
     // Its delay made good in front, so the call sits where it was put.
     let late = r.delay_input_samples();
@@ -57,12 +81,7 @@ fn air(rate: f64, centre_hz: u64, offset_hz: f64) -> Vec<Complex<f32>> {
     let skip = ((lead as f64 - late) * rate / slow).round() as usize;
     let wide = &wide[skip..];
     let mut out = Vec::new();
-    Nco::new(RING_CHANNEL_HZ - centre_hz as f64, rate).mix_into(wide, &mut out);
-    let mut rng = Rng::new(5);
-    for z in &mut out {
-        let (a, b) = rng.normal_pair();
-        *z += Complex::new(a as f32, b as f32) * 0.01;
-    }
+    Nco::new(at_hz - centre_hz as f64, rate).mix_into(wide, &mut out);
     out
 }
 
@@ -71,6 +90,8 @@ struct Bench {
     session: Session,
     state: Mutex<SdrMetrics>,
     jobs: Feed<Job>,
+    slices: Feed<Slice>,
+    ears: Ears,
     origin: Instant,
     seq: u64,
     pair: u64,
@@ -81,10 +102,14 @@ struct Bench {
 impl Bench {
     fn new() -> Self {
         let (tx, jobs) = crossbeam_channel::bounded(1);
+        let (look, slices) = crossbeam_channel::bounded(4);
         Self {
-            session: Session::new(geometry(), tx),
+            session: Session::new(geometry(), tx, look),
             state: Mutex::new(SdrMetrics::fixture()),
             jobs,
+            slices,
+            // As much of a core as it takes: a test's outcome is not the machine's.
+            ears: Ears::with_share(f64::INFINITY),
             origin: Instant::now(),
             seq: 0,
             pair: 0,
@@ -112,6 +137,9 @@ impl Bench {
                 wall: 1.7e9 + self.steady + self.asleep,
             };
             self.session.block(&block, now, &self.state);
+            for slice in self.slices.try_iter() {
+                self.ears.work(slice, &self.state);
+            }
         }
     }
 
@@ -152,10 +180,10 @@ fn a_call_in_a_wide_band_is_read_at_its_own_frequency_and_time() {
 
 #[test]
 fn a_rate_no_small_ratio_reaches_is_met_within_a_millionth() {
-    assert_eq!(ratio(2.4e6), (5, 48));
-    assert_eq!(ratio(10.0e6), (1, 40));
+    assert_eq!(ratio(2.4e6, 250e3), (5, 48));
+    assert_eq!(ratio(10.0e6, 250e3), (1, 40));
     for rate in [1.024e6, 2.048e6, 3.2e6, 61.44e6, 2_083_333.0] {
-        let (up, down) = ratio(rate);
+        let (up, down) = ratio(rate, monas_iridium::RATE_HZ);
         let got = rate * up as f64 / down as f64;
         assert!((got / 250e3 - 1.0).abs() < 1e-6, "{rate}: {got}");
     }
@@ -430,5 +458,220 @@ fn what_the_worker_costs() {
         }
         // Its own reading: making the bytes is not its work.
         println!("{rate}: {:.3} of a core", b.session.load.unwrap());
+    }
+}
+
+#[test]
+fn the_tuning_keeps_the_ring_channel_at_every_rate() {
+    for rate in [
+        1.0e6, 1.024e6, 2.048e6, 2.4e6, 2.5e6, 3.2e6, 6e6, 10e6, 20e6,
+    ] {
+        let centre = centre_hz(rate);
+        for off in [-4_000, 0, 4_000] {
+            let tuned = centre.saturating_add_signed(off);
+            assert_eq!(readiness(tuned, rate), Readiness::Listening, "{rate}");
+        }
+        let dc = (RING_CHANNEL_HZ - centre as f64).abs();
+        assert!(dc > 2.0 * RING.kept_hz(), "{rate}: {dc}");
+        let reached = |r| {
+            (1..=30)
+                .filter(|n| ears::reaches(centre_hz(r), r, *n, 36_000.0))
+                .count()
+        };
+        let least = match rate {
+            r if r < 1.9e6 => 0,
+            r if r < 2.4e6 => 4,
+            r if r < 3.2e6 => 5,
+            r if r < 6e6 => 7,
+            r if r < 10e6 => 14,
+            // All that calls were ever heard to name.
+            _ => 24,
+        };
+        assert!(reached(rate) >= least, "{rate}: {}", reached(rate));
+    }
+}
+
+/// A call `t` seconds in that names a sub-band.
+fn naming(t: f64, sub_band: u8, offset_hz: f64) -> Call {
+    Call {
+        t,
+        satellite: CALL_A.satellite,
+        beam: 1,
+        km: [0.0; 3],
+        position: CALL_A.position(),
+        offset_hz,
+        level_db: None,
+        beacon: Some(super::super::Beacon {
+            interval: 48,
+            slot: 0,
+            sub_band,
+        }),
+    }
+}
+
+#[test]
+fn it_listens_where_the_calls_point() {
+    let rate = 2.4e6;
+    let mut calls = vec![naming(10.0, 27, 0.0); 9];
+    // Out of reach, however often it is named.
+    calls.extend(vec![naming(500.0, 8, 0.0); 9]);
+    calls.extend(vec![naming(501.0, 28, 9_000.0); 2]);
+    calls.extend(vec![naming(502.0, 30, -7_000.0); 3]);
+    calls.push(naming(503.0, 28, 8_000.0));
+    calls.push(naming(503.0, 28, 8_000.0));
+    calls.push(naming(504.0, 29, 0.0));
+    let got = ears::pick(&calls, centre_hz(rate), rate, 510.0);
+    assert_eq!(got, Some((28, 8_000.0)));
+    assert_eq!(ears::pick(&calls, centre_hz(rate), rate, 900.0), None);
+}
+
+/// UTC at the bench's zero, for frame `count` to begin with the band.
+fn begun(b: &Bench, count: u32) -> f64 {
+    time::utc(count) - b.steady
+}
+
+/// A band with a ring call that names sub-band 28, and `n` broadcasts there,
+/// from `count` on, one to a piece of three frames.
+fn telling(b: &mut Bench, rate: f64, count: u32, n: u32) {
+    let centre = centre_hz(rate);
+    let offset = 11_000.0;
+    let call = RingCall {
+        broadcast_sub_band: 28,
+        ..CALL_A
+    };
+    let piece = (0.27 * rate) as usize;
+    let mut rng = Rng::new(8);
+    let mut noisy = |mut x: Vec<Complex<f32>>| {
+        x.resize(piece, Complex::default());
+        for z in &mut x {
+            let (a, b) = rng.normal_pair();
+            *z += Complex::new(a as f32, b as f32) * 0.01;
+        }
+        x
+    };
+    let word = |s: f64| s - (TONE * SAMPLES_PER_SYMBOL) as f64 / monas_iridium::RATE_HZ;
+    let ring = burst(rate, centre, RING_CHANNEL_HZ + offset, 0.01, &call);
+    b.push(&noisy(ring), centre, rate);
+    let (low, _) = sub_band_hz(28).unwrap();
+    for i in 0..n {
+        let count = count + 3 * (i + 1);
+        let says = Broadcast {
+            satellite: CALL_A.satellite,
+            slot: i % 2 == 1,
+            sub_band: 28,
+            says: Says::Time(count),
+            ..BROADCAST_A
+        };
+        // On its outermost channels too, and 8 ms on its way.
+        let at_hz = low + 20_833.0 + 41_667.0 * f64::from(i * 7 % 8) + offset;
+        let at_s = time::sent(count, says.slot) - time::utc(count) + 0.008;
+        let x = burst(rate, centre, at_hz, word(at_s), &says);
+        b.push(&noisy(x), centre, rate);
+    }
+    b.push(&noisy(Vec::new()), centre, rate);
+}
+
+const COUNT: u32 = 643_975_381;
+
+#[test]
+fn the_time_comes_out_of_a_band_of_calls_and_broadcasts() {
+    for rate in [2.4e6, 10e6] {
+        let mut b = Bench::new();
+        let zero = begun(&b, COUNT);
+        telling(&mut b, rate, COUNT, 5);
+        let c = b.state();
+        let t = c.telling;
+        assert_eq!((c.calls, t.named, t.in_reach), (1, 1, 1), "{rate}");
+        // Three are all it takes: the rest are not listened for.
+        assert_eq!((t.broadcasts, t.times), (3, 3), "{rate}");
+        let clock = t.clock.unwrap().unwrap();
+        assert!((clock.zero - zero).abs() < 1e-3, "{}", clock.zero - zero);
+        assert_eq!((clock.frames, clock.satellite), (3, CALL_A.satellite));
+        assert!(!b.session.looked && t.wanted(599.0) && !t.wanted(601.0));
+    }
+}
+
+#[test]
+fn a_count_from_before_its_zero_gives_no_time() {
+    let mut b = Bench::new();
+    telling(&mut b, 2.4e6, 5_000, 3);
+    assert_eq!(b.state().telling.clock, Some(Err(Moved)));
+}
+
+#[test]
+fn the_time_gives_way_before_the_ring_calls() {
+    let mut b = Bench::new();
+    // Which it takes a while to get over.
+    b.session.load = Some(1e6);
+    telling(&mut b, 2.4e6, COUNT, 5);
+    let c = b.state();
+    assert!(c.telling.gave_way && c.telling.clock.is_none());
+    assert_eq!((c.calls, c.telling.broadcasts), (1, 0));
+    // A block lost while it was looked for counts as much.
+    let mut b = Bench::new();
+    telling(&mut b, 2.4e6, COUNT, 1);
+    assert!(b.session.looked && !b.state().telling.gave_way);
+    b.seq += 3;
+    b.pair += 65_536 * 3;
+    b.push(&[Complex::default(); 65_536], centre_hz(2.4e6), 2.4e6);
+    assert!(b.state().telling.gave_way && !b.session.looked);
+}
+
+#[test]
+fn a_night_with_no_broadcast_in_reach_says_so() {
+    let mut b = Bench::new();
+    b.push(&air(2.4e6, CENTRE_HZ, 0.0), CENTRE_HZ, 2.4e6);
+    b.push(&vec![Complex::default(); 240_000], CENTRE_HZ, 2.4e6);
+    let t = b.state().telling;
+    let reached = ears::reaches(CENTRE_HZ, 2.4e6, CALL_A.broadcast_sub_band, 0.0);
+    assert!(!reached, "sub-band {}", CALL_A.broadcast_sub_band);
+    assert_eq!((t.named, t.in_reach), (1, 0));
+    assert!(!b.session.looked);
+}
+
+#[test]
+fn a_forgotten_night_forgets_the_time() {
+    let mut b = Bench::new();
+    telling(&mut b, 2.4e6, COUNT, 4);
+    assert!(b.state().telling.clock.is_some());
+    b.state.lock().unwrap().castaway.forget();
+    b.push(&[Complex::default(); 65_536], centre_hz(2.4e6), 2.4e6);
+    assert!(b.state().telling.clock.is_none());
+    // What was read before is not counted to the new night's three.
+    telling(&mut b, 2.4e6, COUNT + 500, 2);
+    assert!(b.state().telling.clock.is_none());
+}
+
+/// Not a test of anything but the cost, which it prints.
+#[test]
+#[ignore = "a measurement: run in release"]
+fn what_looking_for_the_time_costs() {
+    for rate in [2.4e6, 2.5e6, 10e6] {
+        let mut b = Bench::new();
+        telling(&mut b, rate, COUNT, 1);
+        let mut rng = Rng::new(3);
+        let mut ears = Ears::with_share(f64::MAX);
+        let iq: Vec<Complex<f32>> = (0..65_536)
+            .map(|_| {
+                let (a, b) = rng.normal_pair();
+                Complex::new(a as f32, b as f32)
+            })
+            .collect();
+        let began = Instant::now();
+        let blocks = (4.0 * rate / 65_536.0) as u64;
+        for n in 0..blocks {
+            let slice = Slice {
+                night: 0,
+                iq: iq.clone(),
+                first_pair: n * 65_536,
+                centre_hz: centre_hz(rate),
+                rate_hz: rate,
+                zero: 0.0,
+                band: (28, 0.0),
+            };
+            ears.work(slice, &b.state);
+        }
+        let share = began.elapsed().as_secs_f64() / (blocks as f64 * 65_536.0 / rate);
+        println!("{rate}: {:.3} of a core for noise alone", share);
     }
 }

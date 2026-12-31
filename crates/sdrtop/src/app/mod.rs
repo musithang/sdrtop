@@ -652,22 +652,23 @@ impl App {
         }
     }
 
-    /// Tune for Castaway: beside Iridium's ring channel, and faster only when
-    /// the radio runs too slow for it. Answers as [`Self::open_adsb`]'s.
+    /// Tune for Castaway: Iridium's ring channel at the band's upper edge, and
+    /// faster only when the radio runs too slow for it. Answers as [`Self::open_adsb`]'s.
     fn open_castaway(&self, m: &crate::state::SdrMetrics) {
         use crate::engine::command::{Command, Reply};
-        use crate::signal::castaway::worker::{CENTRE_HZ, RATE_MIN_HZ};
+        use crate::signal::castaway::worker::{centre_hz, RATE_MIN_HZ};
         let Some(core) = self.core.as_ref() else {
             return;
         };
         let mut commands = Vec::new();
-        if m.radio.config_sample_rate < RATE_MIN_HZ {
-            commands.push(Command::SampleRate {
-                hz: enough(&m.caps),
-            });
+        let mut rate = m.radio.config_sample_rate;
+        if rate < RATE_MIN_HZ {
+            rate = enough(&m.caps);
+            commands.push(Command::SampleRate { hz: rate });
         }
-        if m.radio.frequency != CENTRE_HZ {
-            commands.push(Command::Tune { hz: CENTRE_HZ });
+        let centre = centre_hz(rate);
+        if m.radio.frequency != centre {
+            commands.push(Command::Tune { hz: centre });
         }
         for command in commands {
             let line = match core.apply(command) {

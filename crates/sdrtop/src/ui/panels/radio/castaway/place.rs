@@ -10,7 +10,7 @@
 
 use ratatui::{buffer::Buffer, layout::Rect, Frame};
 
-use super::{at, long, night, not_yet, Inks};
+use super::{at, long, night, not_yet, when, Inks};
 use crate::engine::view::castaway::Spot;
 use crate::ui::panel::{Panel, PanelChrome};
 use crate::ui::widgets::dots::Dots;
@@ -53,9 +53,11 @@ impl Panel for CastawayPlacePanel {
         theme: &crate::Theme,
         _focused: bool,
     ) {
+        let elsewhere = when::stands(state, f.area().width);
         let buf = f.buffer_mut();
         let inks = Inks::of(theme);
         let night = night(state);
+        let time = night.time.value().filter(|_| !elsewhere).map(when::line);
         // The first row is left empty where there are rows for it.
         let area = lowered(inner, 10);
         if let Some(p) = night.place.value() {
@@ -73,6 +75,8 @@ impl Panel for CastawayPlacePanel {
                 inks.value,
             );
             at(buf, area, 1, 5, &known, inks.value);
+            let row = if area.height > 6 { 6 } else { 3 };
+            at(buf, area, 1, row, time.as_deref().unwrap_or(""), inks.value);
             at(buf, area, 1, 7, "no GPS, no orbit file", inks.quiet);
             let c = &state.castaway;
             if let Some((said, begun)) = c.said.first().zip(c.begun) {
@@ -90,6 +94,7 @@ impl Panel for CastawayPlacePanel {
             at(buf, area, 1, 2, &within(u.within_km), inks.strong);
             let under = format!("under beam {} of SV {}, no more", u.beam, u.satellite);
             at(buf, area, 1, 4, &under, inks.value);
+            at(buf, area, 1, 5, time.as_deref().unwrap_or(""), inks.value);
             let why = night.place.absent().unwrap_or_default();
             let width = usize::from(area.width.saturating_sub(2));
             for (y, line) in (6..).zip(super::wrap(why, width)) {
@@ -200,6 +205,18 @@ mod tests {
             "{text}"
         );
         assert!(!text.contains("ring"), "{text}");
+    }
+
+    #[test]
+    fn a_narrow_screen_has_the_time_under_the_place() {
+        for hours in [2.0, 0.08] {
+            let (mut m, _clock) = sample::after(hours);
+            let without = draw(CastawayPlacePanel, 48, 12, &m).join("\n");
+            assert!(!without.contains("UTC"), "{without}");
+            sample::tell(&mut m, 0.4);
+            let text = draw(CastawayPlacePanel, 48, 12, &m).join("\n");
+            assert!(text.contains("21:14:07 UTC  ± 0.1 s"), "{text}");
+        }
     }
 
     /// Calls of two places: no place, and what to do.

@@ -46,7 +46,7 @@ all the same.
 ## Getting there
 
 Open the menu, choose **Radio**, then **Satellites › Iridium**. Arriving tunes
-the radio just beside the ring channel; start RX with `Space`, and go and
+the radio so that the ring channel is near the upper edge of what it hears; start RX with `Space`, and go and
 make a coffee. It takes three passes of satellites, about a quarter of an hour,
 before there is a place.
 
@@ -106,8 +106,27 @@ not known: a house, a hill and your own wall are the same silence.
 out of their own calls. One it has not heard yet it cannot foretell, and it
 says so until it knows all 66.
 
-**WHEN.** Not from here. The ring channel carries no time. The computer has a
-clock, but asking it would be cheating.
+**WHEN.** The time, as the satellites tell it, and how far off your computer's clock is by
+it. The ring calls themselves carry no time, but each says on which other channel its beam does,
+so the radio listens there as well, on the side. Three of those broadcasts must agree before I
+believe any of them. Then it looks again for one minute in ten, and in between
+your computer's crystal carries the time on, which the ± admits.
+
+It is never said to be better than a tenth of a second, because I do not know how
+long your radio and its cable sit on the samples. It never sets your computer's clock; it only
+has opinions about it.
+
+Which channels are in reach depends on the sample rate. In the Doha recording, a quarter of the
+calls named one that fits at 2.4 MS/s and all of them at 10; under 2 MS/s hardly any does. If your computer
+has its hands full, the time is dropped first and the ring calls go on.
+
+This is **the least tried part of the screen**. My decoder has read two real broadcasts
+that somebody else received, from their bits. It has never pulled one out of real noise, and
+neither of those two happened to tell the time.
+
+The count they send is not a date either: it runs from a day Iridium picks, and every few
+years they pick another. When that happens this panel says it does not know, until I
+teach it the new one.
 
 On a smaller terminal some of these give way. The place and the window are told
 at every size.

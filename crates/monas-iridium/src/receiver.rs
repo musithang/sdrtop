@@ -175,6 +175,33 @@ pub struct Stats {
     pub calls: u64,
 }
 
+/// A line that stood up.
+#[derive(Clone, Copy)]
+struct Line {
+    /// Its window's start.
+    start: u64,
+    /// Turns a sample.
+    turns: f64,
+    power: f32,
+}
+
+/// A burst that was read.
+#[derive(Clone, Copy)]
+struct Read {
+    word_at: f64,
+    hz: f64,
+    /// Of the line it was found by.
+    power: f32,
+}
+
+/// A burst's own symbols stand up here and there as lines, a tenth as high as
+/// its tone at most. Under this share of it, inside the time and the band of
+/// a burst that was read, a line is that; over it, it may be another burst on
+/// top.
+const OWN: f32 = 0.15;
+/// Half of a burst's own width, Hz.
+const HALF_BAND_HZ: f64 = 17_500.0;
+
 pub struct Receiver<M = RingCall> {
     reads: PhantomData<fn() -> M>,
     fft: Arc<dyn Fft<f32>>,
@@ -186,12 +213,22 @@ pub struct Receiver<M = RingCall> {
     first: u64,
     /// The next window's start.
     window: u64,
-    /// Starts of windows whose lines wait for the rest of their burst.
-    waiting: VecDeque<(u64, f64)>,
+    /// Lines that wait for the rest of their burst.
+    waiting: VecDeque<Line>,
     map: Map,
-    last: VecDeque<(f64, f64)>,
+    last: VecDeque<Read>,
     stats: Stats,
     room: Vec<Complex<f32>>,
+}
+
+impl Read {
+    /// Whether `line` is this burst's own.
+    fn owns<M: Message>(&self, line: &Line) -> bool {
+        let into = line.start as f64 - (self.word_at - (TONE * SPS) as f64);
+        (0.0..(M::SYMBOLS * SPS) as f64).contains(&into)
+            && (line.turns * RATE_HZ - self.hz).abs() < HALF_BAND_HZ
+            && line.power < OWN * self.power
+    }
 }
 
 impl<M: Message> Receiver<M> {
@@ -255,7 +292,7 @@ impl<M: Message> Receiver<M> {
         let oldest = self
             .waiting
             .front()
-            .map_or(self.window, |w| w.0)
+            .map_or(self.window, |w| w.start)
             .min(self.window)
             .saturating_sub((KEPT * HOP + BEFORE) as u64);
         // Dropped in large pieces, so little is moved.
@@ -358,8 +395,11 @@ impl<M: Message> Receiver<M> {
                 } else {
                     point
                 };
-                self.waiting
-                    .push_back((start as u64, point / POINTS as f64));
+                self.waiting.push_back(Line {
+                    start: start as u64,
+                    turns: point / POINTS as f64,
+                    power: *v,
+                });
             }
         }
         self.spectra.pop_front();
@@ -367,28 +407,36 @@ impl<M: Message> Receiver<M> {
 
     /// Try the lines whose bursts are all here.
     fn settle(&mut self, end: u64, heard: &mut impl FnMut(Heard<M>)) {
-        while let Some(&(start, turns)) = self.waiting.front() {
-            if start + Self::NEEDS as u64 > end {
+        while let Some(&line) = self.waiting.front() {
+            if line.start + Self::NEEDS as u64 > end {
                 break;
             }
             self.waiting.pop_front();
+            if self.last.iter().any(|r| r.owns::<M>(&line)) {
+                continue;
+            }
             self.stats.lines += 1;
-            if let Some(h) = self.read(start, turns) {
+            if let Some(h) = self.read(line) {
                 heard(h);
             }
         }
     }
 
-    fn read(&mut self, start: u64, turns: f64) -> Option<Heard<M>> {
+    fn read(&mut self, line: Line) -> Option<Heard<M>> {
+        let Line {
+            start,
+            turns,
+            power,
+        } = line;
         let from = start.saturating_sub(BEFORE as u64).max(self.first);
         let near = (start - from) as usize;
         let a = (from - self.first) as usize;
         let b = (a + near + Self::NEEDS).min(self.samples.len());
         let mut burst = Burst::find(&self.samples[a..b], turns, near, SLACK)?;
         let word_at = |b: &Burst| from as f64 + b.at + (TONE * SPS) as f64;
-        let seen = |last: &VecDeque<(f64, f64)>, at: f64, hz: f64| {
+        let seen = |last: &VecDeque<Read>, at: f64, hz: f64| {
             last.iter()
-                .any(|(t, f)| (t - at).abs() < (12 * SPS) as f64 && (f - hz).abs() < 600.0)
+                .any(|r| (r.word_at - at).abs() < (12 * SPS) as f64 && (r.hz - hz).abs() < 600.0)
         };
         if seen(&self.last, word_at(&burst), burst.offset_hz()) {
             return None;
@@ -407,7 +455,11 @@ impl<M: Message> Receiver<M> {
         if seen(&self.last, at, hz) {
             return None;
         }
-        self.last.push_back((at, hz));
+        self.last.push_back(Read {
+            word_at: at,
+            hz,
+            power,
+        });
         if self.last.len() > 16 {
             self.last.pop_front();
         }

@@ -38,7 +38,7 @@ All that has been worked out, for its own route and for the screen.
 | `passes` | integer | Separate passes heard, of all satellites. |
 | `answered_ago_s` | number or absent | Seconds since the answers below were worked out. |
 | `clock_jumped` | boolean | What was heard before was dropped: the computer had slept, or its clock was set. |
-| `time` | number or absent | Always absent: the channel does not say. |
+| `time` | [`Time`](#time) or absent | What time it is, as the satellites say in their broadcasts. |
 | `place` | [`Spot`](#spot) or absent | Where the radio is. |
 | `under` | [`Under`](#under) or absent | Before there is a place: the ground under a beam that was heard. |
 | `crystal` | [`Crystal`](#crystal) or absent | How far off the radio's own frequency is. |
@@ -150,6 +150,18 @@ One aircraft.
 | `closest` | [`Pass`](#pass) or absent |  |
 | `path` | list of [`PathPoint`](#pathpoint) | Oldest first. |
 | `levels` | list of [`Level`](#level) | Each frame's preamble contrast, oldest first. |
+
+## Time
+
+The satellites' own time. Seconds are of UTC.
+
+| Field | Type | |
+|---|---|---|
+| `unix_s` | number | Seconds since 1970, now. |
+| `within_s` | number | How far off it may be. Never said to be under a tenth of a second: what the radio holds its samples back by is not known. |
+| `computer_ahead_s` | number | How far this computer's clock is ahead of it; below zero, behind. More than a day, and one of the two is wrong. |
+| `satellite` | integer | Whose broadcast said it last. |
+| `heard_ago_s` | number |  |
 
 ## Spot
 

@@ -18,14 +18,13 @@ use super::{Clock, Group, Reading};
 use crate::engine::testimony::{Staleness, Testimony};
 use crate::geo::ellipsoid::Watcher;
 use crate::signal::castaway::sky::{compare, Facing, WAYS};
+use crate::signal::castaway::time::{Moved, AGREE};
 use crate::signal::castaway::{Place, Where, PASSES, RING_CHANNEL_HZ};
 use crate::state::castaway::{Answer, Readiness};
 use crate::state::{CastawayState, SdrMetrics};
 
 /// Iridium's satellites in service.
 pub const FLEET: usize = 66;
-/// Why there is never a time.
-pub const NO_TIME: &str = "the ring channel carries no time, and this computer's was not asked";
 /// The ways of [`Night::ways`].
 pub const WAY_NAMES: [&str; 8] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 
@@ -59,8 +58,8 @@ pub struct Night {
     /// What was heard before was dropped: the computer had slept, or its
     /// clock was set.
     pub clock_jumped: bool,
-    /// Always absent: the channel does not say.
-    pub time: Reading<f64>,
+    /// What time it is, as the satellites say in their broadcasts.
+    pub time: Reading<Time>,
     /// Where the radio is.
     pub place: Reading<Spot>,
     /// Before there is a place: the ground under a beam that was heard.
@@ -78,6 +77,22 @@ pub struct Night {
     pub overhead: Reading<Vec<Up>>,
     /// Those of them that come up next, soonest first.
     pub next: Reading<Vec<Rising>>,
+}
+
+/// The satellites' own time. Seconds are of UTC.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Time {
+    /// Seconds since 1970, now.
+    pub unix_s: f64,
+    /// How far off it may be. Never said to be under a tenth of a second:
+    /// what the radio holds its samples back by is not known.
+    pub within_s: f64,
+    /// How far this computer's clock is ahead of it; below zero, behind.
+    /// More than a day, and one of the two is wrong.
+    pub computer_ahead_s: f64,
+    /// Whose broadcast said it last.
+    pub satellite: u8,
+    pub heard_ago_s: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -308,6 +323,70 @@ pub(super) fn no_place(c: &CastawayState) -> String {
     }
 }
 
+/// What the time may drift by once it is no longer heard, seconds a second:
+/// it is carried on by this computer's crystal.
+const DRIFT: f64 = 5e-5;
+/// Under this rate hardly any sub-band fits beside the ring channel.
+const WIDE_HZ: f64 = 2e6;
+
+/// The satellites' time at `t` of the night's clock.
+fn time(c: &CastawayState, t: f64) -> Reading<Time> {
+    let s = &c.telling;
+    let clock = match s.clock {
+        Some(Ok(clock)) => clock,
+        Some(Err(Moved)) => {
+            return Reading::Absent(
+                "the satellites count from a zero that is newer than this program, so their \
+                 count is no date to it"
+                    .into(),
+            )
+        }
+        None => return Reading::Absent(no_time(c)),
+    };
+    let ago = (t - clock.last).max(0.0);
+    Reading::of(
+        s.wall_off_s.map(|wall| Time {
+            unix_s: clock.zero + t,
+            within_s: clock.within_s + DRIFT * ago,
+            computer_ahead_s: wall - clock.zero,
+            satellite: clock.satellite,
+            heard_ago_s: ago,
+        }),
+        || "nothing has come from the radio yet".into(),
+    )
+}
+
+/// Why there is no time yet, in words.
+fn no_time(c: &CastawayState) -> String {
+    let s = &c.telling;
+    if s.named == 0 {
+        return "no ring call heard yet".into();
+    }
+    if s.in_reach == 0 {
+        let hint = if s.rate_hz < WIDE_HZ {
+            "; at 2 MS/s or more it might be"
+        } else {
+            ""
+        };
+        return format!(
+            "the calls say where their beams tell it, and none of {} was in reach{hint}",
+            s.named
+        );
+    }
+    if s.gave_way {
+        return "this computer is busy enough with the ring calls".into();
+    }
+    match (s.broadcasts, s.times) {
+        (0, _) => format!(
+            "{} of {} calls said it is told within reach; no broadcast read yet",
+            s.in_reach, s.named
+        ),
+        (n, 0) => format!("{n} broadcasts read, and none of them told it"),
+        (_, n) if n < AGREE => format!("told {n} times, and it takes {AGREE} that agree"),
+        (_, n) => format!("told {n} times, and no {AGREE} of them agree"),
+    }
+}
+
 /// The night as of `now`.
 pub fn of(c: &CastawayState, now: Instant) -> Night {
     let t = c.time(now).unwrap_or(0.0);
@@ -389,7 +468,7 @@ pub fn of(c: &CastawayState, now: Instant) -> Night {
             "nothing worked out yet".into()
         }),
         clock_jumped: c.jumped,
-        time: Reading::Absent(NO_TIME.into()),
+        time: time(c, t),
         place: Reading::of(
             found.map(|(_, p)| Spot {
                 latitude_deg: p.at.0,
@@ -450,8 +529,10 @@ mod tests {
 
     use super::*;
     use crate::signal::castaway::testing::{Fleet, Listener};
+    use crate::signal::castaway::time;
     use crate::signal::castaway::worker::testing::night;
     use crate::signal::castaway::Span;
+    use crate::state::castaway::Telling;
 
     /// A state whose last answer is from `hours` of a made-up night, read at
     /// its end.
@@ -473,8 +554,8 @@ mod tests {
     #[test]
     fn with_nothing_heard_every_answer_says_why_it_is_absent() {
         let n = of(&CastawayState::default(), Instant::now());
-        assert_eq!(n.time.absent(), Some(NO_TIME));
         for why in [
+            n.time.absent(),
             n.place.absent(),
             n.crystal.absent(),
             n.window.absent(),
@@ -488,7 +569,7 @@ mod tests {
     }
 
     #[test]
-    fn three_hours_give_every_answer_but_the_time() {
+    fn three_hours_of_calls_give_every_answer_but_the_time() {
         let (c, now) = after(3.0);
         let n = of(&c, now);
         let place = n.place.value().unwrap();
@@ -496,7 +577,7 @@ mod tests {
         assert!((n.crystal.value().unwrap().ppm - 1.5).abs() < 0.1);
         assert_eq!(n.window.value().unwrap().faces, "all_round");
         assert_eq!(n.ways.value().unwrap().len(), 8);
-        assert_eq!(n.time.absent(), Some(NO_TIME));
+        assert!(n.time.absent().is_some());
         // Only satellites with an orbit, and only those over the horizon.
         let up = n.overhead.value().unwrap();
         assert!(!up.is_empty());
@@ -506,6 +587,57 @@ mod tests {
             .all(|u| u[0].elevation_deg >= u[1].elevation_deg));
         let orbits = &c.answer.as_ref().unwrap().solution.orbits;
         assert!(up.iter().all(|u| orbits.contains_key(&u.satellite)));
+    }
+
+    #[test]
+    fn the_time_runs_on_and_grows_less_sure() {
+        let (mut c, now) = after(1.0);
+        c.telling.wall_off_s = Some(1.8e9 - 0.4);
+        c.telling.clock = Some(Ok(time::Clock {
+            zero: 1.8e9,
+            within_s: 0.1,
+            last: 3588.0,
+            satellite: 46,
+            frames: 3,
+        }));
+        let t = *of(&c, now).time.value().unwrap();
+        assert!((t.unix_s - 1.8e9 - 3600.0).abs() < 1e-3, "{t:?}");
+        assert!((t.computer_ahead_s + 0.4).abs() < 1e-3);
+        assert!((t.heard_ago_s - 12.0).abs() < 1e-3 && t.satellite == 46);
+        let later = of(&c, now + Duration::from_secs(3600));
+        let later = later.time.value().unwrap();
+        assert!((later.unix_s - t.unix_s - 3600.0).abs() < 1e-3);
+        assert!(later.within_s > 0.25, "{later:?}");
+    }
+
+    #[test]
+    fn every_way_to_have_no_time_says_which_it_is() {
+        let mut c = CastawayState::default();
+        let mut why = |s: Telling| {
+            c.telling = s;
+            let n = of(&c, Instant::now());
+            n.time.absent().expect("no time").to_string()
+        };
+        let mut s = Telling {
+            named: 6,
+            rate_hz: 1e6,
+            ..Telling::default()
+        };
+        assert!(why(s).contains("none of 6 was in reach; at 2 MS/s"));
+        s.rate_hz = 2.4e6;
+        assert!(why(s).ends_with("in reach"));
+        s.in_reach = 2;
+        assert!(why(s).contains("2 of 6 calls"));
+        s.broadcasts = 4;
+        assert!(why(s).contains("none of them told it"));
+        s.times = 2;
+        assert!(why(s).contains("told 2 times, and it takes 3"));
+        s.times = 5;
+        assert!(why(s).contains("no 3 of them agree"));
+        s.gave_way = true;
+        assert!(why(s).contains("busy"));
+        s.clock = Some(Err(Moved));
+        assert!(why(s).contains("newer than this program"));
     }
 
     #[test]

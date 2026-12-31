@@ -53,7 +53,7 @@ fn heard(hours: f64, open: fn(f64, f64) -> f64) -> (SdrMetrics, Clock) {
 /// The state after `calls`, at `t`, with a few places worked out before.
 pub(crate) fn of(calls: &[Call], spans: &[Span], t: f64) -> (SdrMetrics, Clock) {
     let mut m = SdrMetrics::fixture().streaming();
-    m.radio.frequency = crate::signal::castaway::worker::CENTRE_HZ;
+    m.radio.frequency = crate::signal::castaway::worker::centre_hz(2.5e6);
     m.radio.config_sample_rate = 2.5e6;
     // Asked after a quarter of an hour, then each time the night has doubled.
     let mut asked = vec![900.0];
@@ -70,6 +70,21 @@ pub(crate) fn of(calls: &[Call], spans: &[Span], t: f64) -> (SdrMetrics, Clock) 
     let origin = m.castaway.origin.unwrap_or_else(Instant::now);
     super::CLOCK.with(|c| c.set(Some(origin + Duration::from_secs_f64(t))));
     (m, Clock)
+}
+
+/// The satellites have told the time: 21:14:07 on a day in January 2027 at the
+/// sample's moment, and this computer's clock is `behind_s` of it.
+pub(crate) fn tell(m: &mut SdrMetrics, behind_s: f64) {
+    let t = m.castaway.time(super::now()).unwrap_or(0.0);
+    let zero = 1_800_134_047.5 - t;
+    m.castaway.telling.wall_off_s = Some(zero - behind_s);
+    m.castaway.telling.clock = Some(Ok(crate::signal::castaway::time::Clock {
+        zero,
+        within_s: 0.099,
+        last: t - 12.5,
+        satellite: 46,
+        frames: 3,
+    }));
 }
 
 /// The first satellite of `m` that is `so`.

@@ -22,11 +22,10 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 use super::{metrics, InputCtx};
 use crate::export::castaway::{kept, name, read};
-use crate::ui::panels::radio::castaway::{now, place::decimals, to_follow, SATELLITE};
+use crate::ui::panels::radio::castaway::{now, place::decimals, to_follow, PANORAMA, SATELLITE};
 use crate::ui::screen::{InputMode, Question};
 
 const DOME: &str = "radio_castaway";
-const PANORAMA: &str = "radio_castaway_panorama";
 
 /// Handle `key` if Castaway is on and it is one of its own. Returns whether
 /// it was.

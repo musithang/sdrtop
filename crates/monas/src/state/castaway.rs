@@ -16,6 +16,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use crate::signal::castaway::sky::{Facing, Strips, Way, WAYS};
+use crate::signal::castaway::time::{Clock, Moved};
 use crate::signal::castaway::{Call, Forecast, Solution, Span, Where, PASS_S};
 
 pub use super::pager::PagerFeed as CastawayFeed;
@@ -158,6 +159,37 @@ impl CastawayView {
     }
 }
 
+/// How far the satellites' own time has got.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Telling {
+    /// Ring calls that named the sub-band their beam tells the time on, and
+    /// those of them this tuning reached.
+    pub named: u64,
+    pub in_reach: u64,
+    /// Broadcasts read, and those kept that told the time.
+    pub broadcasts: u64,
+    pub times: usize,
+    /// The ring calls need the computer for themselves.
+    pub gave_way: bool,
+    /// The radio's rate.
+    pub rate_hz: f64,
+    /// This computer's clock, seconds since 1970, at [`CastawayState::origin`].
+    pub wall_off_s: Option<f64>,
+    pub clock: Option<Result<Clock, Moved>>,
+}
+
+/// Once the time is known, it is looked for in the last [`LOOK_S`] of every
+/// [`ROUND_S`].
+const ROUND_S: f64 = 600.0;
+const LOOK_S: f64 = 60.0;
+
+impl Telling {
+    /// Whether to look for it now.
+    pub fn wanted(&self, t: f64) -> bool {
+        self.clock.is_none() || t.rem_euclid(ROUND_S) >= ROUND_S - LOOK_S
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct CastawayState {
     pub view: CastawayView,
@@ -165,6 +197,7 @@ pub struct CastawayState {
     pub readiness: Readiness,
     /// Every time here is in seconds since this moment.
     pub origin: Option<Instant>,
+    pub telling: Telling,
     /// Which night it is. Counted on to forget one: the worker sees that and
     /// lets its calls go.
     pub night: u64,

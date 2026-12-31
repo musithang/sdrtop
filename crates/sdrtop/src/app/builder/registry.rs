@@ -2008,7 +2008,7 @@ mod tests {
         println!("{:.2} ms a frame", begun.elapsed().as_secs_f64() * 10.0);
     }
 
-    /// At every size the sky, the place and the window are told, and beside
+    /// At every size the sky, the place, the window and the time are told, and beside
     /// the sky all eight ways.
     #[test]
     fn castaway_tells_the_place_and_the_window_at_every_size() {
@@ -2022,7 +2022,8 @@ mod tests {
             (100, 30),
             (80, 24),
         ];
-        let (m, _clock) = crate::ui::panels::radio::castaway::sample::after(3.0);
+        let (mut m, _clock) = crate::ui::panels::radio::castaway::sample::after(3.0);
+        crate::ui::panels::radio::castaway::sample::tell(&mut m, 0.4);
         let (mut engine, _) = App::build_ui("radio_castaway", &HashMap::new(), None, true);
         for (preset, (w, h)) in LOOKS.into_iter().flat_map(|p| SIZES.map(|s| (p, s))) {
             engine.set_preset(preset);
@@ -2048,6 +2049,7 @@ mod tests {
             );
             let ways = if w >= 110 { 8 } else { 0 };
             assert_eq!(text.matches('%').count(), ways, "{preset} {w}x{h}");
+            assert_eq!(text.matches("21:14:07 UTC").count(), 1, "{preset} {w}x{h}");
         }
     }
 
@@ -2105,6 +2107,8 @@ mod tests {
     ///
     /// `CASTAWAY_LOOK` is the preset, `CASTAWAY_CHOSEN` a satellite's number,
     /// `CASTAWAY_KEEP` a folder to keep the sky in, `CASTAWAY_KEPT` one kept.
+    /// With `CASTAWAY_BEHIND` the time is told, and the computer is so many
+    /// seconds behind it.
     #[test]
     #[ignore]
     fn render_the_castaway_screen() {
@@ -2130,6 +2134,9 @@ mod tests {
         m.castaway.view.selected = std::env::var("CASTAWAY_CHOSEN")
             .ok()
             .and_then(|n| n.parse().ok());
+        if std::env::var_os("CASTAWAY_BEHIND").is_some() {
+            sample::tell(&mut m, number("CASTAWAY_BEHIND", 0.0));
+        }
         if let Ok(dir) = std::env::var("CASTAWAY_KEEP") {
             crate::export::castaway_sky(&m, std::path::Path::new(&dir), 0, "a render").unwrap();
         }

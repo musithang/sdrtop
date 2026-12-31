@@ -7,8 +7,12 @@
 //!
 //! **Beside the channel, not on it.** The ring channel is mixed down from
 //! wherever it lies in the band, and the band brought down to the 250 kHz the
-//! decoder takes. The radio is put a quarter of a megahertz under it
-//! ([`CENTRE_HZ`]), so its own DC falls outside.
+//! decoder takes. The radio is put as far under it as its rate allows
+//! ([`centre_hz`]): its own DC then falls outside, and as many as can be of
+//! the sub-bands the satellites tell the time on fall in.
+//!
+//! **The time is another thread's.** Those are read by [`super::ears`], which
+//! may fall behind or be left out; the ring calls never wait for it.
 //!
 //! **One clock for a night.** An orbit joins calls that are hours apart, so
 //! they are all timed on the machine's steady clock: a call's place in its
@@ -26,26 +30,31 @@ use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use crossbeam_channel::{Receiver as Feed, Sender};
-use monas_dsp::fir::{design_lowpass_to_spec, StreamingDecimator};
-use monas_dsp::{nco::Nco, resample::Resampler, stream::plan_block};
+use monas_dsp::stream::plan_block;
 use num_complex::Complex;
 
-use super::{solve, Call, Receiver, Search, Span, Where, RING_CHANNEL_HZ};
+use super::channel::{Channel, Piece};
+use super::ears::{self, Ears, Slice};
+use super::{solve, Call, Span, Where, RING_CHANNEL_HZ};
 use crate::hardware::{AcquisitionKind, DeviceCapabilities, SampleGeometry, StreamBlock};
 use crate::state::castaway::{Answer, Early, Readiness, EARLY_MAX};
 use crate::state::SdrMetrics;
 
-/// Where the radio is tuned for it.
-pub const CENTRE_HZ: u64 = 1_626_020_833;
 /// The least it is run at: the DC, the channel and room for the filter.
 pub const RATE_MIN_HZ: f64 = 1_000_000.0;
 
-/// How far from the channel a call is looked for: 36 kHz for a satellite
-/// coming straight on, the rest for a crystal 15 ppm off.
-const HALF_WIDTH_HZ: f64 = 60_000.0;
-/// What the filter must keep: that and half a call's own width.
-const KEPT_HZ: f64 = HALF_WIDTH_HZ + 17_500.0;
-const REJECTION_DB: f64 = 70.0;
+/// Where a call is looked for: 36 kHz to each side for a satellite coming
+/// straight on, the rest for a crystal 15 ppm off.
+const RING: Piece = Piece {
+    middle_hz: RING_CHANNEL_HZ,
+    half_width_hz: 60_000.0,
+};
+/// The part of a radio's rate, to each side, that comes through its filters.
+pub(super) const USABLE: f64 = 0.45;
+/// Room for a radio that does not tune to the hertz.
+const TUNES_WITHIN_HZ: f64 = 5_000.0;
+/// The middle of Iridium's whole band, under which there is nothing to gain.
+const LOWEST_CENTRE_HZ: f64 = 1_621_170_000.0;
 /// The time a run takes to follow the steady clock.
 const FOLLOW_S: f64 = 60.0;
 /// A hole shorter than this does not end a stretch of listening: a satellite
@@ -62,12 +71,19 @@ const REST: f64 = 20.0;
 /// How much one block moves the load reading, as the pager's.
 const LOAD_ALPHA: f64 = 0.05;
 
+/// Where the radio is tuned for it at `rate_hz`: the ring channel at the
+/// upper edge, and under it as much of the band as fits.
+pub fn centre_hz(rate_hz: f64) -> u64 {
+    let edge = RING_CHANNEL_HZ + RING.kept_hz() + TUNES_WITHIN_HZ;
+    (edge - USABLE * rate_hz.max(RATE_MIN_HZ)).max(LOWEST_CENTRE_HZ) as u64
+}
+
 /// Whether a block captured at this tuning has the channel in it.
 pub fn readiness(centre_hz: u64, rate_hz: f64) -> Readiness {
     let aside = (RING_CHANNEL_HZ - centre_hz as f64).abs();
     if rate_hz.is_nan() || rate_hz < RATE_MIN_HZ {
         Readiness::TooSlow { rate_hz }
-    } else if aside + KEPT_HZ > 0.45 * rate_hz {
+    } else if aside + RING.kept_hz() > USABLE * rate_hz {
         Readiness::Beside { centre_hz, rate_hz }
     } else {
         Readiness::Listening
@@ -82,7 +98,7 @@ pub fn verdict(caps: &DeviceCapabilities) -> Result<(), String> {
             "this radio gives spectrum traces, and Iridium's calls are read from IQ samples".into(),
         );
     }
-    if !caps.tunes(CENTRE_HZ) {
+    if !caps.tunes(RING_CHANNEL_HZ as u64) {
         return Err(format!(
             "this radio tunes {}, and Iridium calls at 1626.27 MHz",
             caps.bands_text()
@@ -129,7 +145,15 @@ impl CastawayWorker {
         let solver = std::thread::Builder::new()
             .name("castaway-solver".into())
             .spawn(move || todo.iter().for_each(|job: Job| job.work(&answers)));
-        let mut session = Session::new(self.geometry, jobs);
+        let (slices, heard) = crossbeam_channel::bounded::<Slice>(4);
+        let told = Arc::clone(&self.state);
+        let listener = std::thread::Builder::new()
+            .name("castaway-time".into())
+            .spawn(move || {
+                let mut ears = Ears::default();
+                heard.iter().for_each(|s| ears.work(s, &told));
+            });
+        let mut session = Session::new(self.geometry, jobs, slices);
         while let Ok(block) = self.rx.recv() {
             let wall = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -142,8 +166,8 @@ impl CastawayWorker {
             session.block(&block, now, &self.state);
         }
         drop(session);
-        if let Ok(solver) = solver {
-            let _ = solver.join();
+        for thread in [solver, listener].into_iter().flatten() {
+            let _ = thread.join();
         }
     }
 }
@@ -180,109 +204,6 @@ impl Job {
     }
 }
 
-/// Brings the channel from where it lies in the band to the decoder.
-///
-/// In two filters: a short one to a megahertz or two, then the steep one,
-/// which would be forty times as long at a fast radio's own rate.
-struct Channel {
-    nco: Nco,
-    first: StreamingDecimator,
-    resampler: Resampler,
-    receiver: Receiver,
-    /// Input samples for each one the decoder gets.
-    step: f64,
-    /// Input samples both filters hold everything back by.
-    late: f64,
-    /// Samples the decoder has been given.
-    given: u64,
-    /// The stream's pair this began at.
-    first_pair: u64,
-    mixed: Vec<Complex<f32>>,
-    halfway: Vec<Complex<f32>>,
-    low: Vec<Complex<f32>>,
-}
-
-impl Channel {
-    fn new(centre_hz: u64, rate_hz: f64, first_pair: u64) -> Option<Self> {
-        let by = ((rate_hz / RATE_MIN_HZ) as usize).max(1);
-        let between = rate_hz / by as f64;
-        // What folds onto the part that is kept lies from here up.
-        let folds = between - KEPT_HZ;
-        let taps = if by == 1 {
-            vec![1.0]
-        } else {
-            design_lowpass_to_spec(
-                between / 2.0 / rate_hz,
-                (folds - KEPT_HZ) / rate_hz,
-                REJECTION_DB,
-            )
-        };
-        let first = StreamingDecimator::new(taps, by);
-        let (up, down) = ratio(between);
-        let nyquist = monas_iridium::RATE_HZ / 2.0;
-        let resampler = Resampler::new(up, down, 1.0 - KEPT_HZ / nyquist, REJECTION_DB);
-        Some(Self {
-            nco: Nco::new(centre_hz as f64 - RING_CHANNEL_HZ, rate_hz),
-            late: first.delay() + by as f64 * resampler.delay_input_samples(),
-            first,
-            resampler,
-            receiver: Receiver::new(Search {
-                centre_hz: 0.0,
-                half_width_hz: HALF_WIDTH_HZ,
-            })
-            .ok()?,
-            step: by as f64 * down as f64 / up as f64,
-            given: 0,
-            first_pair,
-            mixed: Vec::new(),
-            halfway: Vec::new(),
-            low: Vec::new(),
-        })
-    }
-
-    /// The calls in `iq`, each with the pair it was at.
-    fn push(&mut self, iq: &[Complex<f32>], heard: &mut Vec<(f64, super::Heard)>) {
-        self.nco.mix_into(iq, &mut self.mixed);
-        self.first.process(&self.mixed, &mut self.halfway);
-        self.resampler.process(&self.halfway, &mut self.low);
-        let (first, step) = (self.first_pair as f64, self.step);
-        let late = self.late;
-        self.receiver.push(self.given, &self.low, &mut |h| {
-            heard.push((first + late + h.evidence.word_at * step, h));
-        });
-        self.given += self.low.len() as u64;
-    }
-
-    fn finish(&mut self, heard: &mut Vec<(f64, super::Heard)>) {
-        let (first, step) = (self.first_pair as f64, self.step);
-        let late = self.late;
-        self.receiver.finish(&mut |h| {
-            heard.push((first + late + h.evidence.word_at * step, h));
-        });
-    }
-}
-
-/// Up by and down by, from `rate_hz` to the decoder's: exact where that takes
-/// a filter of under a thousand branches, else as near as that gets, which is
-/// within a millionth.
-fn ratio(rate_hz: f64) -> (usize, usize) {
-    let by = rate_hz / monas_iridium::RATE_HZ;
-    let off = |up: usize| {
-        let down = up as f64 * by;
-        ((down - down.round()) / down).abs()
-    };
-    let mut best = 1;
-    for up in 2..1000 {
-        if off(best) < 1e-12 {
-            break;
-        }
-        if off(up) < off(best) {
-            best = up;
-        }
-    }
-    (best, (best as f64 * by).round() as usize)
-}
-
 /// A stream at one tuning, and where its pairs lie on the steady clock.
 #[derive(Clone, Copy)]
 struct Run {
@@ -294,6 +215,11 @@ struct Run {
     next_pair: u64,
 }
 
+/// Over this share of a core for the ring calls, the time is let be.
+const BUSY: f64 = 0.7;
+/// And for so long after a block was lost while it was looked for.
+const HUSH_S: f64 = 60.0;
+
 impl Run {
     fn time(&self, pair: f64) -> f64 {
         self.zero + pair / self.rate_hz
@@ -303,6 +229,11 @@ impl Run {
 struct Session {
     geometry: SampleGeometry,
     jobs: Sender<Job>,
+    slices: Sender<Slice>,
+    /// The time is not looked for before this.
+    hush: f64,
+    /// The last block went to be searched for the time.
+    looked: bool,
     last_seq: u64,
     drop_ref: Option<u64>,
     run: Option<Run>,
@@ -321,10 +252,13 @@ struct Session {
 }
 
 impl Session {
-    fn new(geometry: SampleGeometry, jobs: Sender<Job>) -> Self {
+    fn new(geometry: SampleGeometry, jobs: Sender<Job>, slices: Sender<Slice>) -> Self {
         Self {
             geometry,
             jobs,
+            slices,
+            hush: 0.0,
+            looked: false,
             last_seq: 0,
             drop_ref: None,
             run: None,
@@ -411,7 +345,7 @@ impl Session {
             };
             self.run = Some(run);
             if self.channel.is_none() {
-                self.channel = Channel::new(b.centre_hz, b.rate_hz, b.first_pair);
+                self.channel = Channel::new(RING, (b.centre_hz, b.rate_hz, b.first_pair));
             }
             if let Some(channel) = &mut self.channel {
                 channel.push(&self.iq, &mut heard);
@@ -433,6 +367,9 @@ impl Session {
             });
         }
         self.calls.extend(&found);
+        if self.looked && plan.dropped > 0 {
+            self.hush = now.steady + HUSH_S;
+        }
         self.let_go(now.steady);
 
         let mut m = state.lock().unwrap_or_else(|e| e.into_inner());
@@ -463,6 +400,16 @@ impl Session {
         for call in &found {
             c.heard(*call);
         }
+        c.telling.rate_hz = b.rate_hz;
+        c.telling.wall_off_s = Some(now.wall - now.steady);
+        for call in found.iter().filter_map(|c| c.beacon) {
+            c.telling.named += 1;
+            c.telling.in_reach +=
+                u64::from(ears::reaches(b.centre_hz, b.rate_hz, call.sub_band, 0.0));
+        }
+        let give_way = self.load.is_some_and(|l| l > BUSY) || now.steady < self.hush;
+        c.telling.gave_way = give_way;
+        let wanted = !give_way && c.telling.wanted(now.steady);
         if c.spans.len() != self.spans.len() || c.spans.last() != self.spans.last() {
             c.spans = Arc::new(self.spans.clone());
         }
@@ -479,18 +426,21 @@ impl Session {
                 offset_hz: call.offset_hz,
             }));
         }
-        if c.solving {
+        let solving = c.solving;
+        if solving {
             self.answered = None;
-            return;
         }
-        let done = *self.answered.get_or_insert(now.steady);
         let rest = c
             .answer
             .as_ref()
             .map_or(0.0, |a| (REST * a.took_s).max(REST_S));
-        if self.calls.len() != self.sent && now.steady - done >= rest {
-            c.solving = true;
-            drop(m);
+        let asks = !solving
+            && self.calls.len() != self.sent
+            && now.steady - *self.answered.get_or_insert(now.steady) >= rest;
+        c.solving |= asks;
+        drop(m);
+        self.look(b, wanted && ready == Readiness::Listening, now.steady);
+        if asks {
             self.sent = self.calls.len();
             let job = Job {
                 night: self.night,
@@ -504,6 +454,28 @@ impl Session {
                 m.castaway.solving = false;
             }
         }
+    }
+
+    /// Have this block searched for the time, where the calls say it is told.
+    fn look(&mut self, b: &StreamBlock, wanted: bool, now: f64) {
+        self.looked = false;
+        let Some(run) = self.run.filter(|_| wanted) else {
+            return;
+        };
+        let Some(band) = ears::pick(&self.calls, b.centre_hz, b.rate_hz, now) else {
+            return;
+        };
+        // Full when the other thread is behind: it sees the hole.
+        self.looked = true;
+        let _ = self.slices.try_send(Slice {
+            night: self.night,
+            iq: std::mem::take(&mut self.iq),
+            first_pair: b.first_pair,
+            centre_hz: b.centre_hz,
+            rate_hz: b.rate_hz,
+            zero: run.zero,
+            band,
+        });
     }
 
     /// Listened from `from` to `to`, with nothing missing.

@@ -6,7 +6,7 @@ section = "castaway"
 slot    = 1
 title   = "Castaway"
 blurb   = "a radio that knows nothing works out where it is"
-about   = "Iridium's satellites call to everybody, all the time, and each call says where its satellite is. From those calls alone: where the radio is, how far off its crystal is, which way its aerial sees and what is in the way. No GPS, no orbit file. It takes an aerial for 1626 MHz with a view of the sky, and a quarter of an hour."
+about   = "Iridium's satellites call to everybody, all the time, and each call says where its satellite is. From those calls alone: where the radio is, how far off its crystal is, which way its aerial sees and what is in the way; and from their broadcasts, where the radio runs fast enough to hear them too, the time. No GPS, no orbit file. It takes an aerial for 1626 MHz with a view of the sky, and a quarter of an hour."
 
 panels = [
     { name = "header_slim",           position = "top", height = 4 },

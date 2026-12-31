@@ -235,16 +235,19 @@ impl Panel for CastawaySkyPanel {
     }
 }
 
-/// The place and the window in a line.
+/// The place, the window and the time in a line.
 fn in_a_line(night: &Night) -> String {
     let Some(p) = night.place.value() else {
         return format!("Place: {}", night.place.absent().unwrap_or_default());
     };
-    let place = super::place::said(p);
-    match night.window.value() {
-        Some(w) => format!("{place}  ·  window {}", super::window::said(w)),
-        None => place,
+    let mut line = super::place::said(p);
+    if let Some(w) = night.window.value() {
+        line += &format!("  ·  window {}", super::window::said(w));
     }
+    if let Some(t) = night.time.value() {
+        line += &format!("  ·  {}", super::when::line(t));
+    }
+    line
 }
 
 /// `41 234`.

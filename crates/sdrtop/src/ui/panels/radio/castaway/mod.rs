@@ -62,6 +62,8 @@ use crate::ui::panel::{PanelChrome, Staleness};
 use crate::ui::panels::radio::adsb::put;
 use crate::ui::screen::Question;
 
+/// The sky unrolled.
+pub(crate) const PANORAMA: &str = "radio_castaway_panorama";
 /// The screen of one satellite.
 pub(crate) const SATELLITE: &str = "radio_castaway_satellite";
 /// The screen width from which every panel stands.

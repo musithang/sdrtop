@@ -14,8 +14,9 @@ field falls back to a default rather than refusing to start.
 
 ### Added
 
-- The `monas-iridium` crate: it reads the ring calls of Iridium satellites, which satellite, which beam and where it is, and their broadcasts, which carry the time. Broadcasts are tried on made-up signals and on the bits of two real ones; no screen shows them yet.
+- The `monas-iridium` crate: it reads the ring calls of Iridium satellites, which satellite, which beam and where it is, and their broadcasts, which carry the time. Broadcasts are tried on made-up signals and on the bits of two real ones.
 - Radio › Satellites › Iridium › Castaway: from the satellites' ring calls alone, where the radio is, how far off its crystal is, which way its antenna sees and what is in the way, beside a picture of the sky they crossed. No GPS and no orbit file. Tried on made-up signals and on calls from a public recording; not on a live antenna yet. `v` unrolls the sky into a panorama, `k` keeps it and `c` compares it with one kept before, `u` makes the place your station. `Enter` follows one satellite: its pass against what was foretold of it, the beams it calls down, what it says, and when it comes again.
+- Castaway: the time as the satellites tell it in their broadcasts, and how far off the computer's clock is by it, on the screen and in `GET /v1/castaway`. Tried on made-up signals only.
 - monasd: `GET /v1/castaway` and `--mode radio_castaway`: from Iridium's ring calls alone, where the radio is, its crystal's error, which way its antenna sees and which satellites are overhead. Tried on made-up signals and on calls from a public recording; not on a live antenna yet.
 - monasd: `GET /v1/castaway/satellites/{number}`: one Iridium satellite: where it is, every call of its pass with all it says to everybody, what was foretold of the pass and how late it came, where its beams lie, and when it comes again.
 
