@@ -10,27 +10,41 @@
 //!   the questions, each with how far off its answer may be or why there is
 //!   none.
 //!
+//! And of one satellite, on a screen of its own: [`pass`], what was foretold
+//! of its pass and what came; [`beams`], [`satellite`], [`says`], [`passes`].
+//! It is the one the listener chose, and stays that one once it has set.
+//!
 //! All of them read one view ([`night`]), which the API serves too, so no two
-//! can give different answers.
+//! can give different answers; the satellite's is [`followed`].
 //!
 //! **What gives way on a narrow screen.** Under [`WIDE`] columns the window
 //! and what is in its way move under the place, and the crystal, the
 //! satellites and the time are not drawn; under [`BESIDE`] the sky stands
 //! alone, with a line under it for the place and the window.
 
+pub mod beams;
 pub mod crystal;
 pub mod overhead;
+pub mod pass;
+pub mod passes;
 pub mod place;
 #[cfg(test)]
 pub(crate) mod sample;
+pub mod satellite;
+pub mod says;
 pub mod sky;
 pub mod ways;
 pub mod when;
 pub mod window;
 
+pub use beams::CastawayBeamsPanel;
 pub use crystal::CastawayCrystalPanel;
 pub use overhead::CastawayOverheadPanel;
+pub use pass::CastawayPassPanel;
+pub use passes::CastawayPassesPanel;
 pub use place::CastawayPlacePanel;
+pub use satellite::CastawaySatellitePanel;
+pub use says::CastawaySaysPanel;
 pub use sky::{CastawaySkyPanel, Shape};
 pub use ways::CastawayWaysPanel;
 pub use when::CastawayWhenPanel;
@@ -43,10 +57,13 @@ use ratatui::{
 };
 
 use crate::engine::view::castaway::Night;
+use crate::engine::view::satellite::Satellite;
 use crate::ui::panel::{PanelChrome, Staleness};
 use crate::ui::panels::radio::adsb::put;
 use crate::ui::screen::Question;
 
+/// The screen of one satellite.
+pub(crate) const SATELLITE: &str = "radio_castaway_satellite";
 /// The screen width from which every panel stands.
 pub(crate) const WIDE: u16 = 185;
 /// The screen width from which some stand beside the sky.
@@ -79,6 +96,32 @@ fn rows(column: u16) -> Option<u16> {
 /// All that has been worked out, now.
 pub(crate) fn night(state: &crate::ui::View<'_>) -> Night {
     crate::engine::view::castaway::of(&state.castaway, now())
+}
+
+/// The satellite followed, by its number.
+pub(crate) fn chosen(state: &crate::ui::View<'_>) -> Option<u8> {
+    state.castaway.view.selected
+}
+
+/// All that is known of it, now.
+pub(crate) fn followed(state: &crate::ui::View<'_>) -> Option<Satellite> {
+    let n = chosen(state)?;
+    Some(crate::engine::view::satellite::of(
+        &state.castaway,
+        n,
+        now(),
+    ))
+}
+
+/// The one to follow when none was chosen: the highest up that is heard.
+/// `None` while one was chosen, or none is up.
+pub(crate) fn to_follow(c: &crate::state::CastawayState) -> Option<u8> {
+    if c.view.selected.is_some() || c.answer.is_none() {
+        return None;
+    }
+    let night = crate::engine::view::castaway::of(c, now());
+    let up = night.overhead.value()?;
+    sky::pointed_at(up, None).or(up.first().map(|u| u.satellite))
 }
 
 /// Now, or in a test the moment its sample is of.
@@ -151,6 +194,16 @@ pub(crate) fn short(s: f64) -> String {
         0..100 => format!("{n} s"),
         100..3600 => format!("{} min {:02} s", n / 60, n % 60),
         _ => long(s),
+    }
+}
+
+/// How long until something an orbit says: to the second for twenty minutes,
+/// and no finer than it is known beyond.
+pub(crate) fn until(s: f64) -> String {
+    if s < 1200.0 {
+        short(s)
+    } else {
+        long(s)
     }
 }
 
@@ -230,6 +283,13 @@ mod tests {
         assert_eq!(short(12.7), "12 s");
         assert_eq!(short(192.0), "3 min 12 s");
         assert_eq!(short(-4.0), "0 s");
+    }
+
+    #[test]
+    fn minutes_only_beyond_twenty() {
+        assert_eq!(until(1199.0), "19 min 59 s");
+        assert_eq!(until(1230.0), "20 min");
+        assert_eq!(until(5890.0), "1 h 38 min");
     }
 
     #[test]

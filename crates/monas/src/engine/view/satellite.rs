@@ -96,6 +96,8 @@ pub struct CallSaid {
     /// Hertz over the ring channel, as the radio read it: the satellite's
     /// motion and the radio's own error.
     pub offset_hz: f64,
+    /// Hertz over what was foretold for that moment, where something was.
+    pub off_foretold_hz: Option<f64>,
     /// The beam. A call gives either that and the ground under it, or the
     /// satellite's own place and height.
     pub beam: Option<u8>,
@@ -196,12 +198,15 @@ fn shown(c: &CastawayState, n: u8, orbit: &Orbit, watcher: &Watcher, t: f64) -> 
     Flight::at(orbit, watcher, t).or_else(|| Flight::at(orbit, watcher, *c.last_heard.get(&n)?))
 }
 
-fn said(c: &Call, t: f64) -> CallSaid {
+fn said(c: &Call, beforehand: Option<&Forecast>, t: f64) -> CallSaid {
     let at = place(c.km);
     let own = c.position == Position::Satellite;
     CallSaid {
         ago_s: (t - c.t).max(0.0),
         offset_hz: c.offset_hz,
+        off_foretold_hz: beforehand
+            .and_then(|f| f.offset_hz(c.t))
+            .map(|hz| c.offset_hz - hz),
         beam: (!own).then_some(c.beam),
         latitude_deg: at.0,
         longitude_deg: at.1,
@@ -328,7 +333,10 @@ pub fn of(c: &CastawayState, n: u8, now: Instant) -> Satellite {
                 highest_deg: p.highest.elevation_deg,
                 highest_at_deg: p.highest.bearing_deg,
                 nearest_km: p.highest.range_km,
-                calls: calls.iter().map(|c| said(c, t)).collect(),
+                calls: calls
+                    .iter()
+                    .map(|c| said(c, beforehand.map(|f| &**f), t))
+                    .collect(),
                 not_listening: silent(c, p.rise, p.set.min(t), t),
             }),
             why,

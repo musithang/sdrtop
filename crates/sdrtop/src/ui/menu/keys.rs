@@ -615,6 +615,12 @@ pub const GLOBAL: &[(&str, &[Binding])] = &[
                 Footer::Section(&[crate::signal::castaway::SECTION], "satellite"),
             ),
             f(
+                "Enter",
+                None,
+                "on Castaway: follow the chosen satellite on a screen of its own, and back to the sky",
+                Footer::Section(&[crate::signal::castaway::SECTION], "follow it"),
+            ),
+            f(
                 "V",
                 Some('v'),
                 "on Castaway: the dome, or the same sky unrolled",

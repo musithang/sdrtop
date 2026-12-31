@@ -105,6 +105,12 @@ a pull request and your name belongs here too.
 - **NOAA's General Solar Position Calculations** (Global Monitoring
   Division): the declination and equation-of-time series behind the map's
   day, twilight and night, in `crates/monas/src/geo/sun.rs`.
+- **G. Oligeri and S. Sciancalepore, ["Physical layer data acquisition of
+  IRIDIUM satellites broadcast
+  messages"](https://doi.org/10.17632/xcxspv8c2r.2)** (CC BY 4.0): two months
+  of Iridium ring calls received in Doha, Qatar. Castaway was tried on them,
+  and the pictures in its guide page are drawn from them. The data itself is
+  not in this repository.
 
 ## Development approach
 - **Core code**: Written and reviewed by humans

@@ -558,6 +558,7 @@ One call, what it said to everybody.
 |---|---|---|
 | `ago_s` | number |  |
 | `offset_hz` | number | Hertz over the ring channel, as the radio read it: the satellite's motion and the radio's own error. |
+| `off_foretold_hz` | number or null | Hertz over what was foretold for that moment, where something was. |
 | `beam` | integer or null | The beam. A call gives either that and the ground under it, or the satellite's own place and height. |
 | `latitude_deg` | number |  |
 | `longitude_deg` | number |  |

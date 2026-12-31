@@ -6,7 +6,8 @@
 //! **Section-scoped and declining**, as the ADS-B sky's are. `↑` `↓` choose a
 //! satellite by its number, unless a gain stage was picked. `v` goes from the
 //! dome to the panorama and back, `k` keeps the sky in a file and `c` sets
-//! this one against those kept.
+//! this one against those kept; on the screen of one satellite there is no
+//! sky, and those two decline. `Enter` goes to that screen and back.
 //!
 //! **What cannot be undone is asked first**: `0`, which lets go of the
 //! night, and `u`, which writes the place over the station's. The place that
@@ -21,7 +22,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 use super::{metrics, InputCtx};
 use crate::export::castaway::{kept, name, read};
-use crate::ui::panels::radio::castaway::{now, place::decimals};
+use crate::ui::panels::radio::castaway::{now, place::decimals, to_follow, SATELLITE};
 use crate::ui::screen::{InputMode, Question};
 
 const DOME: &str = "radio_castaway";
@@ -35,7 +36,24 @@ pub(super) fn handle(key: KeyEvent, ctx: &mut InputCtx<'_>) -> bool {
         return false;
     }
     let gain_picked = m.ui.gain_stage.is_some();
+    let one = ctx.engine.active_preset() == SATELLITE;
     match key.code {
+        KeyCode::Char('v' | 'c') if one => return false,
+        KeyCode::Enter => {
+            let to = if !one {
+                if let Some(n) = to_follow(&m.castaway) {
+                    m.castaway.view.selected = Some(n);
+                }
+                m.castaway.view.from_panorama = ctx.engine.active_preset() == PANORAMA;
+                SATELLITE
+            } else if m.castaway.view.from_panorama {
+                PANORAMA
+            } else {
+                DOME
+            };
+            drop(m);
+            super::global::presets::try_set_preset(ctx.engine, ctx.state, to);
+        }
         KeyCode::Up | KeyCode::Down if gain_picked => return false,
         KeyCode::Up | KeyCode::Down => {
             let night = crate::engine::view::castaway::of(&m.castaway, now());
@@ -273,6 +291,41 @@ mod tests {
         assert_eq!(d.engine.active_preset(), PANORAMA);
         d.key('v');
         assert_eq!(d.engine.active_preset(), DOME);
+    }
+
+    #[test]
+    fn enter_goes_and_comes_back_to_the_same_look() {
+        let mut d = desk(ON);
+        d.press(KeyCode::Enter);
+        assert_eq!(d.engine.active_preset(), SATELLITE);
+        let followed = d.state.lock().castaway.view.selected;
+        assert!(followed.is_some(), "the highest up, with none chosen");
+        // The sky's own keys do nothing where there is none.
+        d.key('v');
+        d.key('c');
+        assert_eq!(d.engine.active_preset(), SATELLITE);
+        assert!(d.state.lock().castaway.view.against.is_none());
+        d.press(KeyCode::Enter);
+        assert_eq!(d.engine.active_preset(), DOME);
+        d.key('v');
+        d.press(KeyCode::Enter);
+        d.press(KeyCode::Enter);
+        assert_eq!(d.engine.active_preset(), PANORAMA);
+        assert_eq!(d.state.lock().castaway.view.selected, followed);
+    }
+
+    /// Following does not hop to another when the one followed has set.
+    #[test]
+    fn it_stays_with_one_that_has_set() {
+        let mut d = desk(ON);
+        let set = sample::one(&d.state.lock(), |s| s.now.value().is_none());
+        d.state.lock().castaway.view.selected = Some(set);
+        d.press(KeyCode::Enter);
+        assert_eq!(to_follow(&d.state.lock().castaway), None);
+        assert_eq!(d.state.lock().castaway.view.selected, Some(set));
+        d.press(KeyCode::Down);
+        let now = d.state.lock().castaway.view.selected;
+        assert!(now.is_some() && now != Some(set), "asked to, it moves on");
     }
 
     #[test]

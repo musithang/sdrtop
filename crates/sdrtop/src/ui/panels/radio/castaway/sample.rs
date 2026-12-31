@@ -7,6 +7,7 @@
 
 use std::time::{Duration, Instant};
 
+use crate::engine::view::satellite::Satellite;
 use crate::signal::castaway::testing::{Fleet, Listener};
 use crate::signal::castaway::worker::testing::night;
 use crate::signal::castaway::{Call, Span};
@@ -33,12 +34,16 @@ fn window(bearing: f64, elevation: f64) -> f64 {
 
 /// The state `hours` after it knew nothing.
 pub(crate) fn after(hours: f64) -> (SdrMetrics, Clock) {
+    heard(hours, window)
+}
+
+fn heard(hours: f64, open: fn(f64, f64) -> f64) -> (SdrMetrics, Clock) {
     let fleet = Fleet::new(6);
     let listener = Listener {
         fleet: &fleet,
         place: (47.497, 19.04),
         crystal: |t| 1.5 + 0.1 * (t / 9000.0).sin(),
-        open: window,
+        open,
         seed: 3,
     };
     let to = hours * 3600.0;
@@ -55,10 +60,46 @@ pub(crate) fn of(calls: &[Call], spans: &[Span], t: f64) -> (SdrMetrics, Clock) 
     while asked[asked.len() - 1] * 2.0 < t {
         asked.push(asked[asked.len() - 1] * 2.0);
     }
-    asked.retain(|a| *a < t);
+    // And before any satellite that is up now rose, so its pass was foretold.
+    asked.push(t - 1200.0);
+    asked.retain(|a| (900.0..t).contains(a));
+    asked.sort_by(f64::total_cmp);
+    asked.dedup();
     asked.push(t);
     m.castaway = night(calls, spans, &asked);
     let origin = m.castaway.origin.unwrap_or_else(Instant::now);
     super::CLOCK.with(|c| c.set(Some(origin + Duration::from_secs_f64(t))));
     (m, Clock)
+}
+
+/// The first satellite of `m` that is `so`.
+pub(crate) fn one(m: &SdrMetrics, so: impl Fn(&Satellite) -> bool) -> u8 {
+    find(m, so).expect("a satellite like that")
+}
+
+fn find(m: &SdrMetrics, so: impl Fn(&Satellite) -> bool) -> Option<u8> {
+    let c = &m.castaway;
+    let of = |n: &u8| crate::engine::view::satellite::of(c, *n, super::now());
+    c.last_heard.keys().copied().find(|n| so(&of(n)))
+}
+
+/// On a roof with nothing round it, then or some minutes later, with a
+/// satellite followed that is up, was foretold and has been heard for long
+/// enough to say how late it is.
+pub(crate) fn following(hours: f64) -> (SdrMetrics, Clock) {
+    for later in 0..20 {
+        let (mut m, clock) = heard(hours + 0.05 * f64::from(later), |_, _| 0.9);
+        let n = find(&m, |s| {
+            s.now.value().is_some()
+                && s.late.value().is_some()
+                && s.pass.value().is_some_and(|p| p.sets_in_s > 60.0)
+        });
+        if n.is_some() {
+            m.castaway.view.selected = n;
+            return (m, clock);
+        }
+        // The next one's moment is not to be let go by this one's end.
+        drop(clock);
+    }
+    panic!("nobody to follow");
 }

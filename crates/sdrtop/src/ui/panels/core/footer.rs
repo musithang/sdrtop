@@ -145,7 +145,13 @@ fn section_group(m: &crate::ui::View<'_>) -> Group {
             if m.ui.noaa_screen && row.ch == Some('z') && !mapped {
                 continue;
             }
+            // The looks and the comparison are the sky's.
+            let one = m.ui.active_preset == crate::ui::panels::radio::castaway::SATELLITE;
+            if one && matches!(row.ch, Some('v' | 'c')) {
+                continue;
+            }
             out.push(match row.ch {
+                None if one && row.key == "Enter" => format!("[{}] the sky", row.key),
                 // The bridge names where it leads from here.
                 Some('l') if ft8 && m.ui.is_ft8_lab() => format!("[{}] World", row.key),
                 Some('m') if net => format!("[{}] {label}={}", row.key, m.net.mode.label()),

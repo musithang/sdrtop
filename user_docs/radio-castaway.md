@@ -112,6 +112,43 @@ clock, but asking it would be cheating.
 On a smaller terminal some of these give way. The place and the window are told
 at every size.
 
+## One satellite
+
+`Enter` on a chosen satellite opens a screen about that one, and `Enter` again
+goes back to the sky. With none chosen it takes the highest one that is heard. It stays with it after it has
+set, until you pick another with `↑` `↓`.
+
+![One satellite followed](pics/castaway/satellite.png)
+
+*SV 23 over Doha, from the same recording.*
+
+**PASS** is the part I like most. Before the satellite rises, sdrtop works out from its
+earlier passes how its pitch will fall, and then leaves that curve alone. The
+calls then come and either lie on it or do not, and the screen says how many
+seconds late they are. A curve fitted to the calls themselves would always fit, and
+prove nothing. The lower strip is the same calls less the forecast, because on
+the whole pass a second is too little to see.
+
+It takes one pass to learn a satellite, so the first one of each is
+`not foretold`. On two days of the recording half of the forecasts were right to a
+quarter of a second when made within the hour, and to 0.4 seconds when made 3 to 14 hours
+before. The worst was off by 9 seconds, a satellite known from
+two hours of calls and foretold for eight hours later.
+
+**BEAMS.** A satellite calls down 48 beams, and each call names one and the
+ground under it. Nobody gave sdrtop a drawing of them: it puts each beam where the calls say, as soon as
+three have named it. After twenty minutes of the recording about twenty were there,
+after two hours all 48. The lit one is the beam heard last. It is **not** the beam you are
+under: strong ones come in from their sides, and the one heard was the nearest one only in
+a quarter of the calls.
+
+**IT SAYS** lists its calls with everything they tell everybody: the beam and the ground
+under it, or the satellite's own place and height, how strong it came, when each beam is called again, and on which slot and
+sub-band its broadcast channel is. One more bit there has no meaning I know of, so it is not
+shown. The satellite's number is Iridium's own and not its name in the catalogues.
+
+**ITS PASSES** says when it comes again, up to 14 hours ahead, and how much was heard of those before.
+
 ## Keeping a sky, and comparing
 
 Move the antenna and you want to know whether it helped. `k` keeps the sky in
@@ -131,7 +168,7 @@ satellites cross does hint at your latitude, if someone cares enough to work it 
 ## Your place stays yours
 
 It is not written to the log, and not to the kept skies. It is only on the
-screen, and in `GET /v1/castaway` if you run [monasd](monas/monasd.md)
+screen, and in `GET /v1/castaway` and the routes under it if you run [monasd](monas/monasd.md)
 ([the API](api.md)). `u` makes it your station, for FT8 and ADS-B to measure from,
 after asking.
 
@@ -161,5 +198,5 @@ or high in the mountains, is not known: the screen takes you to be at sea level.
 
 ## Keys
 
-`↑` `↓` satellite, `v` look, `k` keep, `c` compare, `u` use the place, `0`
+`↑` `↓` satellite, `Enter` follow it, `v` look, `k` keep, `c` compare, `u` use the place, `0`
 forget. The whole list is in [the keyboard guide](keys/radio.md#castaway).

@@ -139,6 +139,8 @@ pub struct CastawayView {
     pub selected: Option<u8>,
     /// The kept sky this one is set against.
     pub against: Option<Arc<Kept>>,
+    /// The look of the sky one was following a satellite from, to go back to.
+    pub from_panorama: bool,
 }
 
 impl CastawayView {
@@ -203,6 +205,7 @@ impl CastawayState {
             view: CastawayView {
                 selected: None,
                 against: self.view.against.take(),
+                from_panorama: self.view.from_panorama,
             },
             ..Self::default()
         };

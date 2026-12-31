@@ -154,6 +154,11 @@ impl App {
         registry.register(ui::CastawayCrystalPanel);
         registry.register(ui::CastawayOverheadPanel);
         registry.register(ui::CastawayWhenPanel);
+        registry.register(ui::CastawayPassPanel);
+        registry.register(ui::CastawayBeamsPanel);
+        registry.register(ui::CastawaySatellitePanel);
+        registry.register(ui::CastawaySaysPanel);
+        registry.register(ui::CastawayPassesPanel);
         for stand in [ui::Stand::Aside, ui::Stand::Under] {
             registry.register(ui::CastawayWindowPanel(stand));
             registry.register(ui::CastawayWaysPanel(stand));
@@ -1762,6 +1767,7 @@ mod tests {
             ("radio_adsb", false),
             ("radio_castaway", false),
             ("radio_castaway_panorama", false),
+            ("radio_castaway_satellite", false),
             ("main", true),
             ("lab_signal", true),
             ("spectrum", true),
@@ -1979,10 +1985,13 @@ mod tests {
     #[ignore = "a measurement, for --release"]
     fn what_a_castaway_frame_costs() {
         let (m, _clock) = crate::ui::panels::radio::castaway::sample::after(48.0);
-        let (mut engine, _) = App::build_ui("radio_castaway", &HashMap::new(), None, true);
-        engine.set_preset("radio_castaway");
+        let look = std::env::var("CASTAWAY_LOOK").unwrap_or("radio_castaway".into());
+        let mut m = m;
+        m.castaway.view.selected = crate::ui::panels::radio::castaway::to_follow(&m.castaway);
+        let (mut engine, _) = App::build_ui(&look, &HashMap::new(), None, true);
+        engine.set_preset(&look);
         let ui = crate::ui::UiState {
-            active_preset: "radio_castaway".into(),
+            active_preset: look,
             section: crate::signal::castaway::SECTION.into(),
             screen_cols: 191,
             screen_rows: 41,
@@ -2039,6 +2048,54 @@ mod tests {
             );
             let ways = if w >= 110 { 8 } else { 0 };
             assert_eq!(text.matches('%').count(), ways, "{preset} {w}x{h}");
+        }
+    }
+
+    /// At every size one satellite's pass is drawn, with where to look; the
+    /// panels beside it where there is room, whole.
+    #[test]
+    fn one_satellite_is_followed_at_every_size() {
+        use crate::ui::panels::radio::castaway::{sample, SATELLITE};
+        let (m, _clock) = sample::following(3.0);
+        let (mut engine, _) = App::build_ui(SATELLITE, &HashMap::new(), None, true);
+        engine.set_preset(SATELLITE);
+        for (w, h) in [
+            (240, 60),
+            (191, 41),
+            (185, 41),
+            (152, 32),
+            (120, 40),
+            (100, 30),
+            (80, 24),
+        ] {
+            let ui = crate::ui::UiState {
+                active_preset: SATELLITE.into(),
+                section: crate::signal::castaway::SECTION.into(),
+                screen_cols: w,
+                screen_rows: h,
+                ..crate::ui::UiState::default()
+            };
+            let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
+            t.draw(|f| engine.draw(f, &crate::ui::View::new(&m, &ui), &crate::Theme::sdr()))
+                .unwrap();
+            let text: String = (t.backend().buffer().content.iter())
+                .map(|c| c.symbol())
+                .collect();
+            let has = |what: &str| assert!(text.contains(what), "{w}x{h}: {what}");
+            has("+30k");
+            has("heard");
+            has("sets");
+            has("[Enter] the sky");
+            assert!(!text.contains("[V]"), "{w}x{h}: no other look here");
+            if w >= 110 {
+                has("of 48 known");
+                has("again in 4.32 s");
+                has("km/s");
+            }
+            if w >= 185 {
+                has("before that");
+                has("foretold before it rose");
+            }
         }
     }
 

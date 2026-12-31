@@ -23,7 +23,7 @@ name as a built-in (`command_rail`, `spectrum`, `waterfall`,
 `lab_sweep`, `micro_main`, `micro_signal`, `micro_gain`, `micro_health`,
 `micro_sweep`, `net`, `net_survey`, `net_census`, `net_ble`, `net_bt`,
 `net_piconet`, `net_bench`, `net_connection`, `net_coded`, `wifi_survey`,
-`wifi_frames`, `wifi_airtime`, `wifi_paths`, `radio_pocsag`, `radio_adsb`, `radio_castaway`, `radio_castaway_panorama`, `radio_ft8`, `listen`, `listen_fm`,
+`wifi_frames`, `wifi_airtime`, `wifi_paths`, `radio_pocsag`, `radio_adsb`, `radio_castaway`, `radio_castaway_panorama`, `radio_castaway_satellite`, `radio_ft8`, `listen`, `listen_fm`,
 `listen_air`, `listen_marine`, `listen_noaa`, `listen_sw`, `listen_pmr446`, `listen_lpd433`, `listen_cb`,
 `listen_ham`, `listen_2m`, `listen_70cm`, `lab_ft8_signal`, `lab_ft8_band`, `lab_ft8_receiver`, `observer`) and your version replaces it, so the number key that
 opens it now opens your layout. Those names are the whole list; a name that isn't
@@ -319,7 +319,10 @@ column up under 185 columns. `adsb_card`, the chosen aircraft, every
 field with its age; it gives its column up under 150. `castaway_sky`, all
 the sky Iridium's satellites crossed, each pass a thread, bright where it was
 heard; before there is a place, the calls' pitch by time. `castaway_panorama`, the
-same sky unrolled along the horizon. `castaway_place`,
+same sky unrolled along the horizon. `castaway_pass`, `castaway_beams`,
+`castaway_satellite`, `castaway_says`, `castaway_passes`: one satellite
+followed, its pass against what was foretold of it, the beams it calls down,
+where it is, what its calls say, and when it comes again. `castaway_place`,
 where the radio is and how far off that may be. `castaway_crystal`, its
 frequency error, now and by the hour. `castaway_window`, which way the
 antenna sees, and `castaway_ways`, how much is heard each of eight ways.

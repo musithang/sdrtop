@@ -1,0 +1,18 @@
+# One Iridium satellite, followed: the pass it is on against what was said of
+# it before it rose, its beams, and what it says. Enter comes here from
+# Castaway's sky and goes back to it. On a small screen the pass stands alone.
+section = "castaway"
+slot    = 3
+title   = "One satellite"
+blurb   = "one satellite's pass, foretold and flown"
+about   = "The pass of one Iridium satellite. Its curve is worked out from its earlier passes before it rises, and is not touched again; then its calls come, and the screen says by how much they are late. Beside it the 48 beams it calls down, learnt from the calls, and under it all that a call says to everybody. Choose one with the arrows."
+
+panels = [
+    { name = "header_slim",        position = "top", height = 4 },
+    { name = "castaway_pass",      position = "left" },
+    { name = "castaway_beams",     position = "body" },
+    { name = "castaway_satellite", position = "bottom", height = 12 },
+    { name = "castaway_passes",    position = "bottom" },
+    { name = "castaway_says",      position = "bottom" },
+    { name = "footer",             position = "bottom" },
+]

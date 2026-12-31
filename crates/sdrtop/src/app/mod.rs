@@ -741,6 +741,13 @@ impl App {
             // and the NET feed read an empty string for ever while every
             // screen looked right.
             guard.show_view(&section, &active_preset);
+            // The screen of one satellite opened by its number or from the
+            // menu, with none chosen: once, so that it does not hop.
+            if active_preset == ui::panels::radio::castaway::SATELLITE {
+                if let Some(n) = ui::panels::radio::castaway::to_follow(&guard.castaway) {
+                    guard.castaway.view.selected = Some(n);
+                }
+            }
             guard.clone()
         };
         // The screen's own state, beside the snapshot: what the screen shows

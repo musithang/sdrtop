@@ -211,5 +211,10 @@ pub fn recorded(path: &str, from: f64, to: f64) -> (Vec<Call>, Vec<Span>) {
             _ => spans.push(Span { from: c.t, to: c.t }),
         }
     }
+    // It ran on after its last call, too.
+    let end = (to - from) * 3600.0;
+    if let Some(s) = spans.last_mut().filter(|s| end - s.to <= 600.0) {
+        s.to = end;
+    }
     (calls, spans)
 }

@@ -100,7 +100,7 @@ keys go on doing what they do there:
 ## Castaway
 
 **On [Castaway](../radio-castaway.md)** (Radio › Satellites › Iridium), on
-either of its looks, no focus needed. `↑` `↓` choose a satellite rather than
+any of its screens, no focus needed. `↑` `↓` choose a satellite rather than
 step the gain; pick a gain stage with `,` `.` and they move that stage again
 until you let it go. On every other view these keys go on doing what they do
 there:
@@ -108,7 +108,8 @@ there:
 | Key | On Castaway |
 |-----|--------|
 | `↑` `↓` | Choose a satellite, down OVERHEAD's order: the sky lights it and dashes the way it will go. The choice stays on the satellite when the order changes |
-| `v` | The dome or the panorama: the same sky, two ways of laying it flat |
+| `Enter` | Follow that satellite on a screen of its own; `Enter` again goes back to the sky you came from. With none chosen, the highest one that is heard |
+| `v` | The dome or the panorama: the same sky, two ways of laying it flat. Not on the satellite's screen, nor is `c` |
 | `k` | Keep this sky in `castaway-sky-YYYYMMDD-HHMMSS.csv`, beside the NET exports. Your place is not in it |
 | `c` | Compare with the sky you kept last. Again, the one before that, and after the oldest none. The footer says whether it is on |
 | `u` | Make the place your station (Options, Station). It asks first, and only `y` is a yes |
