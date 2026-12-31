@@ -489,25 +489,32 @@ impl LayoutEngine {
             })
         };
 
-        // A top panel that stands beside the one before it takes no row of
+        // A top or bottom panel that stands beside the one before it takes no row of
         // its own; one that gives its place up is not drawn at all.
-        let beside: Vec<Option<u16>> = top_specs
-            .iter()
-            .enumerate()
-            .map(|(i, s)| {
-                (i > 0)
-                    .then(|| self.registry.get(&s.name))
-                    .flatten()
-                    .and_then(|p| p.beside_width(size.width))
-            })
-            .collect();
+        let beside_of = |specs: &[&crate::config::PanelSpec]| -> Vec<Option<u16>> {
+            specs
+                .iter()
+                .enumerate()
+                .map(|(i, s)| {
+                    (i > 0)
+                        .then(|| self.registry.get(&s.name))
+                        .flatten()
+                        .and_then(|p| p.beside_width(size.width))
+                })
+                .collect()
+        };
+        let (beside, below_beside) = (beside_of(&top_specs), beside_of(&bottom_specs));
         // Compute heights once - reused for both total-height sum and per-panel Rect.
         let top_heights: Vec<u16> = top_specs
             .iter()
             .zip(&beside)
             .map(|(s, b)| if b.is_some() { 0 } else { panel_h(s) })
             .collect();
-        let bottom_heights: Vec<u16> = bottom_specs.iter().map(panel_h).collect();
+        let bottom_heights: Vec<u16> = bottom_specs
+            .iter()
+            .zip(&below_beside)
+            .map(|(s, b)| if b.is_some() { 0 } else { panel_h(s) })
+            .collect();
         let top_h: u16 = top_heights.iter().sum();
         let bot_h: u16 = bottom_heights.iter().sum();
 
@@ -525,10 +532,9 @@ impl LayoutEngine {
         // panel keeps only the rows left of it inside the band and the
         // screen: one drawn past the last row would write outside the
         // frame's buffer. A panel with no row left is not drawn.
-        let no_beside = vec![None; bottom_specs.len()];
         for (band, specs, heights, beside) in [
             (outer[0], &top_specs, &top_heights, &beside),
-            (outer[2], &bottom_specs, &bottom_heights, &no_beside),
+            (outer[2], &bottom_specs, &bottom_heights, &below_beside),
         ] {
             let mut y = band.y;
             let mut row: Option<(usize, u16)> = None;

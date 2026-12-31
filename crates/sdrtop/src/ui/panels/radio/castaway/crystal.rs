@@ -30,6 +30,10 @@ impl Panel for CastawayCrystalPanel {
         super::rows(column)
     }
 
+    fn beside_width(&self, screen: u16) -> Option<u16> {
+        Some(if screen >= super::WIDE { 40 } else { 0 })
+    }
+
     fn shown_on(&self, screen: Rect) -> bool {
         screen.width >= super::WIDE
     }

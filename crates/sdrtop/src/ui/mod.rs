@@ -75,7 +75,7 @@ pub use panels::radio::airband::{
 };
 pub use panels::radio::castaway::{
     CastawayCrystalPanel, CastawayOverheadPanel, CastawayPlacePanel, CastawaySkyPanel,
-    CastawayWaysPanel, CastawayWhenPanel, CastawayWindowPanel, Stand,
+    CastawayWaysPanel, CastawayWhenPanel, CastawayWindowPanel, Shape, Stand,
 };
 pub use panels::radio::ft8::band::Ft8BandPanel;
 pub use panels::radio::ft8::card::Ft8CardPanel;

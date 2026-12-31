@@ -42,7 +42,7 @@ whole path is on screen. The line above the columns says the path in words.
 
 | Tile | Under it |
 |------|----------|
-| **Radio** | Listening to the air. **Pagers › POCSAG** is [the pager](radio-pocsag.md), **Digital modes › FT8** is [FT8](radio-ft8.md), **Aircraft › ADS-B** is [the sky](radio-adsb.md). To listen with your ears: **Any frequency › Listen** is [the kitchen radio](listen.md#listen), and **FM broadcast**, **Aviation**, **Marine**, **Shortwave**, **Ham bands** and **Walkie-talkies** each open on their own band |
+| **Radio** | Listening to the air. **Pagers › POCSAG** is [the pager](radio-pocsag.md), **Digital modes › FT8** is [FT8](radio-ft8.md), **Aircraft › ADS-B** is [the sky](radio-adsb.md), **Satellites › Iridium** is [Castaway](radio-castaway.md). To listen with your ears: **Any frequency › Listen** is [the kitchen radio](listen.md#listen), and **FM broadcast**, **Aviation**, **Marine**, **Shortwave**, **Ham bands** and **Walkie-talkies** each open on their own band |
 | **Lab** | Measuring and decoding. **Spectrum** (the general views), **Sweep**, **Receiver** (the four benches), **Bluetooth › 2.4 GHz** (Overview, Low Energy, Classic, Long range), **Wi-Fi › 2.4 GHz** (Channel; Room, Network and Transmitter later, and 5 GHz), **FT8** under *Measure a mode* ([the FT8 Lab](radio-ft8-lab.md)) and **Compact** (large type, for a small window) |
 | **Options** | The radio's own settings, where it has any: a tinySA's, the Airspy R2's bias tee and packing, the HF+ Discovery's Library DSP. Then your station, and whether plots, maps and waterfalls are drawn [in pixels](advanced.md#pictures-in-pixels) |
 | **Keys** | Every key, the group you are in first: each panel's focus letter and what it adds, then the general keys |

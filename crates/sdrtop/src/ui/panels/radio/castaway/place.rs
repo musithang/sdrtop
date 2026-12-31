@@ -30,7 +30,7 @@ impl Panel for CastawayPlacePanel {
     }
 
     fn min_size(&self) -> (u16, u16) {
-        (40, 8)
+        (40, 5)
     }
 
     fn column_height(&self, column: u16) -> Option<u16> {
@@ -59,7 +59,7 @@ impl Panel for CastawayPlacePanel {
         // The first row is left empty where there are rows for it.
         let area = lowered(inner, 10);
         if let Some(p) = night.place.value() {
-            let [lat, lon] = degrees(p);
+            let [lat, lon] = degrees(p.latitude_deg, p.longitude_deg, p.within_km);
             at(buf, area, 1, 0, &lat, inks.hi);
             at(buf, area, 1, 1, &lon, inks.hi);
             at(buf, area, 1, 2, &within(p.within_km), inks.strong);
@@ -119,19 +119,28 @@ pub(super) fn within(km: f64) -> String {
     format!("± {:.0} km", km.ceil())
 }
 
+/// The decimals of a degree a place this good is worth.
+pub(crate) fn decimals(within_km: f64) -> i32 {
+    if within_km < 5.0 {
+        2
+    } else {
+        1
+    }
+}
+
 /// The place in degrees, to as many decimals as it is good for.
-pub(super) fn degrees(p: &Spot) -> [String; 2] {
-    let places = if p.within_km < 5.0 { 2 } else { 1 };
+pub(super) fn degrees(latitude_deg: f64, longitude_deg: f64, within_km: f64) -> [String; 2] {
+    let places = decimals(within_km) as usize;
     let of = |v: f64, plus, minus| {
         let way = if v < 0.0 { minus } else { plus };
         format!("{:.places$}° {way}", v.abs())
     };
-    [of(p.latitude_deg, 'N', 'S'), of(p.longitude_deg, 'E', 'W')]
+    [of(latitude_deg, 'N', 'S'), of(longitude_deg, 'E', 'W')]
 }
 
 /// The place in a line.
 pub(super) fn said(p: &Spot) -> String {
-    let [lat, lon] = degrees(p);
+    let [lat, lon] = degrees(p.latitude_deg, p.longitude_deg, p.within_km);
     format!("{lat}  {lon}  {}", within(p.within_km))
 }
 

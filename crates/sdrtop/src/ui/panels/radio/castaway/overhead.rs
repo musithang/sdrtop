@@ -70,9 +70,9 @@ impl Panel for CastawayOverheadPanel {
         // Three rows are for the next to rise, whoever is up.
         let room = usize::from(inner.height.saturating_sub(4)).max(1);
         let mut y = 1;
-        let first = up.iter().position(|u| u.heard_ago_s < 20.0);
-        for (i, u) in up.iter().take(room).enumerate() {
-            let ink = if Some(i) == first {
+        let first = super::sky::pointed_at(up, state.castaway.view.selected);
+        for u in up.iter().take(room) {
+            let ink = if Some(u.satellite) == first {
                 inks.hi
             } else if u.heard_ago_s < 20.0 {
                 Style::default().fg(theme.border_focused)
@@ -95,6 +95,9 @@ impl Panel for CastawayOverheadPanel {
                 u.range_km,
             );
             at(buf, inner, 1, y, &row, ink);
+            if Some(u.satellite) == state.castaway.view.selected {
+                at(buf, inner, 0, y, "▸", inks.hi);
+            }
             y += 1;
         }
         let known = night.satellites_known;

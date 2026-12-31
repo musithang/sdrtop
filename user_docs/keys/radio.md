@@ -1,4 +1,4 @@
-# Keys: Pager, FT8 and ADS-B
+# Keys: Pager, FT8, ADS-B and Castaway
 
 ← [Keyboard shortcuts](../keys.md)
 
@@ -94,6 +94,25 @@ keys go on doing what they do there:
 | `↑` `↓` | Choose an aircraft, down the passes' order: the sky and the map light it, the card shows it. The choice stays on the aircraft when the order changes |
 | `←` `→` | Turn the sky 45° west or east; the panel's title says which way its middle faces |
 | `z` | The map's range: 25, 50, 100, 150, 250 and 400 km to the edge, and round again. The footer shows the one in use |
+
+---
+
+## Castaway
+
+**On [Castaway](../radio-castaway.md)** (Radio › Satellites › Iridium), on
+either of its looks, no focus needed. `↑` `↓` choose a satellite rather than
+step the gain; pick a gain stage with `,` `.` and they move that stage again
+until you let it go. On every other view these keys go on doing what they do
+there:
+
+| Key | On Castaway |
+|-----|--------|
+| `↑` `↓` | Choose a satellite, down OVERHEAD's order: the sky lights it and dashes the way it will go. The choice stays on the satellite when the order changes |
+| `v` | The dome or the panorama: the same sky, two ways of laying it flat |
+| `k` | Keep this sky in `castaway-sky-YYYYMMDD-HHMMSS.csv`, beside the NET exports. Your place is not in it |
+| `c` | Compare with the sky you kept last. Again, the one before that, and after the oldest none. The footer says whether it is on |
+| `u` | Make the place your station (Options, Station). It asks first, and only `y` is a yes |
+| `0` | Forget everything heard and begin again, for when the radio has moved. It asks first too |
 
 ---
 

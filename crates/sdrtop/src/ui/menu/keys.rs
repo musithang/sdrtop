@@ -606,6 +606,47 @@ pub const GLOBAL: &[(&str, &[Binding])] = &[
         ],
     ),
     (
+        "Castaway",
+        &[
+            f(
+                "\u{2191} \u{2193}",
+                None,
+                "on Castaway: choose a satellite down OVERHEAD, and see where it goes; with a gain stage picked (, .) the gain",
+                Footer::Section(&[crate::signal::castaway::SECTION], "satellite"),
+            ),
+            f(
+                "V",
+                Some('v'),
+                "on Castaway: the dome, or the same sky unrolled",
+                Footer::Section(&[crate::signal::castaway::SECTION], "look"),
+            ),
+            f(
+                "K",
+                Some('k'),
+                "on Castaway: keep this sky in a file, to compare another with",
+                Footer::Section(&[crate::signal::castaway::SECTION], "keep"),
+            ),
+            f(
+                "C",
+                Some('c'),
+                "on Castaway: compare with the sky kept last, then with those before it, then with none",
+                Footer::Section(&[crate::signal::castaway::SECTION], "compare"),
+            ),
+            f(
+                "U",
+                Some('u'),
+                "on Castaway: make the place your station; it asks first",
+                Footer::Section(&[crate::signal::castaway::SECTION], "use the place"),
+            ),
+            f(
+                "0",
+                Some('0'),
+                "on Castaway: forget all that was heard and begin again; it asks first",
+                Footer::Section(&[crate::signal::castaway::SECTION], "forget"),
+            ),
+        ],
+    ),
+    (
         "The FT8 views",
         &[
             f(
@@ -964,6 +1005,7 @@ mod tests {
             include_str!("../../app/input/pager.rs"),
             include_str!("../../app/input/paths.rs"),
             include_str!("../../app/input/ft8.rs"),
+            include_str!("../../app/input/castaway.rs"),
             include_str!("../../app/input/watch.rs"),
             include_str!("../../app/input/airband.rs"),
             include_str!("../../app/input/ham.rs"),

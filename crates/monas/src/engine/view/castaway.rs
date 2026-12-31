@@ -17,7 +17,7 @@ use super::pager::Feed;
 use super::{Clock, Group, Reading};
 use crate::engine::testimony::{Staleness, Testimony};
 use crate::geo::ellipsoid::Watcher;
-use crate::signal::castaway::sky::Facing;
+use crate::signal::castaway::sky::{compare, Facing, WAYS};
 use crate::signal::castaway::{Place, Where, PASSES, RING_CHANNEL_HZ};
 use crate::state::castaway::{Answer, Readiness};
 use crate::state::{CastawayState, SdrMetrics};
@@ -159,6 +159,81 @@ pub struct Rising {
     pub bearing_deg: f64,
     /// How high it will get.
     pub top_deg: f64,
+}
+
+/// The least listening a sky is compared from.
+pub const COMPARED_S: f64 = 3.0 * 3600.0;
+
+/// What the shares of one window that never moved differed by at most, over
+/// three days: 34 points between pieces of three hours, 10 between pieces of
+/// twelve. Other satellites pass each time.
+fn doubt(listened_s: f64) -> f64 {
+    if listened_s < 12.0 * 3600.0 {
+        0.35
+    } else {
+        0.11
+    }
+}
+
+/// This sky against one kept before.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Against {
+    /// When the other was kept.
+    pub when: String,
+    /// The share heard each way, now and then, over what both skies know.
+    /// None at all when one is of under [`COMPARED_S`].
+    pub ways: [Option<(f64, f64)>; WAYS],
+    /// What a share may differ by though nothing changed.
+    pub doubt: f64,
+    /// Which way the other faced, and how far off that may be.
+    pub window: Option<(f64, f64)>,
+    pub turned: Turned,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Turned {
+    /// One of the two faces no one way.
+    Unknown,
+    /// No further than the two are unsure of.
+    Unsure,
+    /// Degrees clockwise.
+    By(f64),
+}
+
+/// The comparison asked for, once there is a sky to compare.
+pub fn against(c: &CastawayState) -> Option<Against> {
+    let kept = c.view.against.as_ref()?;
+    let (a, _) = placed(c)?;
+    let strips = a.strips.as_ref()?;
+    let turned = match (a.facing, kept.window) {
+        (
+            Some(Facing::Towards {
+                bearing_deg,
+                within_deg,
+            }),
+            Some((then, within)),
+        ) => {
+            let by = (bearing_deg - then + 180.0).rem_euclid(360.0) - 180.0;
+            if by.abs() > within_deg.hypot(within) {
+                Turned::By(by)
+            } else {
+                Turned::Unsure
+            }
+        }
+        _ => Turned::Unknown,
+    };
+    let shorter = c.listened_s.min(kept.listened_s);
+    Some(Against {
+        when: kept.when.clone(),
+        ways: if shorter < COMPARED_S {
+            [None; WAYS]
+        } else {
+            compare(strips, &kept.strips)
+        },
+        doubt: doubt(shorter),
+        window: kept.window,
+        turned,
+    })
 }
 
 /// The name of a readiness, and what to do about it.

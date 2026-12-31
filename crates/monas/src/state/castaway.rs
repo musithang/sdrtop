@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Instant;
 
-use crate::signal::castaway::sky::{Facing, Way, WAYS};
+use crate::signal::castaway::sky::{Facing, Strips, Way, WAYS};
 use crate::signal::castaway::{Solution, Where};
 
 pub use super::pager::PagerFeed as CastawayFeed;
@@ -71,6 +71,7 @@ pub struct Answer {
     /// Read off the sky once, since a screen asks many times a second.
     pub facing: Option<Facing>,
     pub ways: Option<[Way; WAYS]>,
+    pub strips: Option<Strips>,
 }
 
 impl Answer {
@@ -79,6 +80,7 @@ impl Answer {
         Self {
             facing: sky.map(|s| s.facing()),
             ways: sky.map(|s| s.ways()),
+            strips: sky.map(|s| s.strips()),
             solution,
             t,
             took_s,
@@ -98,8 +100,47 @@ pub struct Said {
 /// Places kept: from there on every other one is let go.
 const SAID_MAX: usize = 256;
 
+/// A sky kept in a file, read back: what was heard each way, and which way
+/// that faced. It holds no place.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Kept {
+    /// The file's name, by which the one before it is found.
+    pub file: String,
+    /// When it was kept, in words.
+    pub when: String,
+    pub listened_s: f64,
+    /// The bearing and how far off it may be, if it had one.
+    pub window: Option<(f64, f64)>,
+    pub strips: Strips,
+}
+
+/// What the listener has chosen on the screen.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CastawayView {
+    /// A satellite, by its number: the list's order changes as they fly.
+    pub selected: Option<u8>,
+    /// The kept sky this one is set against.
+    pub against: Option<Arc<Kept>>,
+}
+
+impl CastawayView {
+    /// The next of `up` or the one before. From one that has set, the first.
+    pub fn step(&mut self, up: &[u8], down: bool) {
+        let at = self.selected.and_then(|s| up.iter().position(|n| *n == s));
+        let to = match at {
+            None => 0,
+            Some(i) if down => (i + 1).min(up.len().saturating_sub(1)),
+            Some(i) => i.saturating_sub(1),
+        };
+        if let Some(n) = up.get(to) {
+            self.selected = Some(*n);
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct CastawayState {
+    pub view: CastawayView,
     pub feed: CastawayFeed,
     pub readiness: Readiness,
     /// Every time here is in seconds since this moment.
@@ -132,6 +173,11 @@ impl CastawayState {
             readiness: self.readiness,
             origin: self.origin,
             night: self.night + 1,
+            // A sky kept is what the next night is for.
+            view: CastawayView {
+                selected: None,
+                against: self.view.against.take(),
+            },
             ..Self::default()
         };
     }
@@ -167,6 +213,21 @@ impl CastawayState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_choice_is_a_satellite_and_not_a_row() {
+        let mut v = CastawayView::default();
+        v.step(&[], true);
+        assert_eq!(v.selected, None);
+        v.step(&[7, 9, 4], true);
+        assert_eq!(v.selected, Some(7));
+        v.step(&[9, 7, 4], true);
+        assert_eq!(v.selected, Some(4));
+        v.step(&[9, 7, 4], true);
+        assert_eq!(v.selected, Some(4));
+        v.step(&[9, 7], false);
+        assert_eq!(v.selected, Some(9), "it has set");
+    }
 
     #[test]
     fn forgetting_leaves_nothing_and_says_so_to_the_worker() {

@@ -23,6 +23,7 @@
 
 mod airband;
 mod bench;
+mod castaway;
 mod core;
 mod ft8;
 mod global;
@@ -308,6 +309,10 @@ pub fn handle_key(
         }
         InputMode::SweepStopInput => {
             text::sweep_range(key, state, false);
+            KeyAction::Continue
+        }
+        InputMode::Question(q) => {
+            castaway::answer(key, state, q);
             KeyAction::Continue
         }
         InputMode::ReferenceAccuracyInput { address } => {

@@ -371,3 +371,68 @@ fn a_day_at_doha_comes_out_where_the_window_was() {
             Facing::Towards { bearing_deg, .. } if (bearing_deg - v[2]).abs() < 10.0));
     }
 }
+
+/// What one sky knows and the other does not is no difference.
+#[test]
+fn a_cell_only_one_sky_knows_is_not_compared() {
+    use super::sky::{compare, Cell, UP, WAYS};
+    let cell = |heard, passes| Cell {
+        there: 10,
+        heard,
+        passes,
+    };
+    let mut now = vec![[cell(5, 3); WAYS]; UP];
+    let mut then = now.clone();
+    assert_eq!(compare(&now, &then), [Some((0.5, 0.5)); WAYS]);
+    // Two passes there, shut: left out. Three passes: in.
+    now[8][2] = cell(0, 2);
+    assert_eq!(compare(&now, &then)[2], Some((0.5, 0.5)));
+    now[8][2] = cell(0, 3);
+    let (a, b) = compare(&now, &then)[2].unwrap();
+    assert!(a < 0.48 && b == 0.5, "{a} {b}");
+    // Too few rows in common, no answer.
+    for row in then.iter_mut().skip(5) {
+        row[4] = cell(9, 1);
+    }
+    assert_eq!(compare(&now, &then)[4], None);
+}
+
+/// How far two skies of one window that did not move differ, by hand from a
+/// recording: `MONAS_CASTAWAY_CALLS`, in pieces of `MONAS_CASTAWAY_PIECE`
+/// hours (12) from hour 24 to 96.
+#[test]
+#[ignore = "needs a recording"]
+fn what_a_still_window_differs_by() {
+    let path = std::env::var("MONAS_CASTAWAY_CALLS").expect("a file of calls");
+    let long = std::env::var("MONAS_CASTAWAY_PIECE").map_or(12.0, |v| v.parse().unwrap());
+    let mut skies = Vec::new();
+    let mut from = 24.0;
+    while from + long <= 96.0 {
+        let (calls, spans) = super::testing::recorded(&path, from, from + long);
+        if let Some(sky) = super::solve(&calls, &spans).sky {
+            skies.push(sky.strips());
+        }
+        from += long;
+    }
+    let mut off = Vec::new();
+    for (i, a) in skies.iter().enumerate() {
+        for b in &skies[i + 1..] {
+            off.extend(
+                super::sky::compare(a, b)
+                    .into_iter()
+                    .flatten()
+                    .map(|(x, y)| (x - y).abs() * 100.0),
+            );
+        }
+    }
+    off.sort_unstable_by(f64::total_cmp);
+    let at = |p: f64| off[((off.len() - 1) as f64 * p) as usize];
+    println!(
+        "{} skies of {long} h, {} ways compared: median {:.1}, 95 % under {:.1}, worst {:.1} points",
+        skies.len(),
+        off.len(),
+        at(0.5),
+        at(0.95),
+        at(1.0)
+    );
+}

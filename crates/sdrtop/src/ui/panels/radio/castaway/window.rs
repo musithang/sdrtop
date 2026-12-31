@@ -8,7 +8,7 @@
 use ratatui::{buffer::Buffer, layout::Rect, Frame};
 
 use super::{at, big, night, not_yet, Inks, Stand};
-use crate::engine::view::castaway::Window;
+use crate::engine::view::castaway::{against, Against, Turned, Window};
 use crate::geo::sphere::compass;
 use crate::ui::panel::{Panel, PanelChrome};
 use crate::ui::widgets::dots::Dots;
@@ -31,7 +31,7 @@ impl Panel for CastawayWindowPanel {
     }
 
     fn min_size(&self) -> (u16, u16) {
-        (40, 8)
+        (40, 6)
     }
 
     fn column_width(&self, body: u16) -> Option<u16> {
@@ -40,6 +40,15 @@ impl Panel for CastawayWindowPanel {
 
     fn column_height(&self, column: u16) -> Option<u16> {
         super::rows(column)
+    }
+
+    fn beside_width(&self, screen: u16) -> Option<u16> {
+        // The panorama says the way itself where there is no room.
+        Some(match self.0 {
+            Stand::Aside => 46,
+            Stand::Under if screen >= 140 => 44,
+            Stand::Under => 0,
+        })
     }
 
     fn shown_on(&self, screen: Rect) -> bool {
@@ -94,8 +103,15 @@ impl Panel for CastawayWindowPanel {
                         at(buf, area, 1, 2, "no side is shut", inks.value);
                     }
                 }
-                at(buf, area, 1, 5, "from what came in,", inks.quiet);
-                at(buf, area, 1, 6, "no compass", inks.quiet);
+                let (lines, ink) = match against(&state.castaway) {
+                    Some(a) => (since(&a), inks.value),
+                    None => (
+                        ["from what came in,".into(), "no compass".into()],
+                        inks.quiet,
+                    ),
+                };
+                at(buf, area, 1, 5, &lines[0], inks.quiet);
+                at(buf, area, 1, 6, &lines[1], ink);
                 at(buf, area, 1, 8, "rose: share heard", inks.quiet);
             }
         }
@@ -104,6 +120,21 @@ impl Panel for CastawayWindowPanel {
             rose(buf, inner, state, bearing, theme);
         }
     }
+}
+
+/// The kept sky's way, and whether it has turned since.
+fn since(a: &Against) -> [String; 2] {
+    let was = match a.window {
+        Some((b, within)) => format!("was {b:.0}° {} ± {within:.0}°", compass(b)),
+        None => "had no one way then".into(),
+    };
+    let turned = match a.turned {
+        Turned::Unknown => "not to be compared".into(),
+        Turned::Unsure => "no turn to be sure of".into(),
+        Turned::By(d) if d > 0.0 => format!("turned {d:.0}° clockwise"),
+        Turned::By(d) => format!("{:.0}° anticlockwise", -d),
+    };
+    [was, turned]
 }
 
 /// The window in a few words.

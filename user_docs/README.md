@@ -86,6 +86,7 @@ door, and its pages are [further down](#monas-the-engine).
 | [FT8](radio-ft8.md) | The world's FT8 stations on a map around you, and the clock as the stations judge it |
 | [The FT8 Lab](radio-ft8-lab.md) | One transmission tone by tone, the band's reach over the hour, your own station |
 | [The sky](radio-adsb.md) | ADS-B: the aircraft overhead drawn where to look for them, and when each comes closest to you |
+| [Castaway](radio-castaway.md) | Iridium: a radio that knows nothing works out where it is, and which way your window looks, from the satellites alone |
 
 ## NET: the 2.4 GHz band
 

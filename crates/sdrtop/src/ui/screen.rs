@@ -283,6 +283,21 @@ pub enum InputMode {
     ReferenceAccuracyInput {
         address: [u8; 6],
     },
+    /// Nothing is typed: a yes is waited for.
+    Question(Question),
+}
+
+/// What is done only after a yes, with all it will do as it was asked.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Question {
+    /// Castaway lets go of all it heard.
+    ForgetNight,
+    /// Castaway's place becomes the station's.
+    TakePlace {
+        latitude_deg: f64,
+        longitude_deg: f64,
+        within_km: f64,
+    },
 }
 
 #[derive(Clone)]

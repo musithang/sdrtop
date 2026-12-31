@@ -119,6 +119,32 @@ pub struct Sky {
     listened_s: f64,
 }
 
+/// The sky by the eight ways, [`UP`] rows from the horizon up: coarse enough
+/// for several passes to cross each cell in a few hours.
+pub type Strips = Vec<[Cell; WAYS]>;
+
+/// Rows two skies must both know of a way before it is compared.
+const SHARED: usize = 3;
+
+/// The share heard each way in two skies, over the rows three passes crossed
+/// in both and no other: a row only one of them knows would read as a change.
+/// Every such row weighs the same, for the passes fall otherwise each time.
+pub fn compare(now: &Strips, then: &Strips) -> [Option<(f64, f64)>; WAYS] {
+    std::array::from_fn(|w| {
+        let share = |c: &Cell| f64::from(c.heard) / f64::from(c.there.max(1));
+        let both: Vec<(f64, f64)> = ROWS
+            .filter_map(|r| Some((&now.get(r)?[w], &then.get(r)?[w])))
+            .filter(|(a, b)| a.passes.min(b.passes) as usize >= EDGE)
+            .map(|(a, b)| (share(a), share(b)))
+            .collect();
+        let n = both.len() as f64;
+        (both.len() >= SHARED).then(|| {
+            let sum = both.iter().fold((0.0, 0.0), |s, x| (s.0 + x.0, s.1 + x.1));
+            (sum.0 / n, sum.1 / n)
+        })
+    })
+}
+
 type Rows = Vec<[Cell; ACROSS]>;
 
 fn empty() -> Rows {
@@ -223,11 +249,13 @@ impl Sky {
         }
     }
 
-    /// What is heard each way, and from how high.
-    pub fn ways(&self) -> [Way; WAYS] {
+    /// The sky by the eight ways.
+    pub fn strips(&self) -> Strips {
         let wide = 360.0 / WAYS as f64;
         let mut all = vec![[Cell::default(); WAYS]; UP];
-        let mut passes: Vec<[Vec<(u8, u32)>; WAYS]> = vec![Default::default(); UP];
+        // The pass that last crossed each, so it counts once: trails come by
+        // satellite and pass.
+        let mut last = vec![[None; WAYS]; UP];
         for trail in &self.trails {
             let which = (trail.satellite, trail.pass);
             for p in &trail.points {
@@ -235,12 +263,18 @@ impl Sky {
                 let row = ((f64::from(p.elevation_deg) / HIGH) as usize).min(UP - 1);
                 all[row][way].there += 1;
                 all[row][way].heard += u32::from(p.heard);
-                // Trails come by satellite and pass, so a pass seen is last.
-                if passes[row][way].last() != Some(&which) {
-                    passes[row][way].push(which);
+                if last[row][way] != Some(which) {
+                    last[row][way] = Some(which);
+                    all[row][way].passes += 1;
                 }
             }
         }
+        all
+    }
+
+    /// What is heard each way, and from how high.
+    pub fn ways(&self) -> [Way; WAYS] {
+        let all = self.strips();
         std::array::from_fn(|w| {
             let (there, heard) = all[ROWS]
                 .iter()
@@ -250,7 +284,8 @@ impl Sky {
                 // The lowest row is the ground's.
                 half_from_deg: (1..UP - 10)
                     .find(|r| {
-                        passes[*r][w].len() >= EDGE && all[*r][w].heard * 2 >= all[*r][w].there
+                        all[*r][w].passes as usize >= EDGE
+                            && all[*r][w].heard * 2 >= all[*r][w].there
                     })
                     .map(|r| r as f64 * HIGH),
             }

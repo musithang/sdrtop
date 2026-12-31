@@ -1,0 +1,21 @@
+# Castaway's second look: the same sky unrolled, the way the window faces in
+# the middle, and the questions in a row under it. V goes from one to the
+# other.
+section = "castaway"
+slot    = 2
+title   = "Panorama"
+blurb   = "the same sky unrolled, the window's way in the middle"
+about   = "Castaway's sky as one would turn round to look at it: the horizon along the foot, straight up along the top. Low in the sky, where the houses are, this look has the more room. The answers are the same."
+
+panels = [
+    { name = "header_slim",           position = "top", height = 4 },
+    { name = "castaway_panorama",     position = "body" },
+    { name = "castaway_place",        position = "bottom", height = 12 },
+    { name = "castaway_when",         position = "bottom" },
+    { name = "castaway_ways",         position = "bottom" },
+    { name = "castaway_ways_under",   position = "bottom" },
+    { name = "castaway_window",       position = "bottom" },
+    { name = "castaway_window_under", position = "bottom" },
+    { name = "castaway_crystal",      position = "bottom" },
+    { name = "footer",                position = "bottom" },
+]

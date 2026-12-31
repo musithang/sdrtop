@@ -580,7 +580,7 @@ pub trait Panel: Send + Sync {
         None
     }
 
-    /// The columns this top panel takes beside the top panel before it, at
+    /// The columns this top or bottom panel takes beside the one before it, at
     /// the right of that panel's row, on a screen `screen` columns wide;
     /// `Some(0)` gives the place up, and the panel is not drawn. `None`, the
     /// default, stands on a row of its own.

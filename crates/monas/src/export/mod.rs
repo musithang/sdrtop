@@ -16,6 +16,7 @@
 
 pub mod ble;
 pub mod bt;
+pub mod castaway;
 pub mod census;
 pub mod destination;
 pub mod fer;
@@ -215,6 +216,30 @@ pub fn ft8_section(
         ft8::HEADER,
         ft8::rows(state),
         ft8::note(state),
+    )
+}
+
+/// Keep Castaway's sky, to set another against. Without one there is no
+/// file: an empty sky is nothing to compare with.
+pub fn castaway_sky(
+    state: &SdrMetrics,
+    dir: &std::path::Path,
+    unix_secs: i64,
+    writer: &str,
+) -> Result<Written, String> {
+    let rows = castaway::rows(state);
+    if rows.is_empty() {
+        return Err("there is no sky to keep before there is a place".into());
+    }
+    one(
+        state,
+        dir,
+        unix_secs,
+        writer,
+        castaway::STEM,
+        castaway::HEADER,
+        rows,
+        castaway::note(state),
     )
 }
 

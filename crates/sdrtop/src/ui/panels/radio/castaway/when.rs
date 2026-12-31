@@ -24,6 +24,11 @@ impl Panel for CastawayWhenPanel {
         (24, 6)
     }
 
+    fn beside_width(&self, screen: u16) -> Option<u16> {
+        // The first to give way.
+        Some(if screen >= super::WIDE + 30 { 24 } else { 0 })
+    }
+
     fn shown_on(&self, screen: Rect) -> bool {
         screen.width >= super::WIDE
     }

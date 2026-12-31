@@ -1,0 +1,165 @@
+# Castaway · Radio › Satellites › Iridium
+
+← [User guide](README.md)
+
+Put a radio on a desert island, or on my windowsill. It has no GPS, no
+internet, no list of satellites, and nobody has told it where it is. How much
+can it find out by listening?
+
+Quite a lot, it turns out. Iridium's 66 satellites call to everybody, all the
+time, and each call says which satellite it is and where. A satellite flying
+towards you sounds a little high and one flying away a little low, exactly as
+an ambulance does. From how that pitch bends, this screen works out **where
+the radio is**, **how far off its crystal is**, **which way the window looks**
+and **how much of the sky is in the way**.
+
+> **Not yet tried on a live antenna.** I do not own one for this band yet, so
+> everything here was built and measured on [somebody else's
+> recording](#how-it-was-checked) and on made-up signals. If you try it off
+> the air, you are the first, and I would very much like to hear how it went.
+
+![Castaway after two hours](pics/castaway/dome.png)
+
+*The dome after two hours. The calls are real, received in Doha, Qatar; the
+radio named in the header is only the test's. Data: G. Oligeri and S.
+Sciancalepore, [Physical layer data acquisition of IRIDIUM satellites
+broadcast messages](https://doi.org/10.17632/xcxspv8c2r.2), CC BY 4.0.*
+
+## Before you listen
+
+**The aerial matters more than the radio.** The calls are at 1626 MHz, so you
+want an antenna made for that, an Iridium or a wide L-band patch, where it sees some
+sky. Out of a window will do, and is in fact the point. Many GPS antennas
+have a filter that removes exactly this. A whip meant for FM will most likely
+hear nothing, and after ten silent minutes the screen says so.
+
+**The radio** has to give IQ samples, reach 1626.27 MHz and run at 1 MS/s or
+more. One that cannot is refused on the menu, with the reason. Some RTL-SDR
+sticks give up a little below this frequency when they get warm.
+
+**What is read and what is not.** Only the ring call's own announcement:
+satellite, beam, place. A ring call goes on with the numbers of the phones being
+called, and that part is not even demodulated, let alone shown. Nobody's messages
+are decoded either. Check your own country's rules on receiving
+all the same.
+
+## Getting there
+
+Open the menu, choose **Radio**, then **Satellites › Iridium**. Arriving tunes
+the radio just beside the ring channel; start RX with `Space`, and go and
+make a coffee. It takes three passes of satellites, about a quarter of an hour,
+before there is a place.
+
+Going to another screen does not lose the night: what was heard is kept, up to
+the last 48 hours, and goes on when you come back. Quitting does lose it.
+
+## The first minutes
+
+There is no sky yet, because where to look depends on where you are, and that
+is the question. So the calls are drawn as they come: how far each is off the
+channel, against time. Each satellite makes a falling curve. The steeper it
+falls, the nearer it passes.
+
+WHERE meanwhile says which beam of which satellite was heard, and so which few hundred
+kilometres of the Earth you are in. For a castaway that is already something.
+
+## The sky
+
+Then the dome. The middle is straight up, the rim is the horizon, north is up
+and **east is on the right**, as on a map. Every pass is a thread:
+
+- **bright** where it was heard in the last two hours, quieter before that;
+- **grey** where the satellite was there and nothing came;
+- **dark** where nobody has flown yet, which says nothing about that part of the sky.
+
+The house in the way is never drawn. You see it as the bite it takes out of
+the threads. `◆` is a satellite heard just now, `◇` one that is up and silent.
+`↑` `↓` choose one, and the way it will go is dashed until it sets.
+
+`v` unrolls the same sky into a panorama, the horizon along the foot and your
+window's way in the middle. It has more room low down, where the houses are.
+
+![The panorama after twelve hours](pics/castaway/panorama.png)
+
+*The same recording after twelve hours, as the panorama.*
+
+## The questions
+
+**WHERE.** The place, and how far off it may be. It never says less than 2 km,
+because that is as far as I could show it to be right. The ring beside it is
+that distance, and the dots are the places it said before, so you can see
+whether it has made up its mind.
+
+**CRYSTAL.** How far off your radio's frequency is, in ppm, and how it moved by
+the hour. The motion of a satellite and a wrong crystal shift a call alike,
+which is why this comes together with the place and never before it.
+
+**WINDOW.** Which way the antenna sees, with no compass. It waits until
+satellites have passed on every side, since a side nobody flew past is not a
+side that is shut. On an open roof it says `all round`.
+
+**IN THE WAY.** How much was heard in each of eight directions, and how high a
+satellite must be before at least half of it comes in. What stands there is
+not known: a house, a hill and your own wall are the same silence.
+
+**OVERHEAD NOW.** The satellites that are up, and the next to rise, from orbits worked
+out of their own calls. One it has not heard yet it cannot foretell, and it
+says so until it knows all 66.
+
+**WHEN.** Not from here. The ring channel carries no time. The computer has a
+clock, but asking it would be cheating.
+
+On a smaller terminal some of these give way. The place and the window are told
+at every size.
+
+## Keeping a sky, and comparing
+
+Move the antenna and you want to know whether it helped. `k` keeps the sky in
+a small file. Then move the antenna, press `0` to begin again, wait, and press
+`c`: IN THE WAY shows what changed in each direction, and WINDOW whether it
+turned.
+
+**Most small changes are chance**, because other satellites pass each night. I
+compared the recording with itself, a window that never moved: two pieces of
+three hours differed by up to 34 points in some direction, two of twelve by up
+to 10. So only a larger change is lit, the panel says how much may be chance,
+and under three hours it does not compare at all.
+
+The file holds counts by direction and height, and no place. How thickly the
+satellites cross does hint at your latitude, if someone cares enough to work it out.
+
+## Your place stays yours
+
+It is not written to the log, and not to the kept skies. It is only on the
+screen, and in `GET /v1/castaway` if you run [monasd](monas/monasd.md)
+([the API](api.md)). `u` makes it your station, for FT8 and ADS-B to measure from,
+after asking.
+
+## How it was checked
+
+The recording holds two months of ring calls from Doha, received with an antenna
+out of a window that faces 220°. Its publishers give the place and the window, so there is
+something to be wrong against. I tuned the method on two of its days, froze it, and then ran it
+on six days it had not seen:
+
+| Listening | Off by, usually | Off by, worst |
+|---|---|---|
+| a whole day (6 of them) | 0.09 km | 0.13 km |
+| 6 hours (24 pieces) | 0.42 km | 0.96 km |
+| 1 hour (72) | 0.72 km | 1.30 km |
+| 20 minutes (48; three gave no place) | 0.80 km | 2.61 km |
+
+The window came out between 211° and 217° against the 220° given. The first try
+was 3 to 4 km off for whole days, until the calls themselves showed that the
+orbits are not circles.
+
+**What this does not show.** It is one window, in one city, in 2020, and
+another receiver had already picked those calls out of the air. Mine has read
+20 000 of them from their recorded symbols without a mistake, but finding them in
+the noise it has only done on signals I made. The error at another latitude,
+or high in the mountains, is not known: the screen takes you to be at sea level.
+
+## Keys
+
+`↑` `↓` satellite, `v` look, `k` keep, `c` compare, `u` use the place, `0`
+forget. The whole list is in [the keyboard guide](keys/radio.md#castaway).

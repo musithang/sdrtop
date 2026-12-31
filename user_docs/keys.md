@@ -15,7 +15,7 @@ which was complete, correct, and about as pleasant to search as a phone book.
 | on the spectrum, the waterfall or the Command Rail | [Spectrum and waterfall](keys/spectrum.md) |
 | at a lab bench | [Lab panels](keys/lab.md) |
 | under Bluetooth or Wi-Fi | [NET](keys/net.md) |
-| on the pager, FT8 or the ADS-B sky | [Pager, FT8 and ADS-B](keys/radio.md) |
+| on the pager, FT8, the ADS-B sky or Castaway | [Pager, FT8, ADS-B and Castaway](keys/radio.md) |
 | listening to something | [Listen](listen.md), where each screen has its keys on its own page |
 
 ---

@@ -10,6 +10,11 @@
 //! says nothing of what is there. So what stands in the way is seen as the
 //! ground it takes from the threads, and never drawn as a thing.
 //!
+//! **The panorama is the same sky unrolled** ([`Shape`]): the horizon along the
+//! foot, straight up along the whole of the top, the window's way in the
+//! middle. The dome keeps shapes true; this has more room low down, where
+//! what stands in the way is.
+//!
 //! **Before there is a place there is no sky**: where to look follows from
 //! where one is. Until then the calls are drawn as they came, how far each
 //! was off the channel against when, a satellite's a curve that falls as it
@@ -26,7 +31,7 @@ use ratatui::{
 };
 
 use super::{at, long, night, not_listening, now, Inks};
-use crate::engine::view::castaway::{Night, Up};
+use crate::engine::view::castaway::{Night, Up, Window};
 use crate::geo::ellipsoid::Watcher;
 use crate::geo::sphere::compass;
 use crate::signal::castaway::sky::Trail;
@@ -39,7 +44,16 @@ use crate::ui::widgets::dots::{picture, Dots, Mark};
 /// there are five hundred of them.
 #[derive(Default)]
 pub struct CastawaySkyPanel {
+    shape: Shape,
     drawn: Mutex<Option<Drawn>>,
+}
+
+/// How the sky is laid flat.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Shape {
+    #[default]
+    Dome,
+    Panorama,
 }
 
 /// The threads of an answer, and what they were drawn for.
@@ -52,10 +66,18 @@ struct Drawn {
 }
 
 impl CastawaySkyPanel {
+    pub fn new(shape: Shape) -> Self {
+        Self {
+            shape,
+            ..Self::default()
+        }
+    }
+
     fn threads(
         &self,
         answer: &Arc<Answer>,
         area: Rect,
+        look: Look,
         grain: Option<(f64, f64)>,
         theme: &crate::Theme,
     ) -> Arc<Dots> {
@@ -73,18 +95,17 @@ impl CastawaySkyPanel {
         }) {
             return Arc::clone(&d.dots);
         }
-        let dome = Dome::within(area);
         let mut dots = Dots::parted(area.width.into(), area.height.into()).fine(grain);
         if let Some(sky) = &answer.solution.sky {
-            threads(&mut dots, dome, &sky.trails, answer.t, theme);
+            threads(&mut dots, look, &sky.trails, answer.t, theme);
         }
         for (elevation, c) in [
             (0.0, theme.label),
             (30.0, theme.map_grid),
             (60.0, theme.map_grid),
         ] {
-            let ring = (0..=180).map(|k| dome.xy(f64::from(k) * 2.0, elevation));
-            dots.curve(ring, Some((1, 2)), P_GRID, c);
+            let ring = (0..=180).map(|k| look.xy(f64::from(k) * 2.0, elevation));
+            curve(&mut dots, look, ring, Some((1, 2)), P_GRID, c);
         }
         let dots = Arc::new(dots);
         *drawn = Some(Drawn {
@@ -102,6 +123,8 @@ impl CastawaySkyPanel {
 const LATELY_S: f64 = 20.0;
 /// The way flown lately is dotted.
 const WAY_S: f64 = 300.0;
+/// No pass is longer.
+const AHEAD_S: f64 = 1200.0;
 /// The least stretch of time the calls are drawn over.
 const SPAN_S: f64 = 900.0;
 /// A thread is bright for this long.
@@ -121,7 +144,10 @@ const P_MARK: u8 = 6;
 
 impl Panel for CastawaySkyPanel {
     fn name(&self) -> &'static str {
-        "castaway_sky"
+        match self.shape {
+            Shape::Dome => "castaway_sky",
+            Shape::Panorama => "castaway_panorama",
+        }
     }
 
     fn reads_spectrum(&self) -> bool {
@@ -129,7 +155,10 @@ impl Panel for CastawaySkyPanel {
     }
 
     fn min_size(&self) -> (u16, u16) {
-        (40, 14)
+        match self.shape {
+            Shape::Dome => (40, 14),
+            Shape::Panorama => (40, 10),
+        }
     }
 
     fn column_width(&self, body: u16) -> Option<u16> {
@@ -184,7 +213,7 @@ impl Panel for CastawaySkyPanel {
             (inner, None)
         };
         if night.place.value().is_some() {
-            dome(self, buf, sky, state, &night, theme);
+            draw(self, buf, sky, state, &night, theme);
         } else if state.castaway.calls > 0 {
             ladder(buf, sky, state, theme);
         } else {
@@ -255,9 +284,73 @@ impl Dome {
     }
 }
 
+/// The sky unrolled, in dots.
+#[derive(Clone, Copy)]
+pub(super) struct Flat {
+    /// The bearing in the middle.
+    middle_deg: f64,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+}
+
+impl Flat {
+    /// Over `area` but for the degrees at its left, the ways and the legend
+    /// under it and a row above for the window's.
+    fn within(area: Rect, window: Option<f64>) -> Self {
+        // To the nearest fifteen, so that it does not creep with every answer.
+        let middle_deg = (window.unwrap_or(180.0) / 15.0).round() * 15.0;
+        Self {
+            middle_deg,
+            x: 10.0,
+            y: 4.0,
+            w: f64::from(area.width) * 2.0 - 13.0,
+            h: f64::from(area.height.saturating_sub(3)) * 4.0 - 1.0,
+        }
+    }
+
+    pub(super) fn xy(&self, bearing_deg: f64, elevation_deg: f64) -> (f64, f64) {
+        let across = (bearing_deg - self.middle_deg + 180.0).rem_euclid(360.0) / 360.0;
+        (
+            self.x + across * self.w,
+            self.y + (90.0 - elevation_deg) / 90.0 * self.h,
+        )
+    }
+}
+
+/// A [`Shape`] fitted to a place on the screen.
+#[derive(Clone, Copy)]
+pub(super) enum Look {
+    Dome(Dome),
+    Flat(Flat),
+}
+
+impl Look {
+    fn within(shape: Shape, area: Rect, window: Option<f64>) -> Self {
+        match shape {
+            Shape::Dome => Look::Dome(Dome::within(area)),
+            Shape::Panorama => Look::Flat(Flat::within(area, window)),
+        }
+    }
+
+    fn xy(&self, bearing_deg: f64, elevation_deg: f64) -> (f64, f64) {
+        match self {
+            Look::Dome(d) => d.xy(bearing_deg, elevation_deg),
+            Look::Flat(f) => f.xy(bearing_deg, elevation_deg),
+        }
+    }
+
+    /// Whether the way between two neighbours leaves by one edge and comes in
+    /// by the other.
+    fn parts(&self, a: (f64, f64), b: (f64, f64)) -> bool {
+        matches!(self, Look::Flat(f) if (a.0 - b.0).abs() > f.w / 2.0)
+    }
+}
+
 /// The threads: each trail in the runs it was heard in and was not. A run
 /// takes the next one's first point too, so the thread is whole.
-fn threads(dots: &mut Dots, dome: Dome, trails: &[Trail], t: f64, theme: &crate::Theme) {
+fn threads(dots: &mut Dots, look: Look, trails: &[Trail], t: f64, theme: &crate::Theme) {
     for trail in trails {
         let mut from = 0;
         while from < trail.points.len() {
@@ -269,19 +362,128 @@ fn threads(dots: &mut Dots, dome: Dome, trails: &[Trail], t: f64, theme: &crate:
             let to = (from + run + 1).min(trail.points.len());
             let points = trail.points[from..to]
                 .iter()
-                .map(|p| dome.xy(p.bearing_deg.into(), p.elevation_deg.into()));
+                .map(|p| look.xy(p.bearing_deg.into(), p.elevation_deg.into()));
             let (p, c) = match heard {
                 false => (P_MISSED, theme.border_dim),
                 true if t - trail.points[from].t < BRIGHT_S => (P_HEARD, theme.border_accent),
                 true => (P_BEFORE, theme.border_default),
             };
-            dots.curve(points, None, p, c);
+            curve(dots, look, points, None, p, c);
             from += run;
         }
     }
 }
 
-fn dome(
+/// The cell of `area` a dot is in.
+fn cell(area: Rect, (x, y): (f64, f64)) -> (i32, i32) {
+    (
+        i32::from(area.x) + (x / 2.0).floor() as i32,
+        i32::from(area.y) + (y / 4.0).floor() as i32,
+    )
+}
+
+const WAYS: [&str; 8] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+
+/// The names round the dome.
+fn around(
+    buf: &mut Buffer,
+    area: Rect,
+    taken: &mut Taken,
+    dome: Dome,
+    window: Option<f64>,
+    inks: &Inks,
+) {
+    let cell = |xy| cell(area, xy);
+    for (k, name) in WAYS.into_iter().enumerate() {
+        let (x, y) = cell(dome.xy(k as f64 * 45.0, -5.5));
+        let x = x - i32::from(k >= 5) * (name.len() as i32 - 1);
+        write(buf, area, taken, (x, y), name, inks.strong);
+    }
+    for e in [30.0, 60.0] {
+        let (x, y) = cell(dome.xy(0.0, e));
+        write(buf, area, taken, (x + 1, y), &format!("{e}°"), inks.quiet);
+    }
+    if let Some(b) = window {
+        let (x, y) = cell(dome.xy(b, -14.0));
+        let text = format!("{b:.0}°");
+        let left = (180.0..360.0).contains(&b);
+        let x = if left {
+            x - text.chars().count() as i32
+        } else {
+            x + 1
+        };
+        let y = y.min(i32::from(area.bottom()) - 1);
+        write(buf, area, taken, (x, y), &text, inks.hi);
+    }
+}
+
+/// The names along the panorama's foot and up its side.
+fn along(
+    buf: &mut Buffer,
+    area: Rect,
+    taken: &mut Taken,
+    flat: Flat,
+    window: Option<&Window>,
+    inks: &Inks,
+) {
+    // The ways first, then the degrees between them where there is room.
+    let foot = cell(area, (0.0, flat.y + flat.h)).1 + 1;
+    let step = if area.width >= 120 { 15 } else { 45 };
+    let turns = (0..360).step_by(45).chain((0..360).step_by(step));
+    for deg in turns {
+        let (x, _) = cell(area, flat.xy(f64::from(deg), 0.0));
+        let (name, ink) = if deg % 45 == 0 {
+            (WAYS[deg as usize / 45].to_string(), inks.strong)
+        } else {
+            (format!("{deg}°"), inks.quiet)
+        };
+        let n = name.chars().count();
+        let x = x - (n as i32 - 1) / 2;
+        if taken.free(x - 1, foot, n + 2) {
+            write(buf, area, taken, (x, foot), &name, ink);
+        }
+    }
+    for e in [0.0, 30.0, 60.0, 90.0] {
+        let y = cell(area, (0.0, flat.xy(0.0, e).1)).1;
+        let x = i32::from(area.x);
+        write(buf, area, taken, (x, y), &format!("{e:3.0}°"), inks.quiet);
+    }
+    if let Some((w, b)) = window.and_then(|w| Some((w, w.bearing_deg?))) {
+        let text = super::window::said(w);
+        let (x, _) = cell(area, flat.xy(b, 90.0));
+        let x = x - text.chars().count() as i32 / 2;
+        write(buf, area, taken, (x, i32::from(area.y)), &text, inks.hi);
+    }
+}
+
+/// The satellite in the first ink: the chosen one while it is up, else the
+/// highest that is heard.
+pub(super) fn pointed_at(up: &[Up], chosen: Option<u8>) -> Option<u8> {
+    let chosen = up.iter().find(|u| Some(u.satellite) == chosen);
+    let heard = || up.iter().find(|u| u.heard_ago_s < LATELY_S);
+    chosen.or_else(heard).map(|u| u.satellite)
+}
+
+/// A line across the sky, not drawn across the edge it leaves by.
+fn curve(
+    dots: &mut Dots,
+    look: Look,
+    points: impl Iterator<Item = (f64, f64)>,
+    dash: Option<(usize, usize)>,
+    p: u8,
+    c: Color,
+) {
+    let mut run: Vec<(f64, f64)> = Vec::new();
+    for xy in points {
+        if run.last().is_some_and(|l| look.parts(*l, xy)) {
+            dots.curve(run.drain(..), dash, p, c);
+        }
+        run.push(xy);
+    }
+    dots.curve(run, dash, p, c);
+}
+
+fn draw(
     panel: &CastawaySkyPanel,
     buf: &mut Buffer,
     area: Rect,
@@ -295,21 +497,18 @@ fn dome(
     };
     let canvas = state.canvas();
     let t = state.castaway.time(now()).unwrap_or(0.0);
-    let dome = Dome::within(area);
+    let window = night.window.value().and_then(|w| w.bearing_deg);
+    let look = Look::within(panel.shape, area, window);
     let grain = canvas.and_then(|c| c.grain(area));
-    let under = panel.threads(answer, area, grain, theme);
+    let under = panel.threads(answer, area, look, grain, theme);
     let mut dots = Dots::parted(area.width.into(), area.height.into()).fine(grain);
 
     let mut taken = Taken::new(area);
-    let cell = |(x, y): (f64, f64)| {
-        (
-            i32::from(area.x) + (x / 2.0).floor() as i32,
-            i32::from(area.y) + (y / 4.0).floor() as i32,
-        )
-    };
+    let cell = |xy| cell(area, xy);
     let up: &[Up] = night.overhead.value().map_or(&[], |v| v);
     let lately = |u: &Up| u.heard_ago_s < LATELY_S;
-    let first = up.iter().find(|u| lately(u)).map(|u| u.satellite);
+    let chosen = state.castaway.view.selected;
+    let first = pointed_at(up, chosen);
     let place = night.place.value().expect("asked before");
     let watcher = Watcher::new((place.latitude_deg, place.longitude_deg));
     let ink = |u: &Up| {
@@ -327,24 +526,30 @@ fn dome(
         } else {
             Mark::Hollow
         };
-        let here = dome.xy(u.bearing_deg, u.elevation_deg);
+        let here = look.xy(u.bearing_deg, u.elevation_deg);
         if let Some(orbit) = answer.solution.orbits.get(&u.satellite) {
             let way = (0..=(WAY_S / 10.0) as usize)
                 .map(|i| watcher.look(orbit.at(t - i as f64 * 10.0)))
                 .take_while(|l| l.elevation_deg > 0.0)
-                .map(|l| dome.xy(l.bearing_deg, l.elevation_deg));
-            dots.curve(way, Some((1, 2)), P_WAY, ink(u));
+                .map(|l| look.xy(l.bearing_deg, l.elevation_deg));
+            curve(&mut dots, look, way, Some((1, 2)), P_WAY, ink(u));
+            // And on, for the chosen one, until it sets.
+            if Some(u.satellite) == chosen {
+                let ahead = (1..=(AHEAD_S / 10.0) as usize)
+                    .map(|i| watcher.look(orbit.at(t + i as f64 * 10.0)))
+                    .take_while(|l| l.elevation_deg > 0.0)
+                    .map(|l| look.xy(l.bearing_deg, l.elevation_deg));
+                curve(&mut dots, look, ahead, Some((3, 3)), P_WAY, ink(u));
+            }
         }
         dots.mark(here, mark, P_MARK, ink(u));
     }
-    let window = night.window.value().and_then(|w| w.bearing_deg);
     if let Some(b) = window {
-        dots.curve(
-            [dome.xy(b, 0.0), dome.xy(b, -7.0)],
-            None,
-            P_MARK,
-            theme.value_hi,
-        );
+        let (line, dash) = match look {
+            Look::Dome(d) => ([d.xy(b, 0.0), d.xy(b, -7.0)], None),
+            Look::Flat(f) => ([f.xy(b, 0.0), f.xy(b, 90.0)], Some((2, 2))),
+        };
+        dots.curve(line, dash, P_MARK, theme.value_hi);
     }
     let pictured = picture(&[&under, &dots], buf, area, canvas, |_| {});
     if !pictured {
@@ -352,42 +557,22 @@ fn dome(
         dots.render(buf, area);
     }
 
-    for (k, name) in ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
-        .into_iter()
-        .enumerate()
-    {
-        let (x, y) = cell(dome.xy(k as f64 * 45.0, -5.5));
-        let x = x - i32::from(k >= 5) * (name.len() as i32 - 1);
-        write(buf, area, &mut taken, (x, y), name, inks.strong);
+    match look {
+        Look::Dome(dome) => around(buf, area, &mut taken, dome, window, &inks),
+        Look::Flat(flat) => along(buf, area, &mut taken, flat, night.window.value(), &inks),
     }
-    for e in [30.0, 60.0] {
-        let (x, y) = cell(dome.xy(0.0, e));
-        write(
-            buf,
-            area,
-            &mut taken,
-            (x + 1, y),
-            &format!("{e}°"),
-            inks.quiet,
-        );
-    }
-    if let Some(b) = window {
-        let (x, y) = cell(dome.xy(b, -14.0));
-        let text = format!("{b:.0}°");
-        let left = (180.0..360.0).contains(&b);
-        let x = if left {
-            x - text.chars().count() as i32
-        } else {
-            x + 1
-        };
-        let y = y.min(i32::from(area.bottom()) - 1);
-        write(buf, area, &mut taken, (x, y), &text, inks.hi);
-    }
-    legend(buf, area, &mut taken, theme);
+    legend(
+        buf,
+        area,
+        &mut taken,
+        look,
+        chosen.filter(|c| first == Some(*c)),
+        theme,
+    );
 
     // Every mark before any name, so that no name covers one.
     for u in up {
-        let (x, y) = cell(dome.xy(u.bearing_deg, u.elevation_deg));
+        let (x, y) = cell(look.xy(u.bearing_deg, u.elevation_deg));
         if !pictured && x >= 0 && y >= 0 {
             let ch = if lately(u) { "◆" } else { "◇" };
             put(
@@ -408,7 +593,7 @@ fn dome(
         } else {
             format!("{:.0}° not heard", u.elevation_deg)
         };
-        let (x, y) = cell(dome.xy(u.bearing_deg, u.elevation_deg));
+        let (x, y) = cell(look.xy(u.bearing_deg, u.elevation_deg));
         let n = name.chars().count().max(info.chars().count());
         let right = x + 2;
         let left = x - 1 - n as i32;
@@ -448,21 +633,55 @@ fn write(
 }
 
 /// What the threads are, in the corners the dome leaves.
-fn legend(buf: &mut Buffer, area: Rect, taken: &mut Taken, theme: &crate::Theme) {
+fn legend(
+    buf: &mut Buffer,
+    area: Rect,
+    taken: &mut Taken,
+    look: Look,
+    chosen: Option<u8>,
+    theme: &crate::Theme,
+) {
     let quiet = Style::default().fg(theme.label);
-    let (x, y) = (i32::from(area.x) + 1, i32::from(area.bottom()));
-    for (row, c, text) in [
-        (y - 3, theme.border_accent, "heard, last 2 h"),
-        (y - 2, theme.border_default, "heard before"),
-        (y - 1, theme.border_dim, "there, not heard"),
-    ] {
-        write(buf, area, taken, (x, row), "⠒⠒⠒", Style::default().fg(c));
-        write(buf, area, taken, (x + 4, row), text, quiet);
+    let keys = [
+        (theme.border_accent, "heard, last 2 h"),
+        (theme.border_default, "heard before"),
+        (theme.border_dim, "there, not heard"),
+    ];
+    let (left, foot) = (i32::from(area.x) + 1, i32::from(area.bottom()) - 1);
+    // Down the corner the dome leaves, or along the panorama's last row.
+    let mut x = left + 4;
+    for (i, (c, text)) in (0..).zip(keys) {
+        let (x, y) = match look {
+            Look::Dome(_) => (left, foot - 2 + i),
+            Look::Flat(_) => {
+                let here = x;
+                x += text.len() as i32 + 7;
+                (here, foot)
+            }
+        };
+        if x + 4 + text.len() as i32 >= i32::from(area.right()) {
+            continue;
+        }
+        write(buf, area, taken, (x, y), "⠒⠒⠒", Style::default().fg(c));
+        write(buf, area, taken, (x + 4, y), text, quiet);
     }
+    let right = i32::from(area.right()) - 1;
     let dark = "dark: nobody flew there";
-    let x = i32::from(area.right()) - 1 - dark.len() as i32;
+    let mut end = right;
     if area.width >= 80 {
-        write(buf, area, taken, (x, y - 1), dark, quiet);
+        end -= dark.len() as i32;
+        write(buf, area, taken, (end, foot), dark, quiet);
+    }
+    if let Some(n) = chosen.filter(|_| area.width >= 90) {
+        let text = format!("dashed: where SV {n} goes");
+        let wide = text.chars().count() as i32;
+        let at = match look {
+            Look::Dome(_) => (right - wide, foot - 1),
+            Look::Flat(_) => (end - wide - 3, foot),
+        };
+        if matches!(look, Look::Dome(_)) || at.0 > x {
+            write(buf, area, taken, at, &text, quiet);
+        }
     }
 }
 
@@ -643,6 +862,70 @@ mod tests {
         assert_eq!(d.xy(123.0, 90.0), (94.0, 64.0));
     }
 
+    /// Every point of every trail falls on both, the same share of them heard;
+    /// and the panorama never joins its two edges.
+    #[test]
+    fn both_looks_draw_the_same_trails() {
+        let (m, _clock) = sample::after(3.0);
+        let theme = crate::Theme::sdr();
+        for shape in [Shape::Dome, Shape::Panorama] {
+            let panel = CastawaySkyPanel::new(shape);
+            let buf = draw_buffer(panel, 188, 34, &m);
+            let of = |c| buf.content.iter().filter(|x| x.fg == c).count();
+            assert!(of(theme.border_accent) > 100, "{shape:?}");
+            assert!(of(theme.border_dim) > 100, "{shape:?}");
+        }
+        let flat = Look::within(Shape::Panorama, AREA, Some(212.0));
+        let (w, h) = (f64::from(AREA.width) * 2.0, f64::from(AREA.height) * 4.0);
+        for trail in &m
+            .castaway
+            .answer
+            .as_ref()
+            .unwrap()
+            .solution
+            .sky
+            .as_ref()
+            .unwrap()
+            .trails
+        {
+            for p in &trail.points {
+                let (x, y) = flat.xy(p.bearing_deg.into(), p.elevation_deg.into());
+                assert!((0.0..w).contains(&x) && (0.0..h).contains(&y));
+            }
+        }
+        assert!(flat.parts(flat.xy(29.0, 10.0), flat.xy(31.0, 10.0)));
+        assert!(!flat.parts(flat.xy(209.0, 10.0), flat.xy(213.0, 10.0)));
+        // The window's way, to fifteen degrees, is the middle.
+        assert!(flat.xy(195.0, 5.0).0 < flat.xy(210.0, 5.0).0);
+        assert!((flat.xy(210.0, 5.0).0 - (10.0 + (w - 13.0) / 2.0)).abs() < 1e-9);
+    }
+
+    /// The chosen one has the first ink while it is up, and the way it will
+    /// go; then the highest heard has it again.
+    #[test]
+    fn the_chosen_satellite_is_pointed_at() {
+        let up = |satellite, heard_ago_s| Up {
+            satellite,
+            bearing_deg: 0.0,
+            elevation_deg: 10.0,
+            range_km: 2000.0,
+            heard_ago_s,
+        };
+        let list = [up(5, 300.0), up(6, 1.0), up(7, 2.0)];
+        assert_eq!(pointed_at(&list, None), Some(6));
+        assert_eq!(pointed_at(&list, Some(5)), Some(5));
+        assert_eq!(pointed_at(&list, Some(9)), Some(6));
+        let (mut m, _clock) = sample::after(3.0);
+        let night = crate::engine::view::castaway::of(&m.castaway, now());
+        let n = night.overhead.value().unwrap().last().unwrap().satellite;
+        m.castaway.view.selected = Some(n);
+        let text = draw(CastawaySkyPanel::default(), 96, 34, &m).join("\n");
+        assert!(
+            text.contains(&format!("dashed: where SV {n} goes")),
+            "{text}"
+        );
+    }
+
     /// Two passes over one another, one heard and one not: what was heard is
     /// what shows, whichever came later.
     #[test]
@@ -664,7 +947,7 @@ mod tests {
             let mut dots = Dots::parted(94, 32);
             threads(
                 &mut dots,
-                Dome::within(AREA),
+                Look::within(Shape::Dome, AREA, None),
                 &order.map(pass),
                 200.0,
                 &theme,
@@ -714,18 +997,19 @@ mod tests {
         let answer = m.castaway.answer.unwrap();
         let next = Arc::new(Answer::clone(&answer));
         let panel = CastawaySkyPanel::default();
+        let look = Look::within(Shape::Dome, AREA, None);
         let theme = crate::Theme::sdr();
-        let first = panel.threads(&answer, AREA, None, &theme);
+        let first = panel.threads(&answer, AREA, look, None, &theme);
         assert!(Arc::ptr_eq(
             &first,
-            &panel.threads(&answer, AREA, None, &theme)
+            &panel.threads(&answer, AREA, look, None, &theme)
         ));
-        let second = panel.threads(&next, AREA, None, &theme);
+        let second = panel.threads(&next, AREA, look, None, &theme);
         assert!(!Arc::ptr_eq(&first, &second));
         let small = Rect { width: 60, ..AREA };
-        let third = panel.threads(&next, small, None, &theme);
+        let third = panel.threads(&next, small, look, None, &theme);
         assert!(!Arc::ptr_eq(&second, &third));
-        let other = panel.threads(&next, small, None, &theme.steeled());
+        let other = panel.threads(&next, small, look, None, &theme.steeled());
         assert!(!Arc::ptr_eq(&third, &other));
     }
 

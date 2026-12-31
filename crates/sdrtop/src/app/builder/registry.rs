@@ -148,7 +148,8 @@ impl App {
         registry.register(ui::AdsbPassesPanel);
         registry.register(ui::AdsbMapPanel);
         registry.register(ui::AdsbCardPanel);
-        registry.register(ui::CastawaySkyPanel::default());
+        registry.register(ui::CastawaySkyPanel::new(ui::Shape::Dome));
+        registry.register(ui::CastawaySkyPanel::new(ui::Shape::Panorama));
         registry.register(ui::CastawayPlacePanel);
         registry.register(ui::CastawayCrystalPanel);
         registry.register(ui::CastawayOverheadPanel);
@@ -1760,6 +1761,7 @@ mod tests {
             ("radio_pocsag", false),
             ("radio_adsb", false),
             ("radio_castaway", false),
+            ("radio_castaway_panorama", false),
             ("main", true),
             ("lab_signal", true),
             ("spectrum", true),
@@ -2001,19 +2003,22 @@ mod tests {
     /// the sky all eight ways.
     #[test]
     fn castaway_tells_the_place_and_the_window_at_every_size() {
-        let (m, _clock) = crate::ui::panels::radio::castaway::sample::after(3.0);
-        let (mut engine, _) = App::build_ui("radio_castaway", &HashMap::new(), None, true);
-        engine.set_preset("radio_castaway");
-        for (w, h) in [
+        const LOOKS: [&str; 2] = ["radio_castaway", "radio_castaway_panorama"];
+        const SIZES: [(u16, u16); 7] = [
             (191, 41),
+            (185, 41),
             (240, 60),
             (152, 32),
             (120, 40),
             (100, 30),
             (80, 24),
-        ] {
+        ];
+        let (m, _clock) = crate::ui::panels::radio::castaway::sample::after(3.0);
+        let (mut engine, _) = App::build_ui("radio_castaway", &HashMap::new(), None, true);
+        for (preset, (w, h)) in LOOKS.into_iter().flat_map(|p| SIZES.map(|s| (p, s))) {
+            engine.set_preset(preset);
             let ui = crate::ui::UiState {
-                active_preset: "radio_castaway".into(),
+                active_preset: preset.into(),
                 section: crate::signal::castaway::SECTION.into(),
                 screen_cols: w,
                 screen_rows: h,
@@ -2024,19 +2029,25 @@ mod tests {
                 .unwrap();
             let buf = t.backend().buffer();
             let text: String = buf.content.iter().map(|c| c.symbol()).collect();
-            assert!(text.contains("° N") && text.contains(" km"), "{w}x{h}");
+            assert!(
+                text.contains("° N") && text.contains(" km"),
+                "{preset} {w}x{h}"
+            );
             assert!(
                 text.contains("SW ± 20°") || text.contains("SW  ± 20°"),
-                "{w}x{h}"
+                "{preset} {w}x{h}"
             );
             let ways = if w >= 110 { 8 } else { 0 };
-            assert_eq!(text.matches('%').count(), ways, "{w}x{h}");
+            assert_eq!(text.matches('%').count(), ways, "{preset} {w}x{h}");
         }
     }
 
     /// The Castaway screen the same way, `CASTAWAY_HOURS` (3) into a made-up
     /// night, or into a recording's from its `CASTAWAY_FROM` hour with the
     /// calls at `CASTAWAY_CALLS`, to the path in `CASTAWAY_HTML`.
+    ///
+    /// `CASTAWAY_LOOK` is the preset, `CASTAWAY_CHOSEN` a satellite's number,
+    /// `CASTAWAY_KEEP` a folder to keep the sky in, `CASTAWAY_KEPT` one kept.
     #[test]
     #[ignore]
     fn render_the_castaway_screen() {
@@ -2057,7 +2068,19 @@ mod tests {
             }
             Err(_) => sample::after(hours),
         };
-        render_html("radio_castaway", m, &path);
+        let look = std::env::var("CASTAWAY_LOOK").unwrap_or("radio_castaway".into());
+        let mut m = m;
+        m.castaway.view.selected = std::env::var("CASTAWAY_CHOSEN")
+            .ok()
+            .and_then(|n| n.parse().ok());
+        if let Ok(dir) = std::env::var("CASTAWAY_KEEP") {
+            crate::export::castaway_sky(&m, std::path::Path::new(&dir), 0, "a render").unwrap();
+        }
+        if let Ok(kept) = std::env::var("CASTAWAY_KEPT") {
+            let k = crate::export::castaway::read(std::path::Path::new(&kept)).unwrap();
+            m.castaway.view.against = Some(std::sync::Arc::new(k));
+        }
+        render_html(&look, m, &path);
     }
 
     /// The ADS-B screen on the air: the unsigned 8-bit 2 MS/s capture at

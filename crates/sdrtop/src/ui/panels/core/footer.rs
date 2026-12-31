@@ -180,6 +180,15 @@ fn section_group(m: &crate::ui::View<'_>) -> Group {
                 Some('z') if m.ui.is_adsb_section() => {
                     format!("[{}] {label}={} km", row.key, m.adsb.view.range_km)
                 }
+                Some('c') if m.ui.is_castaway_section() => format!(
+                    "[{}] {label}={}",
+                    row.key,
+                    if m.castaway.view.against.is_some() {
+                        "on"
+                    } else {
+                        "off"
+                    }
+                ),
                 // FT8's, the same way.
                 Some('z') if ft8 => format!("[{}] {label}={}", row.key, m.ft8.view.range.label()),
                 Some('z') if m.ui.ham_band.is_some() => {
@@ -350,6 +359,7 @@ fn normal_groups(m: &crate::ui::View<'_>, available_width: u16) -> Vec<Group> {
     // The shortwave screen's arrows walk the bands the same way.
     if (m.ui.is_ft8_section()
         || m.ui.is_adsb_section()
+        || m.ui.is_castaway_section()
         || m.ui.shortwave_band.is_some()
         || m.ui.ham_band.is_some()
         || m.ui.airband_screen)
@@ -719,6 +729,10 @@ impl Panel for FooterPanel {
                         m.ui.input_buf
                     ))
                 }
+                InputMode::Question(q) => prompt(format!(
+                    " {}  [Y] Yes  [N] No",
+                    crate::ui::panels::radio::castaway::asked(q, m)
+                )),
                 InputMode::Normal
                 | InputMode::DeviceOptionInput { .. }
                 | InputMode::StationInput { .. } => {

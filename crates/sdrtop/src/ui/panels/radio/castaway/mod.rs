@@ -31,7 +31,7 @@ pub mod window;
 pub use crystal::CastawayCrystalPanel;
 pub use overhead::CastawayOverheadPanel;
 pub use place::CastawayPlacePanel;
-pub use sky::CastawaySkyPanel;
+pub use sky::{CastawaySkyPanel, Shape};
 pub use ways::CastawayWaysPanel;
 pub use when::CastawayWhenPanel;
 pub use window::CastawayWindowPanel;
@@ -45,6 +45,7 @@ use ratatui::{
 use crate::engine::view::castaway::Night;
 use crate::ui::panel::{PanelChrome, Staleness};
 use crate::ui::panels::radio::adsb::put;
+use crate::ui::screen::Question;
 
 /// The screen width from which every panel stands.
 pub(crate) const WIDE: u16 = 185;
@@ -94,6 +95,29 @@ thread_local! {
     /// The moment a test's sample is of.
     pub(crate) static CLOCK: std::cell::Cell<Option<std::time::Instant>> =
         const { std::cell::Cell::new(None) };
+}
+
+/// A question before something is lost or taken over, with what it is about.
+pub(crate) fn asked(q: Question, state: &crate::ui::View<'_>) -> String {
+    match q {
+        Question::ForgetNight => format!(
+            "Forget all {} calls and begin again?",
+            sky::thousands(state.castaway.calls)
+        ),
+        Question::TakePlace {
+            latitude_deg,
+            longitude_deg,
+            within_km,
+        } => {
+            let [lat, lon] = place::degrees(latitude_deg, longitude_deg, within_km);
+            let instead = match state.home.position() {
+                Some(_) => ", instead of the one there",
+                None => "",
+            };
+            let within = place::within(within_km);
+            format!("Make {lat} {lon} {within} your station{instead}?")
+        }
+    }
 }
 
 fn chrome(title: &'static str) -> PanelChrome {

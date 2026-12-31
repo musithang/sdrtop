@@ -4,7 +4,7 @@
 
 ---
 
-The forty-seven built-in layouts, by group. The key is the number to press while
+The forty-eight built-in layouts, by group. The key is the number to press while
 you are in that group, which is what the menu shows beside each name.
 
 The menu calls each by its title rather than its preset name, so `command_rail`
@@ -116,11 +116,12 @@ screen. No two views share a title, and none is called what its group is.
 |-----|-------|--------|--------------|
 | `1` | Sky | `radio_adsb` | The horizon unrolled, every aircraft where to look for it, the sun among them and the aerial's horizon as heard · north-up map with the airports · each aircraft's pass, heard and ahead, ordered by when it comes closest · the chosen aircraft's card |
 
-**Radio › Satellites › Iridium**
+**Radio › Satellites › Iridium** ([Castaway](radio-castaway.md))
 
 | Key | Title | Preset | What's in it |
 |-----|-------|--------|--------------|
 | `1` | Castaway | `radio_castaway` | All the sky at once, every pass of an Iridium satellite a thread across it, bright where it was heard · where the radio is, worked out from the satellites alone · its crystal's error · which way the window looks, and how much is heard each way · the satellites overhead and the next to rise |
+| `2` | Panorama | `radio_castaway_panorama` | The same sky unrolled, the window's way in the middle, and the same questions in a row under it |
 
 **Radio › Any frequency › Listen** ([Listen](listen.md))
 
@@ -175,7 +176,7 @@ screen. No two views share a title, and none is called what its group is.
 | `3` | CB 27 MHz | `listen_cb` | The kitchen radio on the forty CEPT channels |
 
 `p` steps to the next layout in whichever group you are in, and wraps at the
-end. A forty-eighth preset, `observer`, is marked hidden, so it has no group and no
+end. A forty-ninth preset, `observer`, is marked hidden, so it has no group and no
 key: sdrtop loads it by itself when [another app owns the
 radio](screens.md#observer-mode).
 
