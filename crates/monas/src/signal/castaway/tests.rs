@@ -436,3 +436,102 @@ fn what_a_still_window_differs_by() {
         at(1.0)
     );
 }
+
+/// By hand, on a recording: how late each pass came after what was said of it
+/// from the hours before, and where the beams lie after two hours against
+/// where they lie after a day. `MONAS_CASTAWAY_HOURS=from,to`.
+#[test]
+#[ignore = "needs a recording: MONAS_CASTAWAY_CALLS"]
+fn how_late_the_passes_come() {
+    let path = std::env::var("MONAS_CASTAWAY_CALLS").unwrap();
+    let hours = std::env::var("MONAS_CASTAWAY_HOURS").unwrap_or("0,24".into());
+    let (from, to) = hours.split_once(',').unwrap();
+    let (from, to): (f64, f64) = (from.parse().unwrap(), to.parse().unwrap());
+    let (calls, spans) = recorded(&path, from, to);
+    // By how long before the pass it was said.
+    let mut late: Vec<(f64, forecast::Late)> = Vec::new();
+    let mut heard = 0;
+    let mut early = None;
+    for told in 1..(to - from) as usize {
+        let t = told as f64 * HOUR;
+        let known: Vec<Span> = spans
+            .iter()
+            .filter(|s| s.from < t)
+            .map(|s| Span {
+                to: s.to.min(t),
+                ..*s
+            })
+            .collect();
+        let s = solve(&calls[..calls.partition_point(|c| c.t < t)], &known);
+        if told == 2 {
+            early = Some(s.beams.clone());
+        }
+        for f in s.foretell(t) {
+            let of: Vec<Call> = calls
+                .iter()
+                .filter(|c| c.satellite == f.satellite && c.t > f.flight.rise)
+                .take_while(|c| c.t < f.flight.set)
+                .copied()
+                .collect();
+            heard += usize::from(of.len() >= 40);
+            if let Some(l) = forecast::late(&f, &of).filter(|_| of.len() >= 40) {
+                late.push(((f.flight.rise - t) / HOUR, l));
+            }
+        }
+    }
+    println!("{} forecasts of {heard} passes with 40 calls", late.len());
+    for (a, b) in [(0.0, 1.0), (1.0, 3.0), (3.0, 14.0)] {
+        let some = || late.iter().filter(|l| (a..b).contains(&l.0)).map(|l| l.1);
+        let part = |of: fn(&forecast::Late) -> f64, q: f64| {
+            let mut v: Vec<f64> = some().map(|l| of(&l).abs()).collect();
+            v.sort_by(f64::total_cmp);
+            v.get((v.len() as f64 * q) as usize)
+                .copied()
+                .unwrap_or(f64::NAN)
+        };
+        println!(
+            "{a:2.0} to {b:2.0} h before, {}: late by {:.2} s half of the time, {:.2} in 90 %, {:.2} at most; within {:.2}; crystal {:.0} Hz, {:.0}",
+            some().count(),
+            part(|l| l.by_s, 0.5),
+            part(|l| l.by_s, 0.9),
+            part(|l| l.by_s, 0.999),
+            part(|l| l.within_s, 0.5),
+            part(|l| l.off_hz, 0.5),
+            part(|l| l.off_hz, 0.9),
+        );
+    }
+    let whole = solve(&calls, &spans).beams;
+    if let Some(early) = early {
+        let mut off: Vec<f64> = std::iter::zip(early.0, whole.0)
+            .filter_map(|(a, b)| {
+                let (a, b) = (a?, b?);
+                Some((a.ahead_km - b.ahead_km).hypot(a.right_km - b.right_km))
+            })
+            .collect();
+        off.sort_by(f64::total_cmp);
+        println!("after two hours {} beams, off by {:.0?} km", off.len(), off);
+    }
+}
+
+/// By hand: what the beams and the forecasts add to working out two days.
+#[test]
+#[ignore = "needs a recording: MONAS_CASTAWAY_CALLS"]
+fn what_following_costs() {
+    let path = std::env::var("MONAS_CASTAWAY_CALLS").unwrap();
+    let (calls, spans) = recorded(&path, 0.0, 48.0);
+    let t = std::time::Instant::now();
+    let s = solve(&calls, &spans);
+    let solved = t.elapsed();
+    let t = std::time::Instant::now();
+    let beams = Beams::learn(&calls, &s.orbits);
+    let learnt = t.elapsed();
+    let t = std::time::Instant::now();
+    let told = s.foretell(48.0 * HOUR);
+    println!(
+        "{} calls: solved in {solved:?}, of it the beams {learnt:?} ({}); {} forecasts {:?}",
+        calls.len(),
+        beams.0.iter().flatten().count(),
+        told.len(),
+        t.elapsed()
+    );
+}

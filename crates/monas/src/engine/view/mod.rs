@@ -33,6 +33,7 @@ pub mod net;
 pub mod noaa;
 pub mod pager;
 pub mod record;
+pub mod satellite;
 pub mod shortwave;
 pub mod spectrum;
 pub mod vitals;

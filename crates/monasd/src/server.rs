@@ -131,6 +131,7 @@ pub fn router(access: Access) -> Router {
         .route("/v1/pager", get(pager))
         .route("/v1/adsb", get(adsb))
         .route("/v1/castaway", get(castaway))
+        .route("/v1/castaway/satellites/{number}", get(satellite))
         .route("/v1/ft8", get(ft8))
         .route("/v1/doppler", get(doppler))
         .route("/v1/floor", get(floor))
@@ -498,6 +499,30 @@ async fn castaway(
         &state,
         crate::engine::view::Clock::now(),
     ))
+}
+
+/// One Iridium satellite by its own number, 0 to 127: the pass it is on or
+/// was last on with every call of it, what had been foretold of that pass and
+/// how late it came, where its beams lie, and when it comes again.
+async fn satellite(
+    State(access): State<Access>,
+    axum::extract::Path(number): axum::extract::Path<String>,
+) -> Response {
+    use crate::engine::view::satellite;
+    match number.parse() {
+        Ok(n) if n <= satellite::NUMBER_MAX => {
+            let state = access.engine.snapshot();
+            let clock = crate::engine::view::Clock::now();
+            Json(satellite::satellite(&state, n, clock)).into_response()
+        }
+        _ => {
+            let reason = format!(
+                "a satellite's number is 0 to {}, not {number}",
+                satellite::NUMBER_MAX
+            );
+            (StatusCode::NOT_FOUND, Json(Reply::Refused { reason })).into_response()
+        }
+    }
 }
 
 /// The FT8 decodes held, each with what it measured beside what it said:
@@ -1008,6 +1033,18 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         for answer in ["time", "place", "crystal", "window", "ways", "overhead"] {
             assert!(json[answer]["absent"].is_string(), "{answer}: {json}");
+        }
+        let (status, json) = ask(app.clone(), get("/v1/castaway/satellites/46")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(json["satellite"], 46, "{json}");
+        for answer in ["now", "pass", "foretold", "late", "beams", "next"] {
+            assert!(json[answer]["absent"].is_string(), "{answer}: {json}");
+        }
+        for wrong in ["128", "-1", "x"] {
+            let path = format!("/v1/castaway/satellites/{wrong}");
+            let (status, json) = ask(app.clone(), get(&path)).await;
+            assert_eq!(status, StatusCode::NOT_FOUND);
+            assert!(json["reason"].as_str().unwrap().contains(wrong), "{json}");
         }
         let (status, json) = ask(app, get("/v1/ft8")).await;
         assert_eq!(status, StatusCode::OK);

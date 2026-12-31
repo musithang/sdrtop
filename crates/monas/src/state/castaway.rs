@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use crate::signal::castaway::sky::{Facing, Strips, Way, WAYS};
-use crate::signal::castaway::{Solution, Where};
+use crate::signal::castaway::{Call, Forecast, Solution, Span, Where, PASS_S};
 
 pub use super::pager::PagerFeed as CastawayFeed;
 
@@ -59,6 +59,9 @@ pub struct Rise {
     pub top_deg: f64,
 }
 
+/// How far ahead [`Answer::rises`] looks.
+const RISES_S: f64 = 3.0 * 3600.0;
+
 /// What was worked out, and when.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Answer {
@@ -66,8 +69,10 @@ pub struct Answer {
     /// The listening it is from ends here.
     pub t: f64,
     pub took_s: f64,
-    /// By time.
+    /// Those of the next [`RISES_S`], by time.
     pub rises: Vec<Rise>,
+    /// The next pass of every satellite with an orbit.
+    pub foretold: Vec<Arc<Forecast>>,
     /// Read off the sky once, since a screen asks many times a second.
     pub facing: Option<Facing>,
     pub ways: Option<[Way; WAYS]>,
@@ -75,16 +80,29 @@ pub struct Answer {
 }
 
 impl Answer {
-    pub fn new(solution: Solution, t: f64, took_s: f64, rises: Vec<Rise>) -> Self {
+    pub fn new(solution: Solution, t: f64) -> Self {
         let sky = solution.sky.as_ref();
+        let foretold = solution.foretell(t);
+        let mut rises: Vec<Rise> = foretold
+            .iter()
+            .filter(|f| f.flight.rise - t < RISES_S)
+            .map(|f| Rise {
+                satellite: f.satellite,
+                t: f.flight.rise,
+                bearing_deg: f.flight.rises_at_deg,
+                top_deg: f.flight.highest.elevation_deg,
+            })
+            .collect();
+        rises.sort_by(|a, b| a.t.total_cmp(&b.t));
         Self {
             facing: sky.map(|s| s.facing()),
             ways: sky.map(|s| s.ways()),
             strips: sky.map(|s| s.strips()),
             solution,
             t,
-            took_s,
+            took_s: 0.0,
             rises,
+            foretold: foretold.into_iter().map(Arc::new).collect(),
         }
     }
 }
@@ -155,6 +173,14 @@ pub struct CastawayState {
     pub early: Arc<Vec<Early>>,
     /// When each satellite was last heard.
     pub last_heard: BTreeMap<u8, f64>,
+    /// The calls of each satellite's last pass, by time. A screen's copy of
+    /// the state shares them.
+    pub passes: BTreeMap<u8, Arc<Vec<Call>>>,
+    /// The stretches listened through, by time.
+    pub spans: Arc<Vec<Span>>,
+    /// By satellite: the pass that was foretold last and has begun, and the
+    /// one to come. The first is never worked out again.
+    pub foretold: BTreeMap<u8, Vec<Arc<Forecast>>>,
     /// The night before this one was dropped because the computer's clock
     /// jumped.
     pub jumped: bool,
@@ -182,6 +208,16 @@ impl CastawayState {
         };
     }
 
+    /// Take a call.
+    pub fn heard(&mut self, call: Call) {
+        self.last_heard.insert(call.satellite, call.t);
+        let pass = Arc::make_mut(self.passes.entry(call.satellite).or_default());
+        if pass.last().is_some_and(|l| call.t - l.t > PASS_S) {
+            pass.clear();
+        }
+        pass.push(call);
+    }
+
     /// Take what was worked out.
     pub fn answered(&mut self, answer: Answer) {
         self.solving = false;
@@ -199,6 +235,13 @@ impl CastawayState {
                 at: p.at,
                 within_km: p.within_km,
             });
+        }
+        for f in &answer.foretold {
+            let known = self.foretold.entry(f.satellite).or_default();
+            // One that has begun stands as it was said.
+            known.retain(|k| k.flight.rise <= answer.t);
+            known.drain(..known.len().saturating_sub(1));
+            known.push(Arc::clone(f));
         }
         self.answer = Some(Arc::new(answer));
     }

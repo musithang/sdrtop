@@ -9,6 +9,7 @@ use monas_iridium::SAMPLES_PER_SYMBOL;
 
 use super::super::testing::{Fleet, Listener};
 use super::*;
+use crate::geo::ellipsoid::Watcher;
 use crate::hardware::SampleFormat;
 
 fn geometry() -> SampleGeometry {
@@ -383,7 +384,7 @@ fn the_next_to_rise_do_rise() {
     let end = 3.0 * 3600.0;
     let calls = l.calls(0.0, end);
     let s = solve(&calls, &[Span { from: 0.0, to: end }]);
-    let rises = rises(&s, end);
+    let rises = Answer::new(s, end).rises;
     assert!(rises.len() > 10);
     assert!(rises.windows(2).all(|r| r[0].t <= r[1].t));
     let watcher = Watcher::new(place);

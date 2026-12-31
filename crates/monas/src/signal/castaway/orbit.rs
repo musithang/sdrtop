@@ -22,7 +22,7 @@
 use std::f64::consts::TAU;
 
 use super::fit::{median, robust};
-use crate::geo::ellipsoid::{length, less, Km};
+use crate::geo::ellipsoid::{cross, length, less, Km};
 
 /// The Earth's turning, radians a second.
 const EARTH: f64 = 7.292_115_9e-5;
@@ -49,7 +49,7 @@ const SCALE_KM: f64 = 8.0;
 /// seconds old at most.
 pub(super) const ASTRAY_KM: f64 = 60.0;
 /// More than this between calls and it is another pass.
-pub(super) const PASS_S: f64 = 300.0;
+pub(crate) const PASS_S: f64 = 300.0;
 /// Calls and seconds of one pass that make an orbit.
 const CALLS: usize = 8;
 const SPAN_S: f64 = 30.0;
@@ -140,11 +140,7 @@ impl Orbit {
         };
         let a = middle(first.start..first.start + few)?;
         let b = middle(first.end - few..first.end)?;
-        let axis = [
-            a[1] * b[2] - a[2] * b[1],
-            a[2] * b[0] - a[0] * b[2],
-            a[0] * b[1] - a[1] * b[0],
-        ];
+        let axis = cross(a, b);
         let node = axis[0].atan2(-axis[1]);
         let along = a[0] * node.cos() + a[1] * node.sin();
         let begun = t[first.start + few / 2] - from;
@@ -207,6 +203,12 @@ impl Orbit {
     /// Kilometres a second, as the ground sees it.
     pub fn velocity(&self, t: f64) -> Km {
         less(self.at(t + 0.5), self.at(t - 0.5))
+    }
+
+    /// The same among the stars, along the axes that turn with the Earth.
+    pub fn way(&self, t: f64) -> Km {
+        let (at, v) = (self.at(t), self.velocity(t));
+        [v[0] - EARTH * at[1], v[1] + EARTH * at[0], v[2]]
     }
 }
 

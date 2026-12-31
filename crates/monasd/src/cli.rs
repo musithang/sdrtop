@@ -114,6 +114,8 @@ Everything is under http://ADDR/v1, JSON in and out:
                        and when each comes closest if it holds its course
   GET  /v1/castaway    where Iridium's calls say this radio is, its frequency
                        error, which way its aerial sees, or why not yet
+  GET  /v1/castaway/satellites/{number}  one of them: its pass, what was
+                       foretold of it, its beams and when it comes again
   GET  /v1/ft8         the FT8 decodes and their physics (?since=N: newer)
   GET  /v1/doppler     each carrier's spectrogram rows, its line and the
                        differential our oscillator cancels from (?since=N)

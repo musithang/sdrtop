@@ -739,6 +739,13 @@ fn returned(r: &Route, types: &Types, queue: &mut VecDeque<(String, String)>) ->
             "the recording's `.sigmf-meta`, as JSON; 404 for a name the folder does not hold"
                 .to_string()
         }
+        "/v1/castaway/satellites/{number}" => {
+            let group = "crate::engine::view::Group<crate::engine::view::satellite::Satellite>";
+            format!(
+                "{}; 404 for a number no satellite can have",
+                render(group, "server", types, queue)
+            )
+        }
         "/v1/events" => "[a WebSocket of events](#events)".to_string(),
         "/v1/config" => "the engine's blocks of the config, as JSON".to_string(),
         "/v1/provenance" => {

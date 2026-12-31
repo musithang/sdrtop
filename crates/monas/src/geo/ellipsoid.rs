@@ -27,6 +27,14 @@ pub(crate) fn less(a: Km, b: Km) -> Km {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
+pub(crate) fn cross(a: Km, b: Km) -> Km {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
 pub(crate) fn length(a: Km) -> f64 {
     dot(a, a).sqrt()
 }

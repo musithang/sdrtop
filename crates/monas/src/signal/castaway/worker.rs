@@ -30,10 +30,9 @@ use monas_dsp::fir::{design_lowpass_to_spec, StreamingDecimator};
 use monas_dsp::{nco::Nco, resample::Resampler, stream::plan_block};
 use num_complex::Complex;
 
-use super::{solve, Call, Receiver, Search, Solution, Span, Where, RING_CHANNEL_HZ};
-use crate::geo::ellipsoid::Watcher;
+use super::{solve, Call, Receiver, Search, Span, Where, RING_CHANNEL_HZ};
 use crate::hardware::{AcquisitionKind, DeviceCapabilities, SampleGeometry, StreamBlock};
-use crate::state::castaway::{Answer, Early, Readiness, Rise, EARLY_MAX};
+use crate::state::castaway::{Answer, Early, Readiness, EARLY_MAX};
 use crate::state::SdrMetrics;
 
 /// Where the radio is tuned for it.
@@ -60,8 +59,6 @@ pub const KEEP_S: f64 = 48.0 * 3600.0;
 /// spent on them.
 const REST_S: f64 = 10.0;
 const REST: f64 = 20.0;
-/// How far ahead risings are looked for.
-const AHEAD_S: f64 = 3.0 * 3600.0;
 /// How much one block moves the load reading, as the pager's.
 const LOAD_ALPHA: f64 = 0.05;
 
@@ -173,46 +170,14 @@ impl Job {
     fn work(self, state: &Mutex<SdrMetrics>) {
         let begun = Instant::now();
         let solution = solve(&self.calls, &self.spans);
-        let rises = rises(&solution, self.t);
-        let answer = Answer::new(solution, self.t, begun.elapsed().as_secs_f64(), rises);
+        let mut answer = Answer::new(solution, self.t);
+        answer.took_s = begun.elapsed().as_secs_f64();
         let mut m = state.lock().unwrap_or_else(|e| e.into_inner());
         // Forgotten while it was being worked out.
         if m.castaway.night == self.night {
             m.castaway.answered(answer);
         }
     }
-}
-
-/// The satellites that come up next, each once.
-fn rises(solution: &Solution, t: f64) -> Vec<Rise> {
-    const STEP_S: f64 = 10.0;
-    let Where::Found(place) = &solution.place else {
-        return Vec::new();
-    };
-    let watcher = Watcher::new(place.at);
-    let mut out: Vec<Rise> = solution
-        .orbits
-        .iter()
-        .filter_map(|(satellite, orbit)| {
-            let look = |i: usize| watcher.look(orbit.at(t + i as f64 * STEP_S));
-            let steps = (AHEAD_S / STEP_S) as usize;
-            // One that is up has to set first.
-            let down = (0..steps).find(|i| look(*i).elevation_deg <= 0.0)?;
-            let up = (down..steps).find(|i| look(*i).elevation_deg > 0.0)?;
-            let top_deg = (up..up + 200)
-                .map(|i| look(i).elevation_deg)
-                .take_while(|e| *e > 0.0)
-                .fold(0.0, f64::max);
-            Some(Rise {
-                satellite: *satellite,
-                t: t + up as f64 * STEP_S,
-                bearing_deg: look(up).bearing_deg,
-                top_deg,
-            })
-        })
-        .collect();
-    out.sort_by(|a, b| a.t.total_cmp(&b.t));
-    out
 }
 
 /// Brings the channel from where it lies in the band to the decoder.
@@ -496,7 +461,10 @@ impl Session {
         c.listened_s = self.spans.iter().map(|s| s.to - s.from).sum();
         c.calls = self.calls.len() as u64;
         for call in &found {
-            c.last_heard.insert(call.satellite, call.t);
+            c.heard(*call);
+        }
+        if c.spans.len() != self.spans.len() || c.spans.last() != self.spans.last() {
+            c.spans = Arc::new(self.spans.clone());
         }
         let placed = c
             .answer
@@ -592,11 +560,13 @@ pub mod testing {
                 })
                 .collect();
             let solution = solve(heard, &spans);
-            let rises = rises(&solution, t);
-            c.answered(Answer::new(solution, t, 0.1, rises));
+            c.answered(Answer::new(solution, t));
             c.calls = heard.len() as u64;
             c.listened_s = spans.iter().map(|s| s.to - s.from).sum();
-            c.last_heard = heard.iter().map(|c| (c.satellite, c.t)).collect();
+            c.last_heard.clear();
+            c.passes.clear();
+            heard.iter().for_each(|call| c.heard(*call));
+            c.spans = Arc::new(spans);
             c.early = Arc::new(
                 heard
                     .iter()

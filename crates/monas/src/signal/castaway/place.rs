@@ -77,10 +77,10 @@ fn beside(at: (f64, f64), north: f64, east: f64) -> (f64, f64) {
     )
 }
 
-/// Hertz a call from `r` arrives high at `here` because the satellite moves.
-fn slide(r: &Reading, here: Km) -> f64 {
-    let d = less(r.at, here);
-    -dot(d, r.velocity) / length(d) / LIGHT_KM_S * CHANNEL_HZ
+/// Hertz a call arrives high at `here` because the satellite moves.
+pub(super) fn slide(at: Km, velocity: Km, here: Km) -> f64 {
+    let d = less(at, here);
+    -dot(d, velocity) / length(d) / LIGHT_KM_S * CHANNEL_HZ
 }
 
 /// The place that suits `readings` best, going from `at`, with one crystal
@@ -98,7 +98,9 @@ fn settle(
         let here = point(at, 0.0);
         readings
             .iter()
-            .map(|r| cost((slide(r, here) + crystal[group(r)] - r.offset_hz) / scale))
+            .map(|r| {
+                cost((slide(r.at, r.velocity, here) + crystal[group(r)] - r.offset_hz) / scale)
+            })
             .sum()
     };
     let mut now = total(at, crystal);
@@ -110,11 +112,11 @@ fn settle(
         let mut own = vec![[0.0f64; 4]; groups];
         let (mut a, mut b) = ([[0.0; 2]; 2], [0.0; 2]);
         for r in readings {
-            let model = slide(r, here);
+            let model = slide(r.at, r.velocity, here);
             let g = group(r);
             let off = (model + crystal[g] - r.offset_hz) / scale;
             let w = weight(off);
-            let s = aside.map(|p| (slide(r, p) - model) / STEP_KM / scale);
+            let s = aside.map(|p| (slide(r.at, r.velocity, p) - model) / STEP_KM / scale);
             own[g][0] += w / scale / scale;
             own[g][1] += w * off / scale;
             for i in 0..2 {
@@ -183,7 +185,7 @@ pub(super) fn solve(readings: &[Reading], near: Km) -> Option<Place> {
     let mut crystal = vec![0.0; hours];
     let mut at = place(near);
     let off = |at, crystal: &[f64], r: &Reading| {
-        (slide(r, point(at, 0.0)) + crystal[hour(r)] - r.offset_hz).abs()
+        (slide(r.at, r.velocity, point(at, 0.0)) + crystal[hour(r)] - r.offset_hz).abs()
     };
     let usual = |at, crystal: &[f64], kept: &[Reading]| {
         median(kept.iter().map(|r| off(at, crystal, r)).collect()).map(|m| 1.48 * m)

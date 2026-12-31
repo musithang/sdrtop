@@ -284,7 +284,7 @@ pub fn castaway(m: &SdrMetrics, clock: Clock) -> Group<Castaway> {
     )
 }
 
-fn group<T>(m: &SdrMetrics, clock: Clock, readings: T) -> Group<T> {
+pub(super) fn group<T>(m: &SdrMetrics, clock: Clock, readings: T) -> Group<T> {
     let at = m.castaway.feed.last_block.map(|at| clock.unix_ms_of(at));
     Group {
         testimony: Testimony::resolve(m, Staleness::NotStreaming, None, at),
@@ -297,7 +297,7 @@ pub fn night(m: &SdrMetrics, clock: Clock) -> Group<Night> {
 }
 
 /// Why there is no place, in words.
-fn no_place(c: &CastawayState) -> String {
+pub(super) fn no_place(c: &CastawayState) -> String {
     let passes = c.answer.as_ref().map_or(0, |a| a.solution.passes);
     if c.calls == 0 {
         "no ring call heard yet".into()

@@ -7,8 +7,38 @@ use std::f64::consts::TAU;
 
 use monas_dsp::testkit::Rng;
 
-use super::{Call, Position, Span, RING_CHANNEL_HZ};
-use crate::geo::ellipsoid::{dot, length, less, place, point, Km, Watcher};
+use super::beams::{seen_from, BEAMS};
+use super::{Beacon, Call, Position, Span, RING_CHANNEL_HZ};
+use crate::geo::ellipsoid::{cross, dot, length, less, place, point, Km, Watcher};
+
+/// The Earth's turning, radians a second.
+const EARTH: f64 = 7.292_115_9e-5;
+
+/// Where the made-up beam lies under its satellite, km ahead and to the
+/// right: rings of 3, 9, 15 and 21.
+pub fn layout(beam: usize) -> (f64, f64) {
+    let (first, of, out) = match beam {
+        ..=3 => (1, 3, 300.0),
+        4..=12 => (4, 9, 750.0),
+        13..=27 => (13, 15, 1150.0),
+        _ => (28, 21, 1520.0),
+    };
+    let turn = TAU * (beam as f64 - first as f64 + 0.5) / of as f64;
+    (out * turn.cos(), out * turn.sin())
+}
+
+/// The point of the ground that lies so far ahead of a satellite and to its
+/// right, about.
+fn ground(at: Km, way: Km, (ahead, right): (f64, f64)) -> Km {
+    let unit = |v: Km| v.map(|x| x / length(v));
+    let up = unit(at);
+    let level = dot(way, up);
+    let along = unit(less(way, up.map(|v| v * level)));
+    let aside = cross(along, up);
+    let (a, r) = ((ahead / 6371.0).tan(), (right / 6371.0).tan());
+    let p = std::array::from_fn(|i| up[i] + a * along[i] + r * aside[i]);
+    unit(p).map(|v| v * 6371.0)
+}
 
 /// Sixty-six satellites in six planes, as Iridium flies them, each a little
 /// off from the plan.
@@ -94,21 +124,29 @@ impl Listener<'_> {
                 let d = less(at, here);
                 let slide = -dot(d, v) / length(d) / 299_792.458 * RING_CHANNEL_HZ;
                 let own = i % 2 == 0;
+                let mut beam = 0;
                 let km = if own {
                     at
                 } else {
-                    // A beam's middle lies between the listener and the
-                    // ground under the satellite, or a little beyond.
-                    let (la, lo) = self.place;
-                    let by = |r: &mut Rng| 3.0 * (2.0 * r.unit() - 1.0);
-                    let near = point((la + by(&mut rng), lo + by(&mut rng)), 0.0);
-                    debug_assert!(place(near).0.is_finite());
-                    near
+                    // The ground under the beam nearest to the listener, 40
+                    // km off at most.
+                    let way = [v[0] - EARTH * at[1], v[1] + EARTH * at[0], v[2]];
+                    let (ahead, right) = seen_from(at, way, here);
+                    let far = |b: &usize| {
+                        let m = layout(*b);
+                        (m.0 - ahead).hypot(m.1 - right)
+                    };
+                    beam = (1..=BEAMS)
+                        .min_by(|a, b| far(a).total_cmp(&far(b)))
+                        .unwrap_or(1);
+                    let mut by = || 0.25 * (2.0 * rng.unit() - 1.0);
+                    let under = place(ground(at, way, layout(beam)));
+                    point((under.0 + by(), under.1 + by()), 0.0)
                 };
                 out.push(Call {
                     t,
                     satellite: n as u8 + 2,
-                    beam: (i % 48) as u8,
+                    beam: beam as u8,
                     km: km.map(|v| (v / 4.0).round() * 4.0),
                     position: if own {
                         Position::Satellite
@@ -118,6 +156,12 @@ impl Listener<'_> {
                     offset_hz: slide
                         + (self.crystal)(t) * 1e-6 * RING_CHANNEL_HZ
                         + 60.0 * rng.normal_pair().0,
+                    level_db: Some(12.0),
+                    beacon: Some(Beacon {
+                        interval: 48,
+                        slot: 1,
+                        sub_band: 17,
+                    }),
                 });
             }
         }
@@ -154,6 +198,8 @@ pub fn recorded(path: &str, from: f64, to: f64) -> (Vec<Call>, Vec<Span>) {
                 Position::Ground
             },
             offset_hz: v[8] - RING_CHANNEL_HZ,
+            level_db: None,
+            beacon: None,
         });
     }
     // The recording does not say when it was running: while it heard anything

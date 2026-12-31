@@ -48,6 +48,24 @@ All that has been worked out, for its own route and for the screen.
 | `overhead` | list of [`Up`](#up) or absent | Those of them over the horizon now, highest first. |
 | `next` | list of [`Rising`](#rising) or absent | Those of them that come up next, soonest first. |
 
+## Satellite
+
+One satellite, as far as it is known.
+
+| Field | Type | |
+|---|---|---|
+| `satellite` | integer | Iridium's own number for it, 0 to 127. Not its name in any catalogue. |
+| `heard_ago_s` | number or absent | Seconds since its last call. |
+| `now` | [`Now`](#now) or absent | Where it is now, by its orbit. Absent under the horizon. |
+| `pass` | [`Passing`](#passing) or absent | The pass it is on, or the last one it was heard on. |
+| `foretold` | [`Foretold`](#foretold) or absent | What was said of that pass before it began. |
+| `late` | [`Lateness`](#lateness) or absent | How much later than that it came. |
+| `last_beam` | [`HeardBeam`](#heardbeam) or absent | The beam it was last heard in, on that pass. Not the beam you are under: strong ones come in from their sides. |
+| `beams` | list of [`Beam`](#beam) or absent | Where the 48 beams lie under a satellite, those known so far. All of them carry the same. |
+| `you` | [`UnderIt`](#underit) or absent | Where you lie among them, while it is up. |
+| `earlier` | list of [`Earlier`](#earlier) or absent | Its passes before that one, newest first. |
+| `next` | [`Next`](#next) or absent | When it comes up again. |
+
 ## Decodes
 
 The decodes, for their own route.
@@ -197,6 +215,88 @@ The radio's frequency error, taking the satellites' for none.
 | `in_s` | number |  |
 | `bearing_deg` | number | Where it comes up, degrees clockwise from true north. |
 | `top_deg` | number | How high it will get. |
+
+## Now
+
+| Field | Type | |
+|---|---|---|
+| `bearing_deg` | number | Degrees clockwise from true north. |
+| `elevation_deg` | number |  |
+| `range_km` | number | In a straight line. |
+| `coming_km_s` | number | Kilometres a second it comes nearer by; under zero, it goes. |
+| `latitude_deg` | number | The ground under it, and how high over that it is. |
+| `longitude_deg` | number |  |
+| `height_km` | number |  |
+
+## Passing
+
+| Field | Type | |
+|---|---|---|
+| `rose_ago_s` | number | Seconds since it rose. |
+| `sets_in_s` | number | Seconds until it sets; under zero, it has set. |
+| `highest_in_s` | number | Seconds until it is highest; under zero, it has been. |
+| `highest_deg` | number |  |
+| `highest_at_deg` | number | Which way that is, degrees clockwise from true north. |
+| `nearest_km` | number | How near it comes, in a straight line. |
+| `calls` | list of [`CallSaid`](#callsaid) | Its calls that were heard, by time. |
+| `not_listening` | list of [`Gap`](#gap) | Stretches of it the radio was not listening through: silence there says nothing. |
+
+## Foretold
+
+| Field | Type | |
+|---|---|---|
+| `made_before_s` | number | How long before it rose that was said. |
+| `points` | list of [`Foreseen`](#foreseen) | By time. |
+
+## Lateness
+
+| Field | Type | |
+|---|---|---|
+| `by_s` | number | Seconds later than foretold; under zero, earlier. |
+| `within_s` | number |  |
+| `crystal_moved_hz` | number | Hertz every call read higher than foretold: the crystal has moved. |
+
+## HeardBeam
+
+| Field | Type | |
+|---|---|---|
+| `beam` | integer |  |
+| `ago_s` | number |  |
+
+## Beam
+
+| Field | Type | |
+|---|---|---|
+| `beam` | integer |  |
+| `ahead_km` | number | Its middle on the ground, from the point under the satellite: the way it flies among the stars, and to the right of that. |
+| `right_km` | number |  |
+| `calls` | integer | Calls it is from. |
+
+## UnderIt
+
+| Field | Type | |
+|---|---|---|
+| `ahead_km` | number |  |
+| `right_km` | number |  |
+
+## Earlier
+
+| Field | Type | |
+|---|---|---|
+| `ago_s` | number | Seconds since it began, or since listening to it did. |
+| `highest_deg` | number | How high it got while the radio listened. |
+| `highest_at_deg` | number | Which way that was. |
+| `heard` | number | The share of the time it was heard, 0 to 1. |
+
+## Next
+
+| Field | Type | |
+|---|---|---|
+| `in_s` | number |  |
+| `lasts_s` | number |  |
+| `rises_at_deg` | number | Where it comes up, degrees clockwise from true north. |
+| `highest_deg` | number |  |
+| `highest_at_deg` | number |  |
 
 ## Decode
 
@@ -449,6 +549,37 @@ How clearly one frame stood out.
 | `ago_s` | number | Seconds ago. |
 | `ppm` | number |  |
 | `calls` | integer |  |
+
+## CallSaid
+
+One call, what it said to everybody.
+
+| Field | Type | |
+|---|---|---|
+| `ago_s` | number |  |
+| `offset_hz` | number | Hertz over the ring channel, as the radio read it: the satellite's motion and the radio's own error. |
+| `beam` | integer or null | The beam. A call gives either that and the ground under it, or the satellite's own place and height. |
+| `latitude_deg` | number |  |
+| `longitude_deg` | number |  |
+| `height_km` | number or null |  |
+| `level_db` | number or null | A symbol's energy over the noise in one hertz. |
+| `again_in_s` | number or null | Seconds until this beam is called again, as it says. |
+| `broadcast_slot` | integer or null | The slot and the sub-band of the beam's broadcast channel. |
+| `broadcast_sub_band` | integer or null |  |
+
+## Gap
+
+| Field | Type | |
+|---|---|---|
+| `from_ago_s` | number |  |
+| `to_ago_s` | number |  |
+
+## Foreseen
+
+| Field | Type | |
+|---|---|---|
+| `in_s` | number | Seconds from now; under zero, that long ago. |
+| `offset_hz` | number |  |
 
 ## RowView
 

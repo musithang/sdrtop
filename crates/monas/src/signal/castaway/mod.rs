@@ -7,6 +7,8 @@
 //! - [`Orbit`]: where a satellite was at any moment, from what it said.
 //! - [`Place`]: where the radio is, and how wrong its crystal is.
 //! - [`Sky`]: what it hears by direction, and so which way it looks.
+//! - [`Beams`]: where a satellite's 48 beams lie under it.
+//! - [`forecast`]: a pass said beforehand, and how late it came.
 //!
 //! - [`worker`]: the thread that listens, and the one that works it out.
 //!
@@ -18,7 +20,9 @@
 //! No list of orbits is read from anywhere. What is taken for granted is how
 //! the fleet as a whole is built: its height, its tilt and its period.
 
+pub mod beams;
 mod fit;
+pub mod forecast;
 mod orbit;
 mod place;
 pub mod sky;
@@ -30,8 +34,11 @@ pub mod worker;
 
 use std::collections::BTreeMap;
 
+pub use beams::Beams;
+pub use forecast::{Forecast, Late};
 pub use monas_iridium::*;
 pub use orbit::Orbit;
+pub(crate) use orbit::PASS_S;
 pub use place::{Hour, Place, LEAST_KM};
 pub use sky::{Facing, Sky};
 
@@ -53,6 +60,27 @@ pub struct Call {
     pub position: Position,
     /// Hertz over the channel's own frequency, as the radio read it.
     pub offset_hz: f64,
+    /// A symbol's energy over the noise in one hertz, dB. A recording made by
+    /// others may not say.
+    pub level_db: Option<f32>,
+    /// What else the call says; the same of a recording.
+    pub beacon: Option<Beacon>,
+}
+
+/// What a ring call says of the beam's own two channels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Beacon {
+    /// Steps of 90 ms until this beam is called again.
+    pub interval: u8,
+    /// The broadcast channel's slot, 0 or 1, and its sub-band.
+    pub slot: u8,
+    pub sub_band: u8,
+}
+
+impl Beacon {
+    pub fn again_in_s(&self) -> f64 {
+        f64::from(self.interval) * 0.09
+    }
 }
 
 impl Call {
@@ -65,6 +93,12 @@ impl Call {
             km: heard.call.xyz.map(|v| v as f64 * 4.0),
             position: heard.call.position(),
             offset_hz: tuned_hz + heard.evidence.offset_hz - RING_CHANNEL_HZ,
+            level_db: Some(heard.evidence.es_n0_db),
+            beacon: Some(Beacon {
+                interval: heard.call.interval,
+                slot: u8::from(heard.call.slot),
+                sub_band: heard.call.broadcast_sub_band,
+            }),
         }
     }
 }
@@ -99,12 +133,27 @@ pub struct Solution {
     pub orbits: BTreeMap<u8, Orbit>,
     /// With the place, and only with it.
     pub sky: Option<Sky>,
+    /// One picture for all of them.
+    pub beams: Beams,
     /// Separate passes heard, of all satellites.
     pub passes: usize,
     /// Calls that do not fit the satellite they name: misread.
     pub odd: usize,
     /// Calls of satellites not heard enough yet to have an orbit.
     pub waiting: usize,
+}
+
+impl Solution {
+    /// The next pass of every satellite with an orbit, as said at `t`.
+    pub fn foretell(&self, t: f64) -> Vec<Forecast> {
+        let Where::Found(place) = &self.place else {
+            return Vec::new();
+        };
+        self.orbits
+            .iter()
+            .filter_map(|(n, orbit)| Forecast::new(*n, orbit, place, t))
+            .collect()
+    }
 }
 
 /// Passes a place is worked out from.
@@ -173,6 +222,7 @@ pub fn solve(calls: &[Call], listened: &[Span]) -> Solution {
             (None, Some((under, _))) => under,
             (None, None) => Where::Unknown,
         },
+        beams: Beams::learn(&good, &orbits),
         orbits,
         sky,
         passes,
