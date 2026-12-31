@@ -174,17 +174,11 @@ impl Job {
         let begun = Instant::now();
         let solution = solve(&self.calls, &self.spans);
         let rises = rises(&solution, self.t);
-        let answer = Answer {
-            solution,
-            t: self.t,
-            took_s: begun.elapsed().as_secs_f64(),
-            rises,
-        };
+        let answer = Answer::new(solution, self.t, begun.elapsed().as_secs_f64(), rises);
         let mut m = state.lock().unwrap_or_else(|e| e.into_inner());
         // Forgotten while it was being worked out.
         if m.castaway.night == self.night {
-            m.castaway.solving = false;
-            m.castaway.answer = Some(Arc::new(answer));
+            m.castaway.answered(answer);
         }
     }
 }
@@ -571,6 +565,52 @@ impl Session {
 /// What was heard at a pair, on the night's clock.
 fn call(run: &Run, (pair, heard): (f64, super::Heard)) -> Call {
     Call::new(&heard, run.time(pair), RING_CHANNEL_HZ)
+}
+
+/// Nights already worked out, for other crates' tests.
+#[cfg(any(test, feature = "testing"))]
+pub mod testing {
+    use super::*;
+
+    /// The state after `calls`, by time, heard while `spans`, worked out at
+    /// each of `at`, the last of which is now.
+    pub fn night(calls: &[Call], spans: &[Span], at: &[f64]) -> crate::state::CastawayState {
+        let mut c = crate::state::CastawayState {
+            origin: Some(Instant::now()),
+            readiness: Readiness::Listening,
+            begun: spans.first().map(|s| s.from),
+            ..Default::default()
+        };
+        for &t in at {
+            let heard = &calls[..calls.partition_point(|c| c.t <= t)];
+            let spans: Vec<Span> = spans
+                .iter()
+                .filter(|s| s.from < t)
+                .map(|s| Span {
+                    to: s.to.min(t),
+                    ..*s
+                })
+                .collect();
+            let solution = solve(heard, &spans);
+            let rises = rises(&solution, t);
+            c.answered(Answer::new(solution, t, 0.1, rises));
+            c.calls = heard.len() as u64;
+            c.listened_s = spans.iter().map(|s| s.to - s.from).sum();
+            c.last_heard = heard.iter().map(|c| (c.satellite, c.t)).collect();
+            c.early = Arc::new(
+                heard
+                    .iter()
+                    .take(EARLY_MAX)
+                    .map(|c| Early {
+                        t: c.t,
+                        satellite: c.satellite,
+                        offset_hz: c.offset_hz,
+                    })
+                    .collect(),
+            );
+        }
+        c
+    }
 }
 
 #[cfg(test)]

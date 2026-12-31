@@ -1,0 +1,23 @@
+# Castaway: what a radio that knows nothing works out from the ring calls of
+# Iridium's satellites. The whole sky at the left, a question to a panel
+# beside it. On a narrower screen the window and what is in its way move under
+# the place, and the rest give way; on a small one the sky stands alone.
+section = "castaway"
+slot    = 1
+title   = "Castaway"
+blurb   = "a radio that knows nothing works out where it is"
+about   = "Iridium's satellites call to everybody, all the time, and each call says where its satellite is. From those calls alone: where the radio is, how far off its crystal is, which way its aerial sees and what is in the way. No GPS, no orbit file. It takes an aerial for 1626 MHz with a view of the sky, and a quarter of an hour."
+
+panels = [
+    { name = "header_slim",           position = "top", height = 4 },
+    { name = "castaway_sky",          position = "left" },
+    { name = "castaway_place",        position = "body" },
+    { name = "castaway_window_under", position = "body" },
+    { name = "castaway_ways_under",   position = "body" },
+    { name = "castaway_crystal",      position = "body" },
+    { name = "castaway_overhead",     position = "body" },
+    { name = "castaway_window",       position = "right" },
+    { name = "castaway_ways",         position = "right" },
+    { name = "castaway_when",         position = "right" },
+    { name = "footer",                position = "bottom" },
+]

@@ -98,6 +98,8 @@ pub struct App {
     /// Whether the ADS-B screen was on show last frame: arriving on it tunes
     /// the radio to 1090 MHz, once, and leaves it alone after.
     pub(super) adsb_opened: bool,
+    /// The same for Castaway.
+    pub(super) castaway_opened: bool,
     /// The airport the screen last asked the engine to watch: `Some(None)`
     /// the nearest, `None` while the airband screen is not on show.
     pub(super) airport_asked: Option<Option<&'static str>>,
@@ -650,6 +652,32 @@ impl App {
         }
     }
 
+    /// Tune for Castaway: beside Iridium's ring channel, and faster only when
+    /// the radio runs too slow for it. Answers as [`Self::open_adsb`]'s.
+    fn open_castaway(&self, m: &crate::state::SdrMetrics) {
+        use crate::engine::command::{Command, Reply};
+        use crate::signal::castaway::worker::{CENTRE_HZ, RATE_MIN_HZ};
+        let Some(core) = self.core.as_ref() else {
+            return;
+        };
+        let mut commands = Vec::new();
+        if m.radio.config_sample_rate < RATE_MIN_HZ {
+            commands.push(Command::SampleRate {
+                hz: enough(&m.caps),
+            });
+        }
+        if m.radio.frequency != CENTRE_HZ {
+            commands.push(Command::Tune { hz: CENTRE_HZ });
+        }
+        for command in commands {
+            let line = match core.apply(command) {
+                Reply::Applied { detail } => format!("Castaway: {detail}"),
+                Reply::Refused { reason } => format!("Castaway refused: {reason}"),
+            };
+            self.note(line);
+        }
+    }
+
     /// A line in the app's own log, from outside the event loop.
     pub fn note(&self, line: impl Into<String>) {
         self.state
@@ -746,6 +774,13 @@ impl App {
             self.adsb_opened = adsb;
             if adsb {
                 self.open_adsb(&m);
+            }
+        }
+        let castaway = ui.is_castaway_section();
+        if castaway != self.castaway_opened {
+            self.castaway_opened = castaway;
+            if castaway {
+                self.open_castaway(&m);
             }
         }
         // A band watch on screen watches its band; leaving it stops the
@@ -1166,6 +1201,17 @@ fn backend_error<E: std::error::Error + Send + Sync + 'static>(err: E) -> io::Er
         Err(other) => io::Error::other(other),
     }
 }
+/// The least of a radio's rates Castaway runs at.
+fn enough(caps: &crate::hardware::DeviceCapabilities) -> f64 {
+    let least = crate::signal::castaway::worker::RATE_MIN_HZ;
+    caps.sample_rates
+        .iter()
+        .copied()
+        .filter(|r| *r >= least)
+        .reduce(f64::min)
+        .unwrap_or(least)
+}
+
 #[cfg(test)]
 mod tests {
 

@@ -15,6 +15,7 @@ field falls back to a default rather than refusing to start.
 ### Added
 
 - The `monas-iridium` crate: it reads the ring calls of Iridium satellites, which satellite, which beam and where it is.
+- Radio › Satellites › Iridium › Castaway: from the satellites' ring calls alone, where the radio is, how far off its crystal is, which way its antenna sees and what is in the way, beside a picture of the sky they crossed. No GPS and no orbit file. Tried on made-up signals and on calls from a public recording; not on a live antenna yet.
 - monasd: `GET /v1/castaway` and `--mode radio_castaway`: from Iridium's ring calls alone, where the radio is, its crystal's error, which way its antenna sees and which satellites are overhead. Tried on made-up signals and on calls from a public recording; not on a live antenna yet.
 
 ### Changed

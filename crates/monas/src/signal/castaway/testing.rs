@@ -7,7 +7,7 @@ use std::f64::consts::TAU;
 
 use monas_dsp::testkit::Rng;
 
-use super::{Call, Position, RING_CHANNEL_HZ};
+use super::{Call, Position, Span, RING_CHANNEL_HZ};
 use crate::geo::ellipsoid::{dot, length, less, place, point, Km, Watcher};
 
 /// Sixty-six satellites in six planes, as Iridium flies them, each a little
@@ -124,4 +124,46 @@ impl Listener<'_> {
         out.sort_by(|a, b| a.t.total_cmp(&b.t));
         out
     }
+}
+
+/// The calls of a recording between two of its hours, timed from the first,
+/// and when it was running: while it heard anything within ten minutes. A
+/// line a call: seconds, milliseconds, satellite, beam, latitude, longitude,
+/// height in km, confidence and hertz.
+pub fn recorded(path: &str, from: f64, to: f64) -> (Vec<Call>, Vec<Span>) {
+    let mut calls = Vec::new();
+    for line in std::fs::read_to_string(path).unwrap().lines() {
+        let v: Vec<f64> = line.split(' ').map(|v| v.parse().unwrap()).collect();
+        let t = v[1] / 1e3 - from * 3600.0;
+        let own = (700.0..900.0).contains(&v[6]);
+        if t < 0.0 || t >= (to - from) * 3600.0 || (v[8] - RING_CHANNEL_HZ).abs() > 60e3 {
+            continue;
+        }
+        // Listed as seen from the Earth's centre, over a ball.
+        let (sp, cp) = v[4].to_radians().sin_cos();
+        let (sl, cl) = v[5].to_radians().sin_cos();
+        let r = 6371.0 + v[6];
+        calls.push(Call {
+            t,
+            satellite: v[2] as u8,
+            beam: v[3] as u8,
+            km: [r * cp * cl, r * cp * sl, r * sp],
+            position: if own {
+                Position::Satellite
+            } else {
+                Position::Ground
+            },
+            offset_hz: v[8] - RING_CHANNEL_HZ,
+        });
+    }
+    // The recording does not say when it was running: while it heard anything
+    // within five minutes.
+    let mut spans: Vec<Span> = Vec::new();
+    for c in &calls {
+        match spans.last_mut() {
+            Some(s) if c.t - s.to <= 600.0 => s.to = c.t,
+            _ => spans.push(Span { from: c.t, to: c.t }),
+        }
+    }
+    (calls, spans)
 }

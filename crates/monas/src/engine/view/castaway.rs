@@ -239,8 +239,7 @@ pub fn of(c: &CastawayState, now: Instant) -> Night {
     let answer = c.answer.as_deref();
     let found = placed(c);
     let why = || no_place(c);
-    let sky = found.and_then(|(a, _)| a.solution.sky.as_ref());
-    let window = match sky.map(|s| s.facing()) {
+    let window = match found.and_then(|(a, _)| a.facing) {
         None => Reading::Absent(why()),
         Some(Facing::Early(n)) => Reading::Absent(format!(
             "satellites have flown past {n} of the 36 bearings it takes"
@@ -259,8 +258,8 @@ pub fn of(c: &CastawayState, now: Instant) -> Night {
             within_deg: Some(within_deg),
         }),
     };
-    let ways = sky.map(|s| {
-        std::iter::zip(WAY_NAMES, s.ways())
+    let ways = found.and_then(|(a, _)| a.ways).map(|ways| {
+        std::iter::zip(WAY_NAMES, ways)
             .map(|(way, w)| Way {
                 way,
                 share: Reading::of(w.share, || "too little has flown there".into()),
@@ -376,7 +375,8 @@ mod tests {
 
     use super::*;
     use crate::signal::castaway::testing::{Fleet, Listener};
-    use crate::signal::castaway::{solve, Span};
+    use crate::signal::castaway::worker::testing::night;
+    use crate::signal::castaway::Span;
 
     /// A state whose last answer is from `hours` of a made-up night, read at
     /// its end.
@@ -390,22 +390,8 @@ mod tests {
             seed: 4,
         };
         let to = hours * 3600.0;
-        let calls = l.calls(0.0, to);
-        let solution = solve(&calls, &[Span { from: 0.0, to }]);
-        let origin = Instant::now();
-        let c = CastawayState {
-            origin: Some(origin),
-            calls: calls.len() as u64,
-            listened_s: to,
-            last_heard: calls.iter().map(|c| (c.satellite, c.t)).collect(),
-            answer: Some(Arc::new(Answer {
-                solution,
-                t: to,
-                took_s: 0.1,
-                rises: Vec::new(),
-            })),
-            ..CastawayState::default()
-        };
+        let c = night(&l.calls(0.0, to), &[Span { from: 0.0, to }], &[to]);
+        let origin = c.origin.unwrap();
         (c, origin + Duration::from_secs_f64(to))
     }
 
@@ -453,6 +439,7 @@ mod tests {
         let mut a = Answer::clone(c.answer.as_ref().unwrap());
         a.solution.place = Where::Unknown;
         a.solution.sky = None;
+        (a.facing, a.ways) = (None, None);
         c.answer = Some(Arc::new(a));
         let n = of(&c, now);
         assert!(n.place.absent().unwrap().starts_with("no one place fits"));

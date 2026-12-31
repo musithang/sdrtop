@@ -19,15 +19,17 @@ use crate::app::{App, FocusKeys};
 /// What `signal::net::gate` decided on this radio: the band (and with it
 /// Bluetooth), and Wi-Fi, which needs the band and a 20 MHz channel's rate
 /// on top, each with the gate's sentence when it refused. Beside them the
-/// ADS-B screen's own gate (`signal::adsb::worker::verdict`), which is the
-/// same kind of decision about another band. A plain `bool` means both NET
-/// verdicts or neither, with ADS-B admitted, which is what every caller but
+/// ADS-B screen's own gate (`signal::adsb::worker::verdict`) and Castaway's
+/// (`signal::castaway::worker::verdict`), the same kind of decision about
+/// other bands. A plain `bool` means both NET
+/// verdicts or neither, with those two admitted, which is what every caller but
 /// the startup path and the gates' own tests wants.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct NetAdmitted {
     pub band: Result<(), String>,
     pub wifi: Result<(), String>,
     pub adsb: Result<(), String>,
+    pub castaway: Result<(), String>,
 }
 
 impl From<bool> for NetAdmitted {
@@ -41,6 +43,7 @@ impl From<bool> for NetAdmitted {
             band: verdict.clone(),
             wifi: verdict,
             adsb: Ok(()),
+            castaway: Ok(()),
         }
     }
 }
@@ -145,6 +148,15 @@ impl App {
         registry.register(ui::AdsbPassesPanel);
         registry.register(ui::AdsbMapPanel);
         registry.register(ui::AdsbCardPanel);
+        registry.register(ui::CastawaySkyPanel::default());
+        registry.register(ui::CastawayPlacePanel);
+        registry.register(ui::CastawayCrystalPanel);
+        registry.register(ui::CastawayOverheadPanel);
+        registry.register(ui::CastawayWhenPanel);
+        for stand in [ui::Stand::Aside, ui::Stand::Under] {
+            registry.register(ui::CastawayWindowPanel(stand));
+            registry.register(ui::CastawayWaysPanel(stand));
+        }
         registry.register(ui::ListenPanel);
         registry.register(ui::ListenDialPanel);
         registry.register(ui::ListenSoundPanel);
@@ -201,6 +213,9 @@ impl App {
             (&net_admitted.wifi, crate::signal::net::is_wifi),
             (&net_admitted.adsb, |s: &str| {
                 s == crate::signal::adsb::SECTION
+            }),
+            (&net_admitted.castaway, |s: &str| {
+                s == crate::signal::castaway::SECTION
             }),
         ] {
             let Err(why) = verdict else { continue };
@@ -1441,6 +1456,7 @@ mod tests {
             band: Err("this radio tunes 24.000 to 1800.000 MHz".into()),
             wifi: Err("this radio tunes 24.000 to 1800.000 MHz".into()),
             adsb: Ok(()),
+            castaway: Ok(()),
         };
         let (engine, _) = App::build_ui("command_rail", &user, None, refused);
         let tree = engine.menu_tree();
@@ -1469,6 +1485,7 @@ mod tests {
             band: Ok(()),
             wifi: Err("this radio reaches 10.000 Msps".into()),
             adsb: Ok(()),
+            castaway: Ok(()),
         };
         let (engine, _) = App::build_ui("command_rail", &HashMap::new(), None, short);
         let tree = engine.menu_tree();
@@ -1492,6 +1509,7 @@ mod tests {
             band: Ok(()),
             wifi: Ok(()),
             adsb: Err("this radio tunes 9 kHz to 260 MHz, and ADS-B is at 1090 MHz".into()),
+            castaway: Ok(()),
         };
         let (engine, _) = App::build_ui("command_rail", &HashMap::new(), None, deaf);
         assert!(!engine.has_preset("radio_adsb"));
@@ -1507,6 +1525,23 @@ mod tests {
 
         let (able, _) = App::build_ui("command_rail", &HashMap::new(), None, true);
         assert!(able.has_preset("radio_adsb"));
+    }
+
+    /// The same for the band Iridium calls in.
+    #[test]
+    fn a_radio_that_cannot_reach_iridium_is_refused_castaway() {
+        let deaf = NetAdmitted {
+            castaway: Err("this radio tunes 9 kHz to 260 MHz".into()),
+            ..true.into()
+        };
+        let (engine, _) = App::build_ui("command_rail", &HashMap::new(), None, deaf);
+        assert!(!engine.has_preset("radio_castaway"));
+        assert!(engine.has_preset("radio_adsb"));
+        let tree = engine.menu_tree();
+        let (tile, path) = tree.locate("radio_castaway").expect("it is listed");
+        let node = tree.node(tile, &path).unwrap();
+        assert!(!node.opens());
+        assert!(node.refused.as_deref().is_some_and(|w| w.contains("260")));
     }
 
     /// An able radio is refused nothing.
@@ -1565,6 +1600,7 @@ mod tests {
             band: Ok(()),
             wifi: Ok(()),
             adsb: Ok(()),
+            castaway: Ok(()),
         };
         let (able, _) = App::build_ui("command_rail", &user, None, both);
         assert!(able.has_preset("my_wifi"));
@@ -1574,6 +1610,7 @@ mod tests {
             band: Ok(()),
             wifi: Err("this radio reaches 10.000 Msps".into()),
             adsb: Ok(()),
+            castaway: Ok(()),
         };
         let (short, _) = App::build_ui("command_rail", &user, None, band_only);
         assert!(!short.has_preset("my_wifi"));
@@ -1722,6 +1759,7 @@ mod tests {
             ("lab_ft8_receiver", true),
             ("radio_pocsag", false),
             ("radio_adsb", false),
+            ("radio_castaway", false),
             ("main", true),
             ("lab_signal", true),
             ("spectrum", true),
@@ -1932,6 +1970,94 @@ mod tests {
             crate::ui::panels::radio::adsb::sample::busy(),
             &path,
         );
+    }
+
+    /// What a Castaway frame costs after two days, all of it drawn.
+    #[test]
+    #[ignore = "a measurement, for --release"]
+    fn what_a_castaway_frame_costs() {
+        let (m, _clock) = crate::ui::panels::radio::castaway::sample::after(48.0);
+        let (mut engine, _) = App::build_ui("radio_castaway", &HashMap::new(), None, true);
+        engine.set_preset("radio_castaway");
+        let ui = crate::ui::UiState {
+            active_preset: "radio_castaway".into(),
+            section: crate::signal::castaway::SECTION.into(),
+            screen_cols: 191,
+            screen_rows: 41,
+            ..crate::ui::UiState::default()
+        };
+        let theme = crate::Theme::sdr();
+        let backend = ratatui::backend::TestBackend::new(191, 41);
+        let mut t = ratatui::Terminal::new(backend).unwrap();
+        let begun = std::time::Instant::now();
+        for _ in 0..100 {
+            t.draw(|f| engine.draw(f, &crate::ui::View::new(&m, &ui), &theme))
+                .unwrap();
+        }
+        println!("{:.2} ms a frame", begun.elapsed().as_secs_f64() * 10.0);
+    }
+
+    /// At every size the sky, the place and the window are told, and beside
+    /// the sky all eight ways.
+    #[test]
+    fn castaway_tells_the_place_and_the_window_at_every_size() {
+        let (m, _clock) = crate::ui::panels::radio::castaway::sample::after(3.0);
+        let (mut engine, _) = App::build_ui("radio_castaway", &HashMap::new(), None, true);
+        engine.set_preset("radio_castaway");
+        for (w, h) in [
+            (191, 41),
+            (240, 60),
+            (152, 32),
+            (120, 40),
+            (100, 30),
+            (80, 24),
+        ] {
+            let ui = crate::ui::UiState {
+                active_preset: "radio_castaway".into(),
+                section: crate::signal::castaway::SECTION.into(),
+                screen_cols: w,
+                screen_rows: h,
+                ..crate::ui::UiState::default()
+            };
+            let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
+            t.draw(|f| engine.draw(f, &crate::ui::View::new(&m, &ui), &crate::Theme::sdr()))
+                .unwrap();
+            let buf = t.backend().buffer();
+            let text: String = buf.content.iter().map(|c| c.symbol()).collect();
+            assert!(text.contains("° N") && text.contains(" km"), "{w}x{h}");
+            assert!(
+                text.contains("SW ± 20°") || text.contains("SW  ± 20°"),
+                "{w}x{h}"
+            );
+            let ways = if w >= 110 { 8 } else { 0 };
+            assert_eq!(text.matches('%').count(), ways, "{w}x{h}");
+        }
+    }
+
+    /// The Castaway screen the same way, `CASTAWAY_HOURS` (3) into a made-up
+    /// night, or into a recording's from its `CASTAWAY_FROM` hour with the
+    /// calls at `CASTAWAY_CALLS`, to the path in `CASTAWAY_HTML`.
+    #[test]
+    #[ignore]
+    fn render_the_castaway_screen() {
+        use crate::ui::panels::radio::castaway::sample;
+        let Ok(path) = std::env::var("CASTAWAY_HTML") else {
+            return;
+        };
+        let number = |name: &str, or: f64| {
+            std::env::var(name).map_or(or, |v| v.parse().expect("a number of hours"))
+        };
+        let hours = number("CASTAWAY_HOURS", 3.0);
+        let from = number("CASTAWAY_FROM", 0.0);
+        let (m, _clock) = match std::env::var("CASTAWAY_CALLS") {
+            Ok(calls) => {
+                let (calls, spans) =
+                    crate::signal::castaway::testing::recorded(&calls, from, from + hours);
+                sample::of(&calls, &spans, hours * 3600.0)
+            }
+            Err(_) => sample::after(hours),
+        };
+        render_html("radio_castaway", m, &path);
     }
 
     /// The ADS-B screen on the air: the unsigned 8-bit 2 MS/s capture at

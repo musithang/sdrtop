@@ -540,7 +540,7 @@ fn lab_table() -> Vec<Node> {
     ]
 }
 
-/// The Radio tile: pagers, then listening, any frequency or a band, then
+/// The Radio tile: pagers, aircraft and satellites, then listening, any frequency or a band, then
 /// the amateurs' decoders and bands, then the licence-free handhelds.
 fn radio_table() -> Vec<Node> {
     use Tone::Radio;
@@ -565,6 +565,16 @@ fn radio_table() -> Vec<Node> {
         )
         .hint("ADS-B · 1090 MHz")
         .about("The aircraft overhead, drawn where to look for them from your station, and when each comes closest."),
+        heading("SATELLITES"),
+        branch(
+            "Satellites",
+            Radio,
+            vec![group(Radio, crate::signal::castaway::SECTION)
+                .hint("1626 MHz")
+                .about("The ring calls of Iridium's 66 satellites: which one, which of its beams, and where it is. Sent to everybody and read by sdrtop's own decoder; nobody's messages are.")],
+        )
+        .hint("Iridium · 1626 MHz")
+        .about("A radio that knows nothing works out where it is, how far off its crystal is and which way its window looks, from the satellites alone."),
         heading("LISTEN"),
         branch(
             "Any frequency",
@@ -883,6 +893,7 @@ mod tests {
             [
                 "Pagers",
                 "Aircraft",
+                "Satellites",
                 "Any frequency",
                 "FM broadcast",
                 "Aviation",

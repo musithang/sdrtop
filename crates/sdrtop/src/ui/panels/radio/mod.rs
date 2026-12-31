@@ -7,6 +7,7 @@
 
 pub mod adsb;
 pub mod airband;
+pub mod castaway;
 pub mod ft8;
 pub mod ham;
 pub mod listen;

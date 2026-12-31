@@ -15,7 +15,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Instant;
 
-use crate::signal::castaway::Solution;
+use crate::signal::castaway::sky::{Facing, Way, WAYS};
+use crate::signal::castaway::{Solution, Where};
 
 pub use super::pager::PagerFeed as CastawayFeed;
 
@@ -67,7 +68,35 @@ pub struct Answer {
     pub took_s: f64,
     /// By time.
     pub rises: Vec<Rise>,
+    /// Read off the sky once, since a screen asks many times a second.
+    pub facing: Option<Facing>,
+    pub ways: Option<[Way; WAYS]>,
 }
+
+impl Answer {
+    pub fn new(solution: Solution, t: f64, took_s: f64, rises: Vec<Rise>) -> Self {
+        let sky = solution.sky.as_ref();
+        Self {
+            facing: sky.map(|s| s.facing()),
+            ways: sky.map(|s| s.ways()),
+            solution,
+            t,
+            took_s,
+            rises,
+        }
+    }
+}
+
+/// A place as it was once worked out.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Said {
+    pub t: f64,
+    pub at: (f64, f64),
+    pub within_km: f64,
+}
+
+/// Places kept: from there on every other one is let go.
+const SAID_MAX: usize = 256;
 
 #[derive(Clone, Debug, Default)]
 pub struct CastawayState {
@@ -91,6 +120,8 @@ pub struct CastawayState {
     /// The solver has the calls and has not answered.
     pub solving: bool,
     pub answer: Option<Arc<Answer>>,
+    /// The first place worked out and those after it, by time.
+    pub said: Arc<Vec<Said>>,
 }
 
 impl CastawayState {
@@ -103,6 +134,27 @@ impl CastawayState {
             night: self.night + 1,
             ..Self::default()
         };
+    }
+
+    /// Take what was worked out.
+    pub fn answered(&mut self, answer: Answer) {
+        self.solving = false;
+        if let Where::Found(p) = &answer.solution.place {
+            let said = Arc::make_mut(&mut self.said);
+            if said.len() >= SAID_MAX {
+                let mut odd = false;
+                said.retain(|_| {
+                    odd = !odd;
+                    odd
+                });
+            }
+            said.push(Said {
+                t: answer.t,
+                at: p.at,
+                within_km: p.within_km,
+            });
+        }
+        self.answer = Some(Arc::new(answer));
     }
 
     /// Now, on the calls' clock.

@@ -519,6 +519,11 @@ impl UiState {
         self.section == crate::signal::adsb::SECTION
     }
 
+    /// Whether the deck is on Castaway, which turns the Iridium feed on.
+    pub fn is_castaway_section(&self) -> bool {
+        self.section == crate::signal::castaway::SECTION
+    }
+
     /// Whether the deck is on an FT8 view, World or the Lab, which turns
     /// the FT8 feed on.
     pub fn is_ft8_section(&self) -> bool {
@@ -695,6 +700,11 @@ mod tests {
             assert_eq!(mode.feeds.net, ui.is_net_section(), "{at}: net feed");
             assert_eq!(mode.feeds.pager, ui.is_pager_section(), "{at}: pager feed");
             assert_eq!(mode.feeds.adsb, ui.is_adsb_section(), "{at}: adsb feed");
+            assert_eq!(
+                mode.feeds.castaway,
+                ui.is_castaway_section(),
+                "{at}: castaway feed"
+            );
             assert_eq!(mode.feeds.ft8, ui.is_ft8_section(), "{at}: ft8 feed");
             assert_eq!(mode.ft8_lab, ui.is_ft8_lab(), "{at}: ft8 lab");
             // The terminal feeds the demodulator to the views that show its

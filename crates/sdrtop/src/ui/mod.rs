@@ -73,6 +73,10 @@ pub use panels::radio::adsb::{AdsbCardPanel, AdsbMapPanel, AdsbPassesPanel, Adsb
 pub use panels::radio::airband::{
     AirBandPanel, AirDeskPanel, AirNowPanel, AirOversPanel, AirTalkPanel,
 };
+pub use panels::radio::castaway::{
+    CastawayCrystalPanel, CastawayOverheadPanel, CastawayPlacePanel, CastawaySkyPanel,
+    CastawayWaysPanel, CastawayWhenPanel, CastawayWindowPanel, Stand,
+};
 pub use panels::radio::ft8::band::Ft8BandPanel;
 pub use panels::radio::ft8::card::Ft8CardPanel;
 pub use panels::radio::ft8::cycles::Ft8CyclesPanel;

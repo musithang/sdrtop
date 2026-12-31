@@ -148,9 +148,12 @@ impl App {
                 crate::signal::net::gate::wifi_verdict(&m.caps),
             )
         };
-        let adsb = {
+        let (adsb, castaway) = {
             let m = state.lock().unwrap_or_else(|e| e.into_inner());
-            crate::signal::adsb::worker::verdict(&m.caps)
+            (
+                crate::signal::adsb::worker::verdict(&m.caps),
+                crate::signal::castaway::worker::verdict(&m.caps),
+            )
         };
 
         let active = preset_override.unwrap_or(&cfg.tui.display.active_preset);
@@ -167,6 +170,7 @@ impl App {
                 band: net.clone(),
                 wifi: wifi.clone(),
                 adsb,
+                castaway,
             },
             acquisition,
         )?;
@@ -265,6 +269,7 @@ impl App {
             band_opened: None,
             band_watched: None,
             adsb_opened: false,
+            castaway_opened: false,
             airport_asked: None,
             user_presets: cfg.tui.presets,
         })
