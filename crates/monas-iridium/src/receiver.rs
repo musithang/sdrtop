@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 MusiThang <viktor.laszlo92@protonmail.com>
 
-//! The stream: samples in, calls out.
+//! The stream: samples in, ring calls or broadcasts out ([`Message`]).
 //!
 //! Every 16 symbols the last 64 are looked at as a spectrum. A burst opens
 //! with 64 symbols of plain tone, so somewhere it fills one window and stands
@@ -10,14 +10,16 @@
 //! symbols later is a carrier and not a call, and costs nothing more.
 
 use std::collections::VecDeque;
+use std::marker::PhantomData;
 use std::sync::Arc;
 
 use num_complex::Complex;
 use rustfft::{Fft, FftPlanner};
 
+use crate::broadcast::Broadcast;
 use crate::call::RingCall;
 use crate::code::Map;
-use crate::decode::{decode, Decoded};
+use crate::decode::{decode, Decoded, BROADCAST, BROADCAST_ALL, RING};
 use crate::sync::{Burst, REACH};
 use crate::{ALL, HEAD, RATE_HZ, SAMPLES_PER_SYMBOL as SPS, TONE, WORD};
 
@@ -39,13 +41,13 @@ const KEPT: usize = GONE + 2;
 const SLACK: usize = HOP + HOP / 4;
 /// Samples kept before a line's window.
 const BEFORE: usize = SLACK + REACH * SPS;
-/// Samples after a window's start that its burst may need.
-const NEEDS: usize = SLACK + (ALL + REACH) * SPS + 2;
 /// The most noise on a call's symbols against that on its tone and word. Over
-/// this the 48 symbols are not the ones read.
+/// this the symbols are not the ones read.
 const SPREAD: f32 = 2.2;
 /// A call that is likelier than this to be a wrong one is not reported.
 const DOUBT: f32 = 0.05;
+/// And a broadcast, which has no place in it to show a wrong one up.
+const DOUBT_BROADCAST: f32 = 0.02;
 
 /// Where in the band to look, from the middle of it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -75,7 +77,7 @@ pub struct Evidence {
     pub word_match: f32,
     /// How far the symbols lie from their four phases, rms.
     pub phase_error_deg: f32,
-    /// Of the call's 96 bits, how many a plain decision had wrong.
+    /// Of the bits of its words, how many a plain decision had wrong.
     pub repaired: u32,
     /// Times the call was gone through until it settled. `None` where it did
     /// not, and the call is the best of all that were tried.
@@ -86,9 +88,78 @@ pub struct Evidence {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Heard {
-    pub call: RingCall,
+pub struct Heard<M = RingCall> {
+    /// What was read.
+    pub call: M,
     pub evidence: Evidence,
+}
+
+/// What a [`Receiver`] can be set to read: a [`RingCall`] or a [`Broadcast`].
+pub trait Message: sealed::Read {}
+impl Message for RingCall {}
+impl Message for Broadcast {}
+
+/// Its trait cannot be named from outside, so what it speaks of may stay the
+/// crate's own.
+#[allow(private_interfaces)]
+mod sealed {
+    use super::{Burst, Evidence, Map};
+
+    pub trait Read: Copy {
+        /// The symbols of its burst that are looked at.
+        const SYMBOLS: usize;
+        /// What the burst carries, and what it took, but for where it was.
+        fn read(map: &mut Map, burst: &mut Burst) -> Option<(Self, Evidence)>;
+        /// The turns it is sent as, after the tone and word.
+        #[cfg(any(test, feature = "testing"))]
+        fn path(&self) -> Vec<u8>;
+    }
+}
+
+#[allow(private_interfaces)]
+impl sealed::Read for RingCall {
+    const SYMBOLS: usize = ALL;
+
+    fn read(map: &mut Map, burst: &mut Burst) -> Option<(Self, Evidence)> {
+        let d = decode(&RING, map, burst).filter(|d| believable(d, DOUBT))?;
+        Some((RingCall::from_info(d.blocks)?, evidence(&d)))
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    fn path(&self) -> Vec<u8> {
+        RING.path(self.info().map(crate::code::encode)).to_vec()
+    }
+}
+
+#[allow(private_interfaces)]
+impl sealed::Read for Broadcast {
+    const SYMBOLS: usize = BROADCAST_ALL;
+
+    fn read(map: &mut Map, burst: &mut Burst) -> Option<(Self, Evidence)> {
+        let d = decode(&BROADCAST, map, burst).filter(|d| believable(d, DOUBT_BROADCAST))?;
+        // The other kinds' first three symbols end where this kind's do, so
+        // the words alone would not tell them apart. From where the tone and
+        // word left it, this kind stands still; the others go a quarter round
+        // and across, or across and a quarter.
+        let still = |k: usize| d.symbols.y[HEAD + k] * d.sent[HEAD + k].conj();
+        let (a, b) = (still(0), still(1));
+        let others = [a.im - b.im, b.im - a.im, b.im - a.re, -b.im - a.re];
+        if others.iter().any(|o| *o >= a.re + b.re) {
+            return None;
+        }
+        Some((Broadcast::from_info(d.blocks)?, evidence(&d)))
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    fn path(&self) -> Vec<u8> {
+        let mut s = vec![crate::decode::START; crate::decode::KIND];
+        s.extend(BROADCAST.path(self.info().map(crate::code::encode)));
+        s
+    }
+}
+
+fn believable<const B: usize, const ALL: usize>(d: &Decoded<B, ALL>, doubt: f32) -> bool {
+    d.spread <= SPREAD && d.doubt <= doubt
 }
 
 /// What became of every line that stood up.
@@ -100,11 +171,12 @@ pub struct Stats {
     pub words: u64,
     /// Words whose call could not be read, or read as nothing that can be.
     pub unread: u64,
-    /// Calls.
+    /// Those that were read.
     pub calls: u64,
 }
 
-pub struct Receiver {
+pub struct Receiver<M = RingCall> {
+    reads: PhantomData<fn() -> M>,
     fft: Arc<dyn Fft<f32>>,
     /// Points of the spectrum that are looked at, from the lowest frequency.
     band: Vec<usize>,
@@ -122,7 +194,10 @@ pub struct Receiver {
     room: Vec<Complex<f32>>,
 }
 
-impl Receiver {
+impl<M: Message> Receiver<M> {
+    /// Samples after a window's start that its burst may need.
+    const NEEDS: usize = SLACK + (M::SYMBOLS + REACH) * SPS + 2;
+
     pub fn new(search: Search) -> Result<Self, SearchError> {
         let edge = search.centre_hz.abs() + search.half_width_hz;
         if !(edge <= RATE_HZ / 2.0 - 17_500.0 && search.half_width_hz >= 1_000.0) {
@@ -132,6 +207,7 @@ impl Receiver {
         let low = ((search.centre_hz - search.half_width_hz) / step).round() as i64;
         let high = ((search.centre_hz + search.half_width_hz) / step).round() as i64;
         Ok(Self {
+            reads: PhantomData,
             fft: FftPlanner::new().plan_fft_forward(POINTS),
             band: (low..=high)
                 .map(|k| k.rem_euclid(POINTS as i64) as usize)
@@ -155,7 +231,7 @@ impl Receiver {
     /// Take `samples`, the first of which is number `first` of the stream. A
     /// number that does not follow on is a hole: what was before it is
     /// finished, and nothing is read across.
-    pub fn push(&mut self, first: u64, samples: &[Complex<f32>], heard: &mut impl FnMut(Heard)) {
+    pub fn push(&mut self, first: u64, samples: &[Complex<f32>], heard: &mut impl FnMut(Heard<M>)) {
         if first != self.first + self.samples.len() as u64 {
             self.finish(heard);
             self.first = first;
@@ -191,7 +267,7 @@ impl Receiver {
     }
 
     /// No more follows on: read what is whole, and forget the rest.
-    pub fn finish(&mut self, heard: &mut impl FnMut(Heard)) {
+    pub fn finish(&mut self, heard: &mut impl FnMut(Heard<M>)) {
         for _ in 0..GONE {
             // As if it went on as it was: a carrier is still there, and a
             // burst that is whole has its tone behind it.
@@ -290,9 +366,9 @@ impl Receiver {
     }
 
     /// Try the lines whose bursts are all here.
-    fn settle(&mut self, end: u64, heard: &mut impl FnMut(Heard)) {
+    fn settle(&mut self, end: u64, heard: &mut impl FnMut(Heard<M>)) {
         while let Some(&(start, turns)) = self.waiting.front() {
-            if start + NEEDS as u64 > end {
+            if start + Self::NEEDS as u64 > end {
                 break;
             }
             self.waiting.pop_front();
@@ -303,11 +379,11 @@ impl Receiver {
         }
     }
 
-    fn read(&mut self, start: u64, turns: f64) -> Option<Heard> {
+    fn read(&mut self, start: u64, turns: f64) -> Option<Heard<M>> {
         let from = start.saturating_sub(BEFORE as u64).max(self.first);
         let near = (start - from) as usize;
         let a = (from - self.first) as usize;
-        let b = (a + near + NEEDS).min(self.samples.len());
+        let b = (a + near + Self::NEEDS).min(self.samples.len());
         let mut burst = Burst::find(&self.samples[a..b], turns, near, SLACK)?;
         let word_at = |b: &Burst| from as f64 + b.at + (TONE * SPS) as f64;
         let seen = |last: &VecDeque<(f64, f64)>, at: f64, hz: f64| {
@@ -318,14 +394,11 @@ impl Receiver {
             return None;
         }
         // Cut off by a hole or the end: a call is not made up from half of it.
-        if burst.at + ((ALL - 1) * SPS) as f64 > (b - a) as f64 {
+        if burst.at + ((M::SYMBOLS - 1) * SPS) as f64 > (b - a) as f64 {
             return None;
         }
         self.stats.words += 1;
-        let call = decode(&mut self.map, &mut burst)
-            .filter(|d| d.spread <= SPREAD && d.doubt <= DOUBT)
-            .and_then(|d| RingCall::from_info(d.blocks).map(|c| (c, d)));
-        let Some((call, d)) = call else {
+        let Some((call, evidence)) = M::read(&mut self.map, &mut burst) else {
             self.stats.unread += 1;
             return None;
         };
@@ -341,12 +414,18 @@ impl Receiver {
         self.stats.calls += 1;
         Some(Heard {
             call,
-            evidence: evidence(&d, at, hz, burst.energy()),
+            evidence: Evidence {
+                word_at: at,
+                offset_hz: hz,
+                energy: burst.energy(),
+                ..evidence
+            },
         })
     }
 }
 
-fn evidence(d: &Decoded, word_at: f64, offset_hz: f64, energy: f32) -> Evidence {
+/// What the reading itself tells; where it was is the receiver's to add.
+fn evidence<const B: usize, const ALL: usize>(d: &Decoded<B, ALL>) -> Evidence {
     let s = &d.symbols;
     let word = TONE..HEAD;
     let along: Complex<f32> = word.clone().map(|k| s.y[k] * d.sent[k].conj()).sum();
@@ -356,10 +435,10 @@ fn evidence(d: &Decoded, word_at: f64, offset_hz: f64, energy: f32) -> Evidence 
         .sum::<f32>()
         / ALL as f32;
     Evidence {
-        word_at,
-        offset_hz,
+        word_at: 0.0,
+        offset_hz: 0.0,
         es_n0_db: -10.0 * s.noise.max(1e-9).log10(),
-        energy,
+        energy: 0.0,
         word_match: along.norm() / (power * WORD.len() as f32).sqrt().max(f32::MIN_POSITIVE),
         phase_error_deg: off.sqrt().to_degrees(),
         repaired: d.repaired,
@@ -371,7 +450,8 @@ fn evidence(d: &Decoded, word_at: f64, offset_hz: f64, energy: f32) -> Evidence 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{add, frame, Sits, CALL_A};
+    use crate::testing::{add, frame, Sits, BROADCAST_A, CALL_A};
+    use crate::{decode::KIND, Says};
     use monas_dsp::testkit::{ragged, Rng};
 
     const SEARCH: Search = Search {
@@ -390,7 +470,11 @@ mod tests {
     }
 
     fn all(x: &[Complex<f32>]) -> (Vec<Heard>, Stats) {
-        let mut r = Receiver::new(SEARCH).unwrap();
+        all_of(x)
+    }
+
+    fn all_of<M: Message>(x: &[Complex<f32>]) -> (Vec<Heard<M>>, Stats) {
+        let mut r = Receiver::<M>::new(SEARCH).unwrap();
         let mut out = Vec::new();
         r.push(0, x, &mut |h| out.push(h));
         r.finish(&mut |h| out.push(h));
@@ -477,7 +561,7 @@ mod tests {
         }
         let (whole, _) = all(&x);
         assert_eq!(whole.len(), 8);
-        let mut r = Receiver::new(SEARCH).unwrap();
+        let mut r = <Receiver>::new(SEARCH).unwrap();
         let (mut parts, mut from) = (Vec::new(), 0);
         for n in ragged(x.len(), 5) {
             r.push(from as u64, &x[from..from + n], &mut |h| parts.push(h));
@@ -514,7 +598,7 @@ mod tests {
         let mut x = Rng::new(5).noise(20_000, 0.05);
         add(&mut x, &frame(&CALL_A, 32, 1), sits(2000.0, 5_000.0, 1.0));
         add(&mut x, &frame(&b_call(), 32, 1), sits(9000.0, 5_000.0, 1.0));
-        let mut r = Receiver::new(SEARCH).unwrap();
+        let mut r = <Receiver>::new(SEARCH).unwrap();
         let mut out = Vec::new();
         // Cut in the middle of the first call's 48 symbols.
         r.push(0, &x[..3000], &mut |h| out.push(h));
@@ -556,6 +640,138 @@ mod tests {
     }
 
     #[test]
+    fn a_made_up_broadcast_is_read_whole() {
+        let says = [Says::Time(1), Says::Power(20), Says::Expiry(32_768)];
+        for (i, says) in says.into_iter().enumerate() {
+            let sent = Broadcast {
+                says,
+                beam: 5 + i as u8,
+                ..BROADCAST_A
+            };
+            let mut x = Rng::new(20 + i as u64).noise(8000, 0.01);
+            add(&mut x, &frame(&sent, 64, 1), sits(2345.6, 21_234.0, 0.25));
+            let (heard, stats) = all_of::<Broadcast>(&x);
+            assert_eq!(heard.len(), 1);
+            let e = heard[0].evidence;
+            assert_eq!(heard[0].call, sent);
+            assert!((e.word_at - (2345.6 + 640.0)).abs() < 0.3, "{e:?}");
+            assert!((e.offset_hz - 21_234.0).abs() < 5.0, "{e:?}");
+            assert!(e.repaired == 0 && e.doubt < 1e-3, "{e:?}");
+            assert_eq!(stats.calls, 1);
+        }
+    }
+
+    /// The answers to single telephones come after the last symbol looked at.
+    #[test]
+    fn what_is_said_to_one_telephone_is_not_read() {
+        let read = |fill| {
+            let mut x = Rng::new(30).noise(8000, 0.05);
+            let mut f = frame(&BROADCAST_A, 64, 0);
+            let end = f.len() - 64;
+            // The filter reaches six symbols; what lies further is unseen.
+            for (k, s) in f[end + 12..].iter_mut().enumerate() {
+                *s = (k as u8 * fill) & 3;
+            }
+            add(&mut x, &f, sits(2000.0, 900.0, 1.0));
+            all_of::<Broadcast>(&x).0
+        };
+        let (one, other) = (read(1), read(3));
+        assert_eq!((one.len(), &one), (1, &other));
+        assert_eq!(one[0].call, BROADCAST_A);
+    }
+
+    #[test]
+    fn a_broadcast_of_another_kind_is_not_read() {
+        // The other kinds' turns, their bits taken in either order.
+        for kind in [
+            [1, 2, 1],
+            [3, 2, 3],
+            [2, 3, 3],
+            [2, 1, 1],
+            [3, 1, 2],
+            [1, 3, 2],
+        ] {
+            let mut f = frame(&BROADCAST_A, 64, 1);
+            let (mut at, tail) = (f[HEAD - 1], f.split_off(HEAD + KIND));
+            f.truncate(HEAD);
+            for turn in kind {
+                at = (at + turn) & 3;
+                f.push(at);
+            }
+            let round = at + 4 - crate::decode::START;
+            f.extend(tail.iter().map(|s| (s + round) & 3));
+            let mut x = Rng::new(31).noise(8000, 0.05);
+            add(&mut x, &f, sits(2000.0, 0.0, 1.0));
+            let (heard, stats) = all_of::<Broadcast>(&x);
+            assert_eq!((heard, stats.words), (vec![], 1), "{kind:?}");
+        }
+    }
+
+    /// The bits of real broadcasts, as another receiver took them off the air,
+    /// one frame a line, sent through this one as a made-up burst. Not in the
+    /// repository.
+    #[test]
+    #[ignore = "needs bits: MONAS_IRIDIUM_BROADCASTS"]
+    fn real_broadcasts_are_read() {
+        let path = std::env::var("MONAS_IRIDIUM_BROADCASTS").expect("a path");
+        for line in std::fs::read_to_string(path).unwrap().lines() {
+            let mut f = vec![0; TONE];
+            f.extend(WORD);
+            for pair in line.as_bytes()[2 * WORD.len()..].as_chunks::<2>().0 {
+                let bits = [pair[0] == b'1', pair[1] == b'1'];
+                let turn = (0..4).find(|t| crate::decode::bits_of(*t) == bits);
+                f.push((f[f.len() - 1] + turn.unwrap()) & 3);
+            }
+            let mut x = Rng::new(34).noise(8000, 0.1);
+            add(&mut x, &f, sits(2000.0, 700.0, 1.0));
+            let (heard, _) = all_of::<Broadcast>(&x);
+            assert_eq!(heard.len(), 1);
+            println!("{:?}", heard[0].call);
+        }
+    }
+
+    #[test]
+    fn neither_a_ring_call_nor_a_broadcast_is_read_as_the_other() {
+        let mut rng = Rng::new(32);
+        for beam in 0..24 {
+            let call = RingCall { beam, ..CALL_A };
+            let told = Broadcast {
+                beam,
+                ..BROADCAST_A
+            };
+            for f in [frame(&call, 64, beam), frame(&told, 64, beam)] {
+                let mut x = rng.noise(8000, 0.1);
+                add(&mut x, &f, sits(2000.0, 0.0, 1.0));
+                let (calls, broadcasts) = (all(&x).0, all_of::<Broadcast>(&x).0);
+                assert_eq!(calls.len() + broadcasts.len(), 1);
+                assert!(calls.iter().all(|h| h.call == call));
+                assert!(broadcasts.iter().all(|h| h.call == told));
+            }
+        }
+    }
+
+    /// One point of the curve `examples/sensitivity.rs` draws, held.
+    #[test]
+    fn a_broadcast_at_5_db_is_read_nine_times_in_ten_and_never_wrong() {
+        let mut rng = Rng::new(33);
+        let (mut read, mut wrong) = (0, 0);
+        for i in 0..60 {
+            let mut x = rng.noise(5000, 10f64.powf(-0.5));
+            let at = 1000.0 + 900.0 * rng.unit();
+            let sits = sits(at, 1_300.0 * i as f64 - 38_000.0, 1.0);
+            add(&mut x, &frame(&BROADCAST_A, 32, 2), sits);
+            for h in all_of::<Broadcast>(&x).0 {
+                if h.call == BROADCAST_A {
+                    read += 1
+                } else {
+                    wrong += 1
+                }
+            }
+        }
+        assert!(read >= 54 && wrong == 0, "{read} read, {wrong} wrong of 60");
+    }
+
+    #[test]
     fn nothing_and_nonsense_are_no_calls() {
         let nan = Complex::new(f32::NAN, f32::INFINITY);
         let mut clipped = Rng::new(8).noise(20_000, 50.0);
@@ -574,11 +790,11 @@ mod tests {
             half_width_hz: 120_000.0,
             ..SEARCH
         };
-        assert!(Receiver::new(wide).is_err());
+        assert!(<Receiver>::new(wide).is_err());
         let nan = Search {
             centre_hz: f64::NAN,
             ..SEARCH
         };
-        assert!(Receiver::new(nan).is_err());
+        assert!(<Receiver>::new(nan).is_err());
     }
 }

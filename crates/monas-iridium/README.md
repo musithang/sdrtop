@@ -7,8 +7,9 @@
 
 <h1 align="center">monas-iridium</h1>
 
-Monas's decoder of the ring calls Iridium satellites broadcast to everybody: which
-satellite, which beam, and where it is.
+Monas's decoder of what Iridium satellites say to everybody: their ring calls
+(which satellite, which beam, and where it is) and their broadcasts (the time,
+and on which sub-band a telephone may ask for a channel).
 
 This crate is part of [Monas](https://github.com/musithang/sdrtop/blob/main/monas/README.md),
 the measuring engine that [sdrtop](https://github.com/musithang/sdrtop) puts on

@@ -9,7 +9,7 @@ license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 authors.workspace = true
-description = "Monas's decoder of the ring calls Iridium satellites broadcast. Internal; no stability promise."
+description = "Monas's decoder of the ring calls and broadcasts of the Iridium satellites. Internal; no stability promise."
 readme = "README.md"
 
 [features]

@@ -6,10 +6,11 @@
 
 use num_complex::Complex;
 
+use crate::broadcast::{Broadcast, Says};
 use crate::code::{encode, info, is_word, Map};
-use crate::decode::{decode, path, quarter, Measure, Symbols};
+use crate::decode::{decode, quarter, Layout, Measure, Symbols, BROADCAST, RING};
 use crate::sync::{level, rrc, tune, REACH};
-use crate::{RingCall, ALL, CALL, HEAD, RATE_HZ, SAMPLES_PER_SYMBOL as SPS, TONE, WORD};
+use crate::{Message, RingCall, ALL, CALL, HEAD, RATE_HZ, SAMPLES_PER_SYMBOL as SPS, TONE, WORD};
 
 /// A call with nobody's number in it: a satellite somewhere over the equator.
 pub const CALL_A: RingCall = RingCall {
@@ -22,12 +23,24 @@ pub const CALL_A: RingCall = RingCall {
     broadcast_sub_band: 7,
 };
 
-/// The tone, the word, the call, and `more` symbols of `fill` as what follows
+/// A broadcast that tells the time.
+pub const BROADCAST_A: Broadcast = Broadcast {
+    satellite: 99,
+    beam: 19,
+    slot: false,
+    blocked: false,
+    classes: 0xFFFF,
+    sub_band: 28,
+    channels: 2,
+    says: Says::Time(643_975_381),
+};
+
+/// The tone, the word, what is said, and `more` symbols of `fill` as what follows
 /// it, in quarter turns.
-pub fn frame(call: &RingCall, more: usize, fill: u8) -> Vec<u8> {
+pub fn frame<M: Message>(says: &M, more: usize, fill: u8) -> Vec<u8> {
     let mut s = vec![0; TONE];
     s.extend(WORD);
-    s.extend(path(call.info().map(encode)));
+    s.extend(says.path());
     for _ in 0..more {
         s.push((s[s.len() - 1] + fill) & 3);
     }
@@ -76,9 +89,9 @@ pub fn given(call: &RingCall, noise: &[Complex<f32>]) -> [Complex<f32>; ALL] {
 }
 
 /// Everything about the burst is known: nothing to measure.
-struct Told(Symbols);
-impl Measure for Told {
-    fn measure(&mut self, _: &[Complex<f32>; ALL]) -> Symbols {
+struct Told<const ALL: usize>(Symbols<ALL>);
+impl<const ALL: usize> Measure<ALL> for Told<ALL> {
+    fn measure(&mut self, _: &[Complex<f32>; ALL]) -> Symbols<ALL> {
         self.0.clone()
     }
 }
@@ -95,20 +108,44 @@ pub enum Known {
 
 /// Read `y` with everything about the burst given.
 pub fn known(map: &mut Map, y: [Complex<f32>; ALL], noise: f32, call: &RingCall) -> Known {
-    let Some(d) = decode(map, &mut Told(Symbols { y, noise })) else {
+    by_layout(&RING, map, y, noise, call.info())
+}
+
+/// The same for a broadcast that has `noise` added to each of its symbols, of
+/// the power `level`. As many of them as `noise` must be are 143.
+pub fn known_broadcast(
+    map: &mut Map,
+    noise: &[Complex<f32>],
+    level: f32,
+    sent: &Broadcast,
+) -> Known {
+    let f = frame(sent, 0, 0);
+    let y = std::array::from_fn(|k| quarter(f[k]) + noise[k]);
+    by_layout(&BROADCAST, map, y, level, sent.info())
+}
+
+fn by_layout<const B: usize, const N: usize, const ALL: usize>(
+    layout: &Layout<B, N, ALL>,
+    map: &mut Map,
+    y: [Complex<f32>; ALL],
+    noise: f32,
+    sent: [u32; B],
+) -> Known {
+    let Some(d) = decode(layout, map, &mut Told(Symbols { y, noise })) else {
         return Known::Wrong;
     };
-    if d.blocks == call.info() {
+    if d.blocks == sent {
         return Known::Right;
     }
-    let fits = |blocks: [u32; 3]| -> f32 {
-        path(blocks.map(encode))
+    let fits = |blocks: [u32; B]| -> f32 {
+        layout
+            .path(blocks.map(encode))
             .iter()
-            .zip(&y[HEAD..])
+            .zip(&y[ALL - N..])
             .map(|(s, y)| (y * quarter(*s).conj()).re)
             .sum()
     };
-    if fits(d.blocks) >= fits(call.info()) {
+    if fits(d.blocks) >= fits(sent) {
         Known::BeyondAnyone
     } else {
         Known::Wrong
@@ -119,8 +156,8 @@ pub fn known(map: &mut Map, y: [Complex<f32>; ALL], noise: f32, call: &RingCall)
 /// not: what a recording of symbols, not of samples, leaves to measure. It
 /// starts at the word.
 struct Loose([Complex<f32>; ALL], f64);
-impl Measure for Loose {
-    fn measure(&mut self, believed: &[Complex<f32>; ALL]) -> Symbols {
+impl Measure<ALL> for Loose {
+    fn measure(&mut self, believed: &[Complex<f32>; ALL]) -> Symbols<ALL> {
         let mut known = *believed;
         known[..TONE].fill(Complex::default());
         // Twelve symbols say too little of the frequency to carry it over 48,
@@ -150,7 +187,7 @@ pub fn recorded(map: &mut Map, s: &[Complex<f32>; 12 + CALL]) -> Option<[u32; 3]
             s[k - TONE]
         }
     });
-    decode(map, &mut Loose(y, 0.0)).map(|d| d.blocks)
+    decode(&RING, map, &mut Loose(y, 0.0)).map(|d| d.blocks)
 }
 
 /// The usual receiver: each symbol decided as it comes, by a loop that follows
@@ -174,7 +211,7 @@ pub fn usual(y: &[Complex<f32>; ALL]) -> Option<[u32; 3]> {
     for (b, out) in out.iter_mut().enumerate() {
         let mut w = 0u32;
         for j in 0..16 {
-            let [p, q] = crate::decode::bits_of(turns[crate::decode::place(b, j)]);
+            let [p, q] = crate::decode::bits_of(turns[RING.place(b, j)]);
             w = w << 2 | (p as u32) << 1 | q as u32;
         }
         *out = info(repair(w)?);

@@ -15,7 +15,7 @@ use std::sync::OnceLock;
 use num_complex::Complex;
 
 use crate::decode::{head, Measure, Symbols};
-use crate::{ALL, HEAD, SAMPLES_PER_SYMBOL as SPS, TONE};
+use crate::{HEAD, SAMPLES_PER_SYMBOL as SPS, TONE};
 
 /// Symbols the shaping filter reaches to each side.
 pub(crate) const REACH: usize = 6;
@@ -95,7 +95,7 @@ impl Burst {
         /// Turns a symbol: 40 Hz.
         const STEP: f64 = 0.0016;
         let z = matched(x, turns);
-        let known = head();
+        let known: [Complex<f32>; HEAD] = head(HEAD);
         // The symbols are added in short runs first, inside which the
         // frequency still to be found does nothing.
         const RUN: usize = 4;
@@ -103,7 +103,7 @@ impl Burst {
         let from = near.saturating_sub(slack);
         for at in from..=near + slack {
             let mut runs = [Complex::<f32>::default(); HEAD / RUN];
-            for (k, s) in known[..HEAD].iter().enumerate() {
+            for (k, s) in known.iter().enumerate() {
                 let y = z.get(at + k * SPS).copied().unwrap_or_default();
                 runs[k / RUN] += y * s.conj();
             }
@@ -154,7 +154,7 @@ impl Burst {
             + get(2) * ((u + 1.0) * u * (u - 1.0) / 6.0)
     }
 
-    fn symbols(&self, at: f64) -> [Complex<f32>; ALL] {
+    fn symbols<const ALL: usize>(&self, at: f64) -> [Complex<f32>; ALL] {
         std::array::from_fn(|k| self.between(at + (k * SPS) as f64))
     }
 
@@ -176,7 +176,7 @@ pub(crate) fn turned(turns: f64) -> Complex<f32> {
 
 /// The symbols of `y` along what they are believed to be, with `fine` turns a
 /// symbol taken off, added up.
-pub(crate) fn along(
+pub(crate) fn along<const ALL: usize>(
     y: &[Complex<f32>; ALL],
     believed: &[Complex<f32>; ALL],
     fine: f64,
@@ -201,7 +201,11 @@ fn top(a: f32, b: f32, c: f32) -> f64 {
 }
 
 /// The frequency that adds the symbols up highest, from `fine`.
-pub(crate) fn tune(y: &[Complex<f32>; ALL], believed: &[Complex<f32>; ALL], fine: f64) -> f64 {
+pub(crate) fn tune<const ALL: usize>(
+    y: &[Complex<f32>; ALL],
+    believed: &[Complex<f32>; ALL],
+    fine: f64,
+) -> f64 {
     let mut fine = fine;
     for step in [0.002, 0.001, 0.0005] {
         let p = [-1.0, 0.0, 1.0].map(|d| along(y, believed, fine + d * step).norm_sqr());
@@ -212,7 +216,11 @@ pub(crate) fn tune(y: &[Complex<f32>; ALL], believed: &[Complex<f32>; ALL], fine
 
 /// `y` turned and scaled so the known symbols are what they should be, and
 /// the noise measured on them.
-pub(crate) fn level(y: &[Complex<f32>; ALL], believed: &[Complex<f32>; ALL], fine: f64) -> Symbols {
+pub(crate) fn level<const ALL: usize>(
+    y: &[Complex<f32>; ALL],
+    believed: &[Complex<f32>; ALL],
+    fine: f64,
+) -> Symbols<ALL> {
     let weight: f32 = believed.iter().map(|b| b.norm_sqr()).sum();
     let gain = along(y, believed, fine) / weight.max(1.0);
     let undo = gain.conj() / gain.norm_sqr().max(f32::MIN_POSITIVE);
@@ -224,9 +232,9 @@ pub(crate) fn level(y: &[Complex<f32>; ALL], believed: &[Complex<f32>; ALL], fin
     }
 }
 
-impl Measure for Burst {
-    fn measure(&mut self, believed: &[Complex<f32>; ALL]) -> Symbols {
-        let mut y = self.symbols(self.at);
+impl<const ALL: usize> Measure<ALL> for Burst {
+    fn measure(&mut self, believed: &[Complex<f32>; ALL]) -> Symbols<ALL> {
+        let mut y: [Complex<f32>; ALL] = self.symbols(self.at);
         for _ in 0..2 {
             self.fine = tune(&y, believed, self.fine);
             const STEP: f64 = 1.0;
