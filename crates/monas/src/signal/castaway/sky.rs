@@ -13,7 +13,7 @@
 use std::collections::BTreeMap;
 
 use super::orbit::PASS_S;
-use super::{Call, Orbit, Span};
+use super::{Orbit, Span};
 use crate::geo::ellipsoid::Watcher;
 
 pub const STEP_S: f64 = 10.0;
@@ -152,11 +152,11 @@ fn empty() -> Rows {
 }
 
 impl Sky {
-    /// `calls` are those of `orbits`' satellites that fit them, by time.
+    /// `heard` is when each satellite was.
     pub(super) fn over(
         place: (f64, f64),
         orbits: &BTreeMap<u8, Orbit>,
-        calls: &[Call],
+        heard: &BTreeMap<u8, Vec<f64>>,
         listened: &[Span],
     ) -> Self {
         let watcher = Watcher::new(place);
@@ -174,11 +174,9 @@ impl Sky {
         let mut apart = vec![empty(); pieces];
         let mut trails: Vec<Trail> = Vec::new();
         for (n, orbit) in orbits {
-            let mut heard: Vec<i64> = calls
-                .iter()
-                .filter(|c| c.satellite == *n)
-                .map(|c| step(c.t))
-                .collect();
+            let mut heard: Vec<i64> = heard
+                .get(n)
+                .map_or(Vec::new(), |t| t.iter().map(|t| step(*t)).collect());
             heard.sort_unstable();
             // The pass that last crossed each cell, so it counts once.
             let mut last = [[0u32; ACROSS]; UP];

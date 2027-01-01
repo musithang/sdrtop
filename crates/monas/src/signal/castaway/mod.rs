@@ -27,6 +27,7 @@ mod fit;
 pub mod forecast;
 mod orbit;
 mod place;
+pub mod rhythm;
 pub mod sky;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
@@ -140,7 +141,12 @@ pub struct Solution {
     pub beams: Beams,
     /// Separate passes heard, of all satellites.
     pub passes: usize,
-    /// Calls that do not fit the satellite they name: misread.
+    /// Bursts that could not be read, by the satellite they came from. They
+    /// count for the place and the sky.
+    pub words: BTreeMap<u8, Vec<rhythm::Word>>,
+    /// Calls that were another satellite's: the one they named, and when.
+    pub misread: Vec<(u8, f64)>,
+    /// Calls that do not fit the satellite they name, those included.
     pub odd: usize,
     /// Calls of satellites not heard enough yet to have an orbit.
     pub waiting: usize,
@@ -168,6 +174,17 @@ const SIGHT_KM: f64 = 3300.0;
 
 /// Work it all out from `calls`, by time, heard while `listened`.
 pub fn solve(calls: &[Call], listened: &[Span]) -> Solution {
+    solve_with(calls, &[], listened)
+}
+
+/// The same with bursts that were found and could not be read.
+pub fn solve_with(calls: &[Call], words: &[rhythm::Word], listened: &[Span]) -> Solution {
+    let rhythm::Sorted {
+        calls,
+        misread,
+        words,
+    } = rhythm::sort(calls, words);
+    let calls = &calls[..];
     let mut by_satellite: BTreeMap<u8, Vec<Call>> = BTreeMap::new();
     for c in calls {
         by_satellite.entry(c.satellite).or_default().push(*c);
@@ -202,23 +219,37 @@ pub fn solve(calls: &[Call], listened: &[Span]) -> Solution {
         .as_ref()
         .filter(|_| passes >= PASSES)
         .and_then(|(_, middle)| {
-            let readings: Vec<place::Reading> = good
+            let read = good.iter().map(|c| (c.satellite, c.t, c.offset_hz));
+            let unread = words
                 .iter()
-                .filter_map(|c| {
-                    let orbit = orbits.get(&c.satellite)?;
+                .flat_map(|(n, w)| w.iter().map(|w| (*n, w.t, w.offset_hz)));
+            let readings: Vec<place::Reading> = read
+                .chain(unread)
+                .filter_map(|(satellite, t, offset_hz)| {
+                    let orbit = orbits.get(&satellite)?;
                     Some(place::Reading {
-                        t: c.t,
-                        at: orbit.at(c.t),
-                        velocity: orbit.velocity(c.t),
-                        offset_hz: c.offset_hz,
+                        t,
+                        at: orbit.at(t),
+                        velocity: orbit.velocity(t),
+                        offset_hz,
                     })
                 })
                 .collect();
             place::solve(&readings, *middle)
         });
-    let sky = place
-        .as_ref()
-        .map(|p| Sky::over(p.at, &orbits, &good, listened));
+    let sky = place.as_ref().map(|p| {
+        let mut heard: BTreeMap<u8, Vec<f64>> = BTreeMap::new();
+        for c in &good {
+            heard.entry(c.satellite).or_default().push(c.t);
+        }
+        for (n, words) in &words {
+            heard
+                .entry(*n)
+                .or_default()
+                .extend(words.iter().map(|w| w.t));
+        }
+        Sky::over(p.at, &orbits, &heard, listened)
+    });
     Solution {
         place: match (place, under) {
             (Some(p), _) => Where::Found(p),
@@ -229,8 +260,10 @@ pub fn solve(calls: &[Call], listened: &[Span]) -> Solution {
         orbits,
         sky,
         passes,
-        odd: calls.len() - good.len() - waiting,
+        odd: calls.len() - good.len() - waiting + misread.len(),
         waiting,
+        words,
+        misread,
     }
 }
 

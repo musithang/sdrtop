@@ -84,6 +84,9 @@ pub struct Passing {
     pub nearest_km: f64,
     /// Its calls that were heard, by time.
     pub calls: Vec<CallSaid>,
+    /// Its bursts that were found and could not be read, by time. They are
+    /// taken for its own by when they came and at what pitch.
+    pub unread: Vec<Found>,
     /// Stretches of it the radio was not listening through: silence there
     /// says nothing.
     pub not_listening: Vec<Gap>,
@@ -111,6 +114,16 @@ pub struct CallSaid {
     /// The slot and the sub-band of the beam's broadcast channel.
     pub broadcast_slot: Option<u8>,
     pub broadcast_sub_band: Option<u8>,
+}
+
+/// A burst that could not be read.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Found {
+    pub ago_s: f64,
+    /// Hertz over the ring channel, as the radio read it.
+    pub offset_hz: f64,
+    /// A symbol's energy over the noise in one hertz.
+    pub level_db: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -336,6 +349,19 @@ pub fn of(c: &CastawayState, n: u8, now: Instant) -> Satellite {
                 calls: calls
                     .iter()
                     .map(|c| said(c, beforehand.map(|f| &**f), t))
+                    .collect(),
+                unread: c
+                    .answer
+                    .as_ref()
+                    .and_then(|a| a.solution.words.get(&n))
+                    .map_or(&[][..], Vec::as_slice)
+                    .iter()
+                    .filter(|w| (p.rise - 60.0..=p.set + 60.0).contains(&w.t))
+                    .map(|w| Found {
+                        ago_s: (t - w.t).max(0.0),
+                        offset_hz: w.offset_hz,
+                        level_db: w.level_db,
+                    })
                     .collect(),
                 not_listening: silent(c, p.rise, p.set.min(t), t),
             }),

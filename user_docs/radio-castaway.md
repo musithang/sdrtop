@@ -13,10 +13,10 @@ an ambulance does. From how that pitch bends, this screen works out **where
 the radio is**, **how far off its crystal is**, **which way the window looks**
 and **how much of the sky is in the way**.
 
-> **Not yet tried on a live antenna.** I do not own one for this band yet, so
-> everything here was built and measured on [somebody else's
-> recording](#how-it-was-checked) and on made-up signals. If you try it off
-> the air, you are the first, and I would very much like to hear how it went.
+> **Only just tried off the air.** On 1 January 2027 my Airspy R2 read its first ring
+> calls, indoors, with an ordinary antenna not made for this band. It has not yet heard
+> enough there to find a place. The places below were measured on [somebody else's
+> recording](#how-it-was-checked) and on made-up signals.
 
 ![Castaway after two hours](pics/castaway/dome.png)
 
@@ -30,8 +30,8 @@ broadcast messages](https://doi.org/10.17632/xcxspv8c2r.2), CC BY 4.0.*
 **The aerial matters more than the radio.** The calls are at 1626 MHz, so you
 want an antenna made for that, an Iridium or a wide L-band patch, where it sees some
 sky. Out of a window will do, and is in fact the point. Many GPS antennas
-have a filter that removes exactly this. A whip meant for FM will most likely
-hear nothing, and after ten silent minutes the screen says so.
+have a filter that removes exactly this. An ordinary antenna in my room does read calls, but only from the best
+passes. If nothing comes, after ten silent minutes the screen says so.
 
 **The radio** has to give IQ samples, reach 1626.27 MHz and run at 1 MS/s or
 more. One that cannot is refused on the menu, with the reason. Some RTL-SDR
@@ -150,6 +150,11 @@ seconds late they are. A curve fitted to the calls themselves would always fit, 
 prove nothing. The lower strip is the same calls less the forecast, because on
 the whole pass a second is too little to see.
 
+A dimmer mark, `too weak to read`, is a call that was found and not read. A satellite calls
+in a strict beat, and its pitch moves on a smooth curve, so one that falls on both is taken for
+its. What it said stays unknown, but its pitch counts for the place, and it counts as heard in the sky. The same
+beat catches a call read under the wrong number.
+
 It takes one pass to learn a satellite, so the first one of each is
 `not foretold`. On two days of the recording half of the forecasts were right to a
 quarter of a second when made within the hour, and to 0.4 seconds when made 3 to 14 hours
@@ -211,10 +216,15 @@ The window came out between 211° and 217° against the 220° given. The first t
 was 3 to 4 km off for whole days, until the calls themselves showed that the
 orbits are not circles.
 
-**What this does not show.** It is one window, in one city, in 2020, and
+**Off the air, in my room.** Five minutes of one satellite, with the wrong antenna: 34 calls
+found, 17 read, one of those wrongly. The beat and the pitch gave all 17 unread ones to that
+satellite, and found the wrong one out. On made-up listenings where two calls
+of three could not be read, counting them took the error of the place from 0.80 to 0.45 km.
+
+**What the recording does not show.** It is one window, in one city, in 2020, and
 another receiver had already picked those calls out of the air. Mine has read
 20 000 of them from their recorded symbols without a mistake, but finding them in
-the noise it has only done on signals I made. The error at another latitude,
+the noise it has only done on signals I made and in those five minutes. The error at another latitude,
 or high in the mountains, is not known: the screen takes you to be at sea level.
 
 ## Keys

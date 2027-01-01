@@ -94,6 +94,19 @@ pub struct Heard<M = RingCall> {
     pub evidence: Evidence,
 }
 
+/// Unread bursts kept for whoever asks; nobody has to.
+const UNREAD: usize = 256;
+
+/// A burst with a satellite's tone and word whose message could not be read:
+/// that there was one, when, and at what pitch, is known all the same.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Unread {
+    /// As [`Evidence::word_at`] and the two after it.
+    pub word_at: f64,
+    pub offset_hz: f64,
+    pub es_n0_db: f32,
+}
+
 /// What a [`Receiver`] can be set to read: a [`RingCall`] or a [`Broadcast`].
 pub trait Message: sealed::Read {}
 impl Message for RingCall {}
@@ -217,6 +230,7 @@ pub struct Receiver<M = RingCall> {
     waiting: VecDeque<Line>,
     map: Map,
     last: VecDeque<Read>,
+    unread: VecDeque<Unread>,
     stats: Stats,
     room: Vec<Complex<f32>>,
 }
@@ -256,9 +270,16 @@ impl<M: Message> Receiver<M> {
             waiting: VecDeque::new(),
             map: Map::default(),
             last: VecDeque::new(),
+            unread: VecDeque::new(),
             stats: Stats::default(),
             room: vec![Complex::default(); POINTS],
         })
+    }
+
+    /// The bursts that could not be read since this was last asked, each once;
+    /// the newest 256 of them.
+    pub fn take_unread(&mut self) -> Vec<Unread> {
+        self.unread.drain(..).collect()
     }
 
     pub fn stats(&self) -> Stats {
@@ -435,8 +456,7 @@ impl<M: Message> Receiver<M> {
         let mut burst = Burst::find(&self.samples[a..b], turns, near, SLACK)?;
         let word_at = |b: &Burst| from as f64 + b.at + (TONE * SPS) as f64;
         let seen = |last: &VecDeque<Read>, at: f64, hz: f64| {
-            last.iter()
-                .any(|r| (r.word_at - at).abs() < (12 * SPS) as f64 && (r.hz - hz).abs() < 600.0)
+            last.iter().any(|r| same((r.word_at, r.hz), (at, hz)))
         };
         if seen(&self.last, word_at(&burst), burst.offset_hz()) {
             return None;
@@ -448,6 +468,19 @@ impl<M: Message> Receiver<M> {
         self.stats.words += 1;
         let Some((call, evidence)) = M::read(&mut self.map, &mut burst) else {
             self.stats.unread += 1;
+            let at = word_at(&burst);
+            let hz = burst.offset_hz();
+            let near = |u: &Unread| same((u.word_at, u.offset_hz), (at, hz));
+            if !self.unread.iter().any(near) && !seen(&self.last, at, hz) {
+                if self.unread.len() == UNREAD {
+                    self.unread.pop_front();
+                }
+                self.unread.push_back(Unread {
+                    word_at: at,
+                    offset_hz: hz,
+                    es_n0_db: burst.es_n0_db(),
+                });
+            }
             return None;
         };
         let at = word_at(&burst);
@@ -455,6 +488,8 @@ impl<M: Message> Receiver<M> {
         if seen(&self.last, at, hz) {
             return None;
         }
+        self.unread
+            .retain(|u| !same((u.word_at, u.offset_hz), (at, hz)));
         self.last.push_back(Read {
             word_at: at,
             hz,
@@ -474,6 +509,11 @@ impl<M: Message> Receiver<M> {
             },
         })
     }
+}
+
+/// Whether two bursts are one, found twice.
+fn same(a: (f64, f64), b: (f64, f64)) -> bool {
+    (a.0 - b.0).abs() < (12 * SPS) as f64 && (a.1 - b.1).abs() < 600.0
 }
 
 /// What the reading itself tells; where it was is the receiver's to add.
@@ -714,6 +754,32 @@ mod tests {
     }
 
     /// The answers to single telephones come after the last symbol looked at.
+    /// Too weak to read, strong enough to find.
+    #[test]
+    fn a_call_that_cannot_be_read_is_told_once_with_its_time_and_pitch() {
+        let (mut told, mut read) = (0, 0);
+        for seed in 0..20 {
+            let mut x = Rng::new(900 + seed).noise(6000, 1.0);
+            add(&mut x, &frame(&CALL_A, 32, 1), sits(2000.0, 7_000.0, 1.0));
+            let mut r = <Receiver>::new(SEARCH).unwrap();
+            let mut heard = 0;
+            r.push(0, &x, &mut |_| heard += 1);
+            r.finish(&mut |_| heard += 1);
+            let unread = r.take_unread();
+            assert!(unread.len() + heard <= 1, "{unread:?}");
+            for u in &unread {
+                let word = 2000.0 + (TONE * SPS) as f64;
+                assert!((u.word_at - word).abs() < 6.0, "{u:?}");
+                assert!((u.offset_hz - 7_000.0).abs() < 60.0, "{u:?}");
+                assert!((-4.0..3.0).contains(&u.es_n0_db), "{u:?}");
+            }
+            told += unread.len();
+            read += heard;
+            assert!(r.take_unread().is_empty());
+        }
+        assert!(told >= 15 && read <= 2, "{told} told, {read} read");
+    }
+
     #[test]
     fn what_is_said_to_one_telephone_is_not_read() {
         let read = |fill| {

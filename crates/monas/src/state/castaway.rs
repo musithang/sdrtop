@@ -257,6 +257,15 @@ impl CastawayState {
     /// Take what was worked out.
     pub fn answered(&mut self, answer: Answer) {
         self.solving = false;
+        // A call found out to be another satellite's is taken back.
+        for (n, t) in &answer.solution.misread {
+            if let Some(pass) = self.passes.get_mut(n) {
+                Arc::make_mut(pass).retain(|c| c.t != *t);
+            }
+            if self.last_heard.get(n) == Some(t) {
+                self.last_heard.remove(n);
+            }
+        }
         if let Where::Found(p) = &answer.solution.place {
             let said = Arc::make_mut(&mut self.said);
             if said.len() >= SAID_MAX {

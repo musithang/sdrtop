@@ -35,7 +35,7 @@ pub mod testing;
 
 pub use broadcast::{sub_band_hz, Broadcast, Says};
 pub use call::{Position, RingCall};
-pub use receiver::{Evidence, Heard, Message, Receiver, Search, SearchError, Stats};
+pub use receiver::{Evidence, Heard, Message, Receiver, Search, SearchError, Stats, Unread};
 
 /// Symbols a second.
 pub const SYMBOL_RATE_HZ: f64 = 25_000.0;

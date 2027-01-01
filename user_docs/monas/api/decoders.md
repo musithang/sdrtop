@@ -251,6 +251,7 @@ The radio's frequency error, taking the satellites' for none.
 | `highest_at_deg` | number | Which way that is, degrees clockwise from true north. |
 | `nearest_km` | number | How near it comes, in a straight line. |
 | `calls` | list of [`CallSaid`](#callsaid) | Its calls that were heard, by time. |
+| `unread` | list of [`Found`](#found) | Its bursts that were found and could not be read, by time. They are taken for its own by when they came and at what pitch. |
 | `not_listening` | list of [`Gap`](#gap) | Stretches of it the radio was not listening through: silence there says nothing. |
 
 ## Foretold
@@ -579,6 +580,16 @@ One call, what it said to everybody.
 | `again_in_s` | number or null | Seconds until this beam is called again, as it says. |
 | `broadcast_slot` | integer or null | The slot and the sub-band of the beam's broadcast channel. |
 | `broadcast_sub_band` | integer or null |  |
+
+## Found
+
+A burst that could not be read.
+
+| Field | Type | |
+|---|---|---|
+| `ago_s` | number |  |
+| `offset_hz` | number | Hertz over the ring channel, as the radio read it. |
+| `level_db` | number | A symbol's energy over the noise in one hertz. |
 
 ## Gap
 

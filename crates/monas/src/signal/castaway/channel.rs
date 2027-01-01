@@ -6,7 +6,7 @@
 
 use monas_dsp::fir::{design_lowpass_to_spec, StreamingDecimator};
 use monas_dsp::{nco::Nco, resample::Resampler};
-use monas_iridium::{Heard, Message, Receiver, Search, RATE_HZ};
+use monas_iridium::{Heard, Message, Receiver, Search, Unread, RATE_HZ};
 use num_complex::Complex;
 
 /// The least rate between the two filters.
@@ -130,6 +130,13 @@ impl Channel {
             heard.push((down.pair(h.evidence.word_at), h));
         });
         self.given += self.low.len() as u64;
+    }
+
+    /// The bursts that could not be read since this was last asked, as the
+    /// calls are.
+    pub fn take_unread(&mut self) -> Vec<(f64, Unread)> {
+        let unread = self.receiver.take_unread().into_iter();
+        unread.map(|u| (self.down.pair(u.word_at), u)).collect()
     }
 
     pub fn finish(&mut self, heard: &mut Vec<(f64, Heard)>) {

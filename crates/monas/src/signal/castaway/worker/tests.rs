@@ -178,6 +178,39 @@ fn a_call_in_a_wide_band_is_read_at_its_own_frequency_and_time() {
     }
 }
 
+/// Most calls 1 dB under the noise cannot be read, and are kept as found.
+#[test]
+fn a_call_too_weak_to_read_is_kept_with_its_time_and_pitch() {
+    let mut b = Bench::new();
+    let clean = burst(1e6, CENTRE_HZ, RING_CHANNEL_HZ + 3_000.0, AT_S, &CALL_A);
+    let mut rng = Rng::new(21);
+    for _ in 0..12 {
+        let weak: Vec<_> = clean
+            .iter()
+            .map(|z| {
+                let (re, im) = rng.normal_pair();
+                z + Complex::new(re as f32, im as f32) * 0.5
+            })
+            .collect();
+        b.push(&weak, CENTRE_HZ, 1e6);
+    }
+    // Its message can pass for a second word, a quarter of the symbol rate
+    // higher; that one falls on no satellite's beat.
+    let (words, others): (Vec<Word>, Vec<Word>) =
+        b.session.words.iter().partition(|w| w.offset_hz < 6_000.0);
+    assert!((6..=12).contains(&words.len()), "{words:?}");
+    for w in others {
+        assert!((w.offset_hz - 9_250.0).abs() < 150.0, "{w:?}");
+    }
+    let length = clean.len() as f64 / 1e6;
+    let first = words[0].t.rem_euclid(length);
+    for w in words {
+        assert!((w.offset_hz - 3_000.0).abs() < 60.0, "{w:?}");
+        assert!((w.t.rem_euclid(length) - first).abs() < 1e-4, "{w:?}");
+        assert!((-4.0..3.0).contains(&w.level_db), "{w:?}");
+    }
+}
+
 #[test]
 fn a_rate_no_small_ratio_reaches_is_met_within_a_millionth() {
     assert_eq!(ratio(2.4e6, 250e3), (5, 48));
@@ -299,6 +332,7 @@ fn a_forgotten_night_does_not_come_back() {
         night: 0,
         t: 100.0,
         calls: b.session.calls.clone(),
+        words: Vec::new(),
         spans: b.session.spans.clone(),
     };
     b.state.lock().unwrap().castaway.forget();
@@ -411,7 +445,7 @@ fn the_next_to_rise_do_rise() {
     };
     let end = 3.0 * 3600.0;
     let calls = l.calls(0.0, end);
-    let s = solve(&calls, &[Span { from: 0.0, to: end }]);
+    let s = super::super::solve(&calls, &[Span { from: 0.0, to: end }]);
     let rises = Answer::new(s, end).rises;
     assert!(rises.len() > 10);
     assert!(rises.windows(2).all(|r| r[0].t <= r[1].t));
@@ -674,5 +708,93 @@ fn what_looking_for_the_time_costs() {
         }
         let share = began.elapsed().as_secs_f64() / (blocks as f64 * 65_536.0 / rate);
         println!("{rate}: {:.3} of a core for noise alone", share);
+    }
+}
+
+/// What is heard in a recording of our own (`ci16_le`, at `CASTAWAY_IQ`, tuned
+/// to `CASTAWAY_CENTRE` at `CASTAWAY_RATE`), call by call. The ring channel as
+/// the decoder gets it goes to `CASTAWAY_RING`, as pairs of `f32`.
+#[test]
+#[ignore = "needs a recording: CASTAWAY_IQ"]
+fn what_a_recording_has_in_it() {
+    use std::io::{Read, Write};
+    let var = |n: &str| std::env::var(n).unwrap_or_else(|_| panic!("{n}"));
+    let mut file = std::fs::File::open(var("CASTAWAY_IQ")).unwrap();
+    let mut out = std::env::var("CASTAWAY_RING")
+        .ok()
+        .map(|p| std::io::BufWriter::new(std::fs::File::create(p).unwrap()));
+    let (centre, rate): (u64, f64) = (
+        var("CASTAWAY_CENTRE").parse().unwrap(),
+        var("CASTAWAY_RATE").parse().unwrap(),
+    );
+    let tuned = (centre, rate, 0);
+    let mut down = super::super::channel::Down::new(
+        RING.middle_hz,
+        RING.kept_hz(),
+        monas_iridium::RATE_HZ,
+        tuned,
+    );
+    let mut receiver = monas_iridium::Receiver::<RingCall>::new(monas_iridium::Search {
+        centre_hz: 0.0,
+        half_width_hz: RING.half_width_hz,
+    })
+    .unwrap();
+    let mut calls = Vec::new();
+    let (mut raw, mut low, mut given) = (vec![0u8; 1 << 22], Vec::new(), 0);
+    loop {
+        let n = file.read(&mut raw).unwrap();
+        if n == 0 {
+            break;
+        }
+        let v = |b: [u8; 2]| f32::from(i16::from_le_bytes(b)) / 16384.0;
+        let iq: Vec<Complex<f32>> = raw[..n]
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| Complex::new(v([b[0], b[1]]), v([b[2], b[3]])))
+            .collect();
+        down.push(&iq, &mut low);
+        if let Some(out) = &mut out {
+            for z in &low {
+                out.write_all(&z.re.to_le_bytes()).unwrap();
+                out.write_all(&z.im.to_le_bytes()).unwrap();
+            }
+        }
+        receiver.push(given, &low, &mut |h| {
+            calls.push(Call::new(&h, down.pair(h.evidence.word_at) / rate, RING_CHANNEL_HZ));
+            let (c, e) = (h.call, h.evidence);
+            println!(
+                "{:9.4} s  SV {:3} beam {:2}  {:+7.0} Hz  {:4.1} dB  doubt {:.3}  {:?}  sub-band {}",
+                down.pair(e.word_at) / rate,
+                c.satellite,
+                c.beam,
+                e.offset_hz,
+                e.es_n0_db,
+                e.doubt,
+                e.rounds,
+                c.broadcast_sub_band,
+            );
+        });
+        given += low.len() as u64;
+    }
+    println!("{:?}", receiver.stats());
+    let unread = receiver.take_unread().into_iter();
+    let words: Vec<Word> = unread
+        .map(|u| Word {
+            t: down.pair(u.word_at) / rate,
+            offset_hz: u.offset_hz,
+            level_db: u.es_n0_db,
+        })
+        .collect();
+    let s = super::super::rhythm::sort(&calls, &words);
+    println!("read wrong: {:?}", s.misread);
+    for (n, known) in &s.words {
+        println!("SV {n}: {} of {} unread are its", known.len(), words.len());
+    }
+    for w in words
+        .iter()
+        .filter(|w| !s.words.values().flatten().any(|k| k == *w))
+    {
+        println!("nobody's: {w:?}");
     }
 }

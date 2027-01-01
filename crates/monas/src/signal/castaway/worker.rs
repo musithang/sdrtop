@@ -35,7 +35,8 @@ use num_complex::Complex;
 
 use super::channel::{Channel, Piece};
 use super::ears::{self, Ears, Slice};
-use super::{solve, Call, Span, Where, RING_CHANNEL_HZ};
+use super::rhythm::Word;
+use super::{solve_with, Call, Span, Where, RING_CHANNEL_HZ};
 use crate::hardware::{AcquisitionKind, DeviceCapabilities, SampleGeometry, StreamBlock};
 use crate::state::castaway::{Answer, Early, Readiness, EARLY_MAX};
 use crate::state::SdrMetrics;
@@ -192,13 +193,14 @@ struct Job {
     night: u64,
     t: f64,
     calls: Vec<Call>,
+    words: Vec<Word>,
     spans: Vec<Span>,
 }
 
 impl Job {
     fn work(self, state: &Mutex<SdrMetrics>) {
         let begun = Instant::now();
-        let solution = solve(&self.calls, &self.spans);
+        let solution = solve_with(&self.calls, &self.words, &self.spans);
         let mut answer = Answer::new(solution, self.t);
         answer.took_s = begun.elapsed().as_secs_f64();
         let mut m = state.lock().unwrap_or_else(|e| e.into_inner());
@@ -247,6 +249,7 @@ struct Session {
     clocks: Option<(f64, f64)>,
     night: u64,
     calls: Vec<Call>,
+    words: Vec<Word>,
     spans: Vec<Span>,
     /// Calls that were there when the last job was sent.
     sent: usize,
@@ -271,6 +274,7 @@ impl Session {
             clocks: None,
             night: 0,
             calls: Vec::new(),
+            words: Vec::new(),
             spans: Vec::new(),
             sent: 0,
             answered: None,
@@ -282,6 +286,7 @@ impl Session {
     /// Let the night go.
     fn drop_night(&mut self) {
         self.calls.clear();
+        self.words.clear();
         self.spans.clear();
         self.sent = 0;
         self.answered = None;
@@ -327,6 +332,8 @@ impl Session {
             if let (Some(mut channel), Some(run)) = (self.channel.take(), self.run) {
                 channel.finish(&mut heard);
                 found.extend(heard.drain(..).map(|h| call(&run, h)));
+                let unread = channel.take_unread().into_iter();
+                self.words.extend(unread.map(|u| word(&run, u)));
             }
         }
         if ready == Readiness::Listening {
@@ -354,6 +361,8 @@ impl Session {
             }
             if let Some(channel) = &mut self.channel {
                 channel.push(&self.iq, &mut heard);
+                let unread = channel.take_unread().into_iter();
+                self.words.extend(unread.map(|u| word(&run, u)));
             }
             found.extend(heard.drain(..).map(|h| call(&run, h)));
             self.listened(
@@ -451,6 +460,7 @@ impl Session {
                 night: self.night,
                 t: now.steady,
                 calls: self.calls.clone(),
+                words: self.words.clone(),
                 spans: self.spans.clone(),
             };
             // The solver takes one at a time, and has none now.
@@ -499,6 +509,7 @@ impl Session {
             return;
         }
         self.calls.retain(|c| c.t >= oldest);
+        self.words.retain(|w| w.t >= oldest);
         self.spans.retain(|s| s.to > oldest);
         if let Some(s) = self.spans.first_mut() {
             s.from = s.from.max(oldest);
@@ -510,6 +521,15 @@ impl Session {
 /// What was heard at a pair, on the night's clock.
 fn call(run: &Run, (pair, heard): (f64, super::Heard)) -> Call {
     Call::new(&heard, run.time(pair), RING_CHANNEL_HZ)
+}
+
+/// And one that could not be read.
+fn word(run: &Run, (pair, unread): (f64, super::Unread)) -> Word {
+    Word {
+        t: run.time(pair),
+        offset_hz: unread.offset_hz,
+        level_db: unread.es_n0_db,
+    }
 }
 
 /// Nights already worked out, for other crates' tests.
@@ -536,7 +556,7 @@ pub mod testing {
                     ..*s
                 })
                 .collect();
-            let solution = solve(heard, &spans);
+            let solution = super::super::solve(heard, &spans);
             c.answered(Answer::new(solution, t));
             c.calls = heard.len() as u64;
             c.listened_s = spans.iter().map(|s| s.to - s.from).sum();

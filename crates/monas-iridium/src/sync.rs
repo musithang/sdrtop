@@ -162,6 +162,12 @@ impl Burst {
         self.energy
     }
 
+    /// A symbol's energy over the noise in one hertz, by the tone and word.
+    pub fn es_n0_db(&mut self) -> f32 {
+        let s: Symbols<HEAD> = self.measure(&head(HEAD));
+        -10.0 * s.noise.max(1e-9).log10()
+    }
+
     /// Hertz from the middle of the band.
     pub fn offset_hz(&self) -> f64 {
         self.coarse * crate::RATE_HZ + self.fine * crate::SYMBOL_RATE_HZ

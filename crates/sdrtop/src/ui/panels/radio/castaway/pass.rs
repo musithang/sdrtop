@@ -31,7 +31,8 @@ const TALL: u16 = 17;
 const P_GRID: u8 = 1;
 const P_FORETOLD: u8 = 2;
 const P_NOW: u8 = 3;
-const P_HEARD: u8 = 4;
+const P_FOUND: u8 = 4;
+const P_HEARD: u8 = 5;
 
 impl Panel for CastawayPassPanel {
     fn name(&self) -> &'static str {
@@ -172,6 +173,10 @@ fn draw(buf: &mut Buffer, area: Rect, s: &Satellite, pass: &Passing, theme: &cra
         let curve = f.points.iter().map(|p| (across.x(p.in_s), y(p.offset_hz)));
         dots.curve(curve, Some((2, 2)), P_FORETOLD, theme.label);
     }
+    for w in &pass.unread {
+        let (x, y) = (across.x(-w.ago_s), y(w.offset_hz));
+        dots.set(x as i64, y as i64, P_FOUND, theme.value);
+    }
     for c in &pass.calls {
         let (x, y) = (across.x(-c.ago_s), y(c.offset_hz));
         dots.set(x as i64, y as i64, P_HEARD, theme.border_accent);
@@ -298,6 +303,9 @@ fn legend(buf: &mut Buffer, area: Rect, pass: &Passing, foretold: bool, theme: &
     };
     let ink = |c| Style::default().fg(c);
     key(buf, "⠒⠒", ink(theme.border_accent), "heard");
+    if !pass.unread.is_empty() {
+        key(buf, "⠒⠒", ink(theme.value), "too weak to read");
+    }
     if foretold {
         key(buf, "╌╌", ink(theme.label), "foretold before it rose");
     }
@@ -403,6 +411,31 @@ mod tests {
             let cell = &buf[(x, y)];
             cell.fg == theme.border_accent && cell.symbol() != " "
         })));
+    }
+
+    /// A burst that could not be read is neither a call nor left out.
+    #[test]
+    fn what_was_found_and_not_read_has_its_own_ink() {
+        let (mut m, _clock) = sample::following(3.0);
+        let drawn = |m: &_| draw(CastawayPassPanel, 118, 21, m).join("\n");
+        assert!(!drawn(&m).contains("too weak to read"));
+        let n = m.castaway.view.selected.unwrap();
+        let last = *m.castaway.passes[&n].last().unwrap();
+        let mut answer = (**m.castaway.answer.as_ref().unwrap()).clone();
+        let word = crate::signal::castaway::rhythm::Word {
+            t: last.t - 20.0,
+            // Off the curve, so that no call is drawn over it.
+            offset_hz: -last.offset_hz.signum() * 30_000.0,
+            level_db: -1.0,
+        };
+        answer.solution.words.insert(n, vec![word]);
+        m.castaway.answer = Some(answer.into());
+        assert!(drawn(&m).contains("too weak to read"));
+        let theme = crate::Theme::sdr();
+        let buf = draw_buffer(CastawayPassPanel, 118, 21, &m);
+        let found = (8..117)
+            .any(|x| (1..12).any(|y| buf[(x, y)].fg == theme.value && buf[(x, y)].symbol() != " "));
+        assert!(found);
     }
 
     #[test]

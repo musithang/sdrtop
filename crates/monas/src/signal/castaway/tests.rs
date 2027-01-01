@@ -360,6 +360,7 @@ fn a_day_at_doha_comes_out_where_the_window_was() {
         s.sky.as_ref().unwrap().facing(), s.sky.as_ref().unwrap().round().iter().flatten().count(),
         s.sky.as_ref().unwrap().pieces(),
     );
+    println!("another satellite's by its beat: {:?}", s.misread);
     if let Ok(want) = std::env::var("MONAS_CASTAWAY_WANT") {
         let v: Vec<f64> = want.split(',').map(|v| v.parse().unwrap()).collect();
         println!(
