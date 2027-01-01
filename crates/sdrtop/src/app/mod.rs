@@ -652,7 +652,7 @@ impl App {
         }
     }
 
-    /// Tune for Castaway: Iridium's ring channel at the band's upper edge, and
+    /// Tune for Castaway: Iridium's ring channel high in the band, and
     /// faster only when the radio runs too slow for it. Answers as [`Self::open_adsb`]'s.
     fn open_castaway(&self, m: &crate::state::SdrMetrics) {
         use crate::engine::command::{Command, Reply};

@@ -46,7 +46,7 @@ all the same.
 ## Getting there
 
 Open the menu, choose **Radio**, then **Satellites › Iridium**. Arriving tunes
-the radio so that the ring channel is near the upper edge of what it hears; start RX with `Space`, and go and
+the radio so that the ring channel is in the upper half of what it hears; start RX with `Space`, and go and
 make a coffee. It takes three passes of satellites, about a quarter of an hour,
 before there is a place.
 
@@ -116,8 +116,10 @@ It is never said to be better than a tenth of a second, because I do not know ho
 long your radio and its cable sit on the samples. It never sets your computer's clock; it only
 has opinions about it.
 
-Which channels are in reach depends on the sample rate. In the Doha recording, a quarter of the
-calls named one that fits at 2.4 MS/s and all of them at 10; under 2 MS/s hardly any does. If your computer
+Which channels are in reach depends on the sample rate. In the Doha recording, 22 % of the
+calls named one that fits at 2.4 MS/s and 81 % at 10; well under 2 MS/s hardly any does. More would fit if
+the ring channel sat at the very edge, but there my Airspy R2 loses 6 dB at 2.5 MS/s, and the
+ring calls come first. If your computer
 has its hands full, the time is dropped first and the ring calls go on.
 
 This is **the least tried part of the screen**. My decoder has read two real broadcasts

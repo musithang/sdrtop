@@ -51,6 +51,11 @@ const RING: Piece = Piece {
 };
 /// The part of a radio's rate, to each side, that comes through its filters.
 pub(super) const USABLE: f64 = 0.45;
+/// The part that comes through them whole. An Airspy R2 at 2.5 MS/s loses 2 dB
+/// at 0.30 of its rate over the middle and 6 dB from 0.35 on; at 10 MS/s
+/// nothing up to 0.42. The ring channel is kept inside this, and what lies
+/// under it may be weaker.
+const WHOLE: f64 = 0.28;
 /// Room for a radio that does not tune to the hertz.
 const TUNES_WITHIN_HZ: f64 = 5_000.0;
 /// The middle of Iridium's whole band, under which there is nothing to gain.
@@ -71,11 +76,11 @@ const REST: f64 = 20.0;
 /// How much one block moves the load reading, as the pager's.
 const LOAD_ALPHA: f64 = 0.05;
 
-/// Where the radio is tuned for it at `rate_hz`: the ring channel at the
-/// upper edge, and under it as much of the band as fits.
+/// Where the radio is tuned for it at `rate_hz`: the ring channel as high as
+/// it still comes through whole, and under it as much of the band as fits.
 pub fn centre_hz(rate_hz: f64) -> u64 {
     let edge = RING_CHANNEL_HZ + RING.kept_hz() + TUNES_WITHIN_HZ;
-    (edge - USABLE * rate_hz.max(RATE_MIN_HZ)).max(LOWEST_CENTRE_HZ) as u64
+    (edge - WHOLE * rate_hz.max(RATE_MIN_HZ)).max(LOWEST_CENTRE_HZ) as u64
 }
 
 /// Whether a block captured at this tuning has the channel in it.

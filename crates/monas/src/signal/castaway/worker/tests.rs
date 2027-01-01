@@ -472,6 +472,7 @@ fn the_tuning_keeps_the_ring_channel_at_every_rate() {
             assert_eq!(readiness(tuned, rate), Readiness::Listening, "{rate}");
         }
         let dc = (RING_CHANNEL_HZ - centre as f64).abs();
+        assert!(dc + RING.kept_hz() <= WHOLE * rate, "{rate}");
         assert!(dc > 2.0 * RING.kept_hz(), "{rate}: {dc}");
         let reached = |r| {
             (1..=30)
@@ -480,12 +481,12 @@ fn the_tuning_keeps_the_ring_channel_at_every_rate() {
         };
         let least = match rate {
             r if r < 1.9e6 => 0,
-            r if r < 2.4e6 => 4,
-            r if r < 3.2e6 => 5,
-            r if r < 6e6 => 7,
-            r if r < 10e6 => 14,
-            // All that calls were ever heard to name.
-            _ => 24,
+            r if r < 2.4e6 => 2,
+            r if r < 3.2e6 => 3,
+            r if r < 6e6 => 5,
+            r if r < 10e6 => 11,
+            r if r < 20e6 => 20,
+            _ => 28,
         };
         assert!(reached(rate) >= least, "{rate}: {}", reached(rate));
     }
