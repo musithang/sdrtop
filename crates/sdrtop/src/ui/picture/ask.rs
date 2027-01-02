@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 MusiThang <viktor.laszlo92@protonmail.com>
 
-//! What the terminal says about pictures: whether it draws sixel, how large a
-//! cell is, and the colour behind its text.
+//! What the terminal says about pictures: whether it draws sixel or Kitty
+//! graphics, how large a cell is, and the colour behind its text.
 //!
 //! Asked once, in raw mode, **before the key reader starts**: the answers
 //! arrive on the same line the keys do, and the reader would take them.
@@ -10,26 +10,44 @@
 use std::io::Write;
 use std::time::{Duration, Instant};
 
+use crate::config::Graphics;
+
 /// How long an answer is waited for. A terminal here takes milliseconds;
 /// one at the far end of a slow line takes its round trip.
 const PATIENCE: Duration = Duration::from_millis(500);
 
-/// The background, the size of a cell, then the device attributes. Every terminal answers
-/// the last, so its answer says there is no more to wait for, whether or
-/// not the others were understood.
-const QUESTION: &[u8] = b"\x1b]11;?\x1b\\\x1b[16t\x1b[c";
+/// What is asked, and the screen cleared after: a terminal that does not know
+/// a question may print it.
+const QUESTIONS: &[u8] = concat!(
+    // The background and the size of a cell.
+    "\x1b]11;?\x1b\\\x1b[16t",
+    // Whether it draws Kitty graphics: a picture of one pixel, only to be
+    // looked at and not kept.
+    "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\",
+    // The device attributes, last. Every terminal answers them, so the answer
+    // says there is no more to wait for, whether or not the others were
+    // understood.
+    "\x1b[c",
+    "\x1b[H\x1b[2J",
+)
+.as_bytes();
+/// The answer of a terminal that draws Kitty graphics.
+const KITTY_SAID_YES: &[u8] = b"\x1b_Gi=31;OK";
 /// How the answer about the background begins.
 const BACKGROUND: &[u8] = b"\x1b]11;rgb";
 
 /// The attribute that stands for sixel.
 const SIXEL: &str = "4";
 
-/// Why no pictures can be drawn on this terminal.
+/// Why pictures cannot be drawn here as asked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refused {
     /// It did not answer.
     Silent,
     NoSixel,
+    NoKitty,
+    /// Neither sixel nor Kitty graphics.
+    NoProtocol,
     /// tmux answers for itself, whatever the terminal around it can do, and
     /// loses a picture when text is written near it.
     Tmux,
@@ -43,9 +61,33 @@ impl Refused {
         match self {
             Self::Silent => "Not here: the terminal did not say whether it can.",
             Self::NoSixel => "Not here: this terminal has no sixel.",
+            Self::NoKitty => "Not here: this terminal has no kitty graphics.",
+            Self::NoProtocol => "Not here: this terminal has no sixel or kitty graphics.",
             Self::Tmux => "Not inside tmux yet.",
             Self::NoCell => "Not here: the terminal does not say how large a cell is.",
         }
+    }
+}
+
+/// The protocols pictures can be drawn by here.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Offered {
+    pub sixel: bool,
+    pub kitty: bool,
+}
+
+impl Offered {
+    /// Whether `[display] graphics` can be `setting` here.
+    pub fn has(self, setting: Graphics) -> bool {
+        match setting {
+            Graphics::Off => true,
+            Graphics::Sixel => self.sixel,
+            Graphics::Kitty => self.kitty,
+        }
+    }
+
+    pub fn any(self) -> bool {
+        self.sixel || self.kitty
     }
 }
 
@@ -54,6 +96,8 @@ impl Refused {
 pub struct Said {
     /// Whether it draws sixel; `None` with no answer.
     sixel: Option<bool>,
+    /// Whether it draws Kitty graphics.
+    kitty: bool,
     /// A cell's width and height in pixels.
     cell: Option<(u16, u16)>,
     /// The colour behind its text.
@@ -62,16 +106,35 @@ pub struct Said {
 }
 
 impl Said {
-    /// The size of a cell, `window` being what the window's own size gives,
-    /// which follows a change of font; or why there can be no pictures.
-    pub(super) fn cell(&self, window: Option<(u16, u16)>) -> Result<(u16, u16), Refused> {
+    /// The size of a cell where pictures can be drawn as `wanted`, `Off`
+    /// asking whether they can be drawn at all; or why not. `window` is what
+    /// the window's own size gives, which follows a change of font.
+    pub(super) fn cell(
+        &self,
+        wanted: Graphics,
+        window: Option<(u16, u16)>,
+    ) -> Result<(u16, u16), Refused> {
         if self.tmux {
             return Err(Refused::Tmux);
         }
-        match self.sixel {
-            None => Err(Refused::Silent),
-            Some(false) => Err(Refused::NoSixel),
-            Some(true) => window.or(self.cell).ok_or(Refused::NoCell),
+        let Some(sixel) = self.sixel else {
+            return Err(Refused::Silent);
+        };
+        match wanted {
+            _ if !sixel && !self.kitty => Err(Refused::NoProtocol),
+            Graphics::Sixel if !sixel => Err(Refused::NoSixel),
+            Graphics::Kitty if !self.kitty => Err(Refused::NoKitty),
+            _ => window.or(self.cell).ok_or(Refused::NoCell),
+        }
+    }
+
+    pub(super) fn offered(&self, window: Option<(u16, u16)>) -> Offered {
+        if self.cell(Graphics::Off, window).is_err() {
+            return Offered::default();
+        }
+        Offered {
+            sixel: self.sixel == Some(true),
+            kitty: self.kitty,
         }
     }
 
@@ -80,11 +143,12 @@ impl Said {
         self.paper
     }
 
-    /// A terminal that draws sixel and says nothing of its cells.
+    /// A terminal that draws both and says nothing of its cells.
     #[cfg(test)]
     pub(crate) fn yes() -> Self {
         Self {
             sixel: Some(true),
+            kitty: true,
             paper: Some([30, 30, 46]),
             ..Self::default()
         }
@@ -94,10 +158,15 @@ impl Said {
 /// Ask the terminal. A key pressed in the milliseconds this takes is lost.
 pub fn ask() -> Said {
     let var = |name| std::env::var(name).ok();
-    Said {
-        tmux: in_tmux(var("TMUX").as_deref(), var("TERM").as_deref()),
-        ..question()
+    if in_tmux(var("TMUX").as_deref(), var("TERM").as_deref()) {
+        // Nothing it says is used, and it takes the Kitty question for the
+        // pane's title.
+        return Said {
+            tmux: true,
+            ..Said::default()
+        };
     }
+    question()
 }
 
 /// `TMUX` does not travel over ssh, the name of the terminal does. GNU
@@ -112,7 +181,7 @@ fn question() -> Said {
     // nobody is there to answer.
     let both = unsafe { libc::isatty(libc::STDIN_FILENO) & libc::isatty(libc::STDOUT_FILENO) };
     let mut out = std::io::stdout();
-    if both != 1 || out.write_all(QUESTION).and_then(|()| out.flush()).is_err() {
+    if both != 1 || out.write_all(QUESTIONS).and_then(|()| out.flush()).is_err() {
         return Said::default();
     }
     let until = Instant::now() + PATIENCE;
@@ -145,6 +214,9 @@ fn question() -> Said {
 fn read(heard: &[u8]) -> Said {
     let mut said = Said {
         paper: background(heard),
+        kitty: heard
+            .windows(KITTY_SAID_YES.len())
+            .any(|w| w == KITTY_SAID_YES),
         ..Said::default()
     };
     let mut rest = heard;
@@ -203,7 +275,7 @@ mod tests {
         // foot's own answers.
         let said = read(b"\x1b[6;17;7t\x1b[?62;4;22;28;52c");
         assert_eq!(said.sixel, Some(true));
-        assert_eq!(said.cell(None), Ok((7, 17)));
+        assert_eq!(said.cell(Graphics::Sixel, None), Ok((7, 17)));
     }
 
     #[test]
@@ -232,44 +304,86 @@ mod tests {
         }
         // And it takes nothing from the other answers.
         let said = read(b"\x1b]11;rgb:1e1e/1e1e/2e2e\x1b\\\x1b[6;17;7t\x1b[?62;4c");
-        assert_eq!(said.cell(None), Ok((7, 17)));
+        assert_eq!(said.cell(Graphics::Sixel, None), Ok((7, 17)));
     }
 
     #[test]
     fn the_windows_own_size_goes_before_the_first_answer() {
         let said = read(b"\x1b[6;17;7t\x1b[?62;4c");
-        assert_eq!(said.cell(Some((14, 34))), Ok((14, 34)));
+        assert_eq!(said.cell(Graphics::Sixel, Some((14, 34))), Ok((14, 34)));
     }
 
     #[test]
     fn a_terminal_without_sixel_says_so() {
         for heard in [&b"\x1b[?6c"[..], b"\x1b[?62;22c", b"\x1b[?1;2c"] {
-            assert_eq!(read(heard).cell(Some((7, 17))), Err(Refused::NoSixel));
+            let said = read(heard);
+            assert_eq!(
+                said.cell(Graphics::Sixel, Some((7, 17))),
+                Err(Refused::NoProtocol)
+            );
         }
         // Here the 4 is the kind of terminal.
-        assert_eq!(read(b"\x1b[?4;6c").cell(None), Err(Refused::NoSixel));
+        let none = Err(Refused::NoProtocol);
+        assert_eq!(read(b"\x1b[?4;6c").cell(Graphics::Sixel, None), none);
         // And here a part of another number.
-        assert_eq!(read(b"\x1b[?62;42;14c").cell(None), Err(Refused::NoSixel));
+        assert_eq!(read(b"\x1b[?62;42;14c").cell(Graphics::Sixel, None), none);
+    }
+
+    #[test]
+    fn a_terminal_offers_what_it_said_yes_to_and_refuses_the_rest() {
+        let cell = Some((7, 17));
+        let (yes, no) = (Ok((7, 17)), Err);
+        for (heard, sixel, kitty) in [
+            // Ghostty's own answers.
+            (
+                &b"\x1b_Gi=31;OK\x1b\\\x1b[?62;22;52c"[..],
+                no(Refused::NoSixel),
+                yes,
+            ),
+            (b"\x1b[?62;4c", yes, no(Refused::NoKitty)),
+            (b"\x1b_Gi=31;OK\x1b\\\x1b[?62;4c", yes, yes),
+            (
+                b"\x1b_Gi=31;EINVAL:no\x1b\\\x1b[?62;4c",
+                yes,
+                no(Refused::NoKitty),
+            ),
+        ] {
+            let said = read(heard);
+            assert_eq!(said.cell(Graphics::Sixel, cell), sixel);
+            assert_eq!(said.cell(Graphics::Kitty, cell), kitty);
+            let offered = said.offered(cell);
+            assert_eq!(
+                (offered.sixel, offered.kitty),
+                (sixel.is_ok(), kitty.is_ok())
+            );
+            assert!(!said.offered(None).any(), "with no cell there is nothing");
+        }
     }
 
     #[test]
     fn silence_and_half_an_answer_are_no_yes() {
         for heard in [&b""[..], b"\x1b", b"\x1b[?62;4", b"\x1b[6;17;7t", b"q4c"] {
-            assert_eq!(read(heard).cell(Some((7, 17))), Err(Refused::Silent));
+            assert_eq!(
+                read(heard).cell(Graphics::Sixel, Some((7, 17))),
+                Err(Refused::Silent)
+            );
         }
     }
 
     #[test]
     fn a_cell_nobody_measured_is_not_guessed() {
-        assert_eq!(read(b"\x1b[?62;4c").cell(None), Err(Refused::NoCell));
+        assert_eq!(
+            read(b"\x1b[?62;4c").cell(Graphics::Sixel, None),
+            Err(Refused::NoCell)
+        );
         let none = read(b"\x1b[6;0;0t\x1b[?62;4c");
-        assert_eq!(none.cell(None), Err(Refused::NoCell));
+        assert_eq!(none.cell(Graphics::Sixel, None), Err(Refused::NoCell));
     }
 
     #[test]
     fn keys_among_the_answers_do_not_hide_them() {
         let said = read(b"q\x1b[A\x1b[6;17;7tjj\x1b\x1b[?62;4c\x1b[B");
-        assert_eq!(said.cell(None), Ok((7, 17)));
+        assert_eq!(said.cell(Graphics::Sixel, None), Ok((7, 17)));
     }
 
     #[test]
@@ -283,6 +397,7 @@ mod tests {
             tmux: true,
             ..read(b"\x1b[6;17;7t\x1b[?1;2;4c")
         };
-        assert_eq!(said.cell(None), Err(Refused::Tmux));
+        assert_eq!(said.cell(Graphics::Sixel, None), Err(Refused::Tmux));
+        assert_eq!(said.offered(None), Offered::default());
     }
 }

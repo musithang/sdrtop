@@ -247,25 +247,35 @@ and `TERM=xterm-256color` fixes most of it.
 ## Pictures in pixels
 
 sdrtop draws with characters, because every terminal has those. Some terminals
-can also draw pictures, with something called sixel that DEC came up with in the
-eighties and nobody managed to kill. If yours is one of them, the waterfall can
-use it: a column is a pixel instead of a whole character, and a row is a quarter
-of one, so two carriers that were one fat stripe become two thin ones, and the
-same height holds twice the history.
+can also draw pictures, one of two ways: **sixel**, which DEC came up with in the
+eighties and nobody managed to kill, or **Kitty graphics**, which the kitty
+terminal came up with and others took over. If yours is one of them, the
+waterfall can use it: a column is a pixel instead of a whole character, and a row
+is a quarter of one, so two carriers that were one fat stripe become two thin
+ones, and the same height holds twice the history.
 
 It is **off by default**. Switch it on in the menu under **Options › Display ›
-Pictures**, and it stays on. It is the same measurement drawn finer: same rows,
-same levels, same colors, except that the scale is cut to 64 steps.
+Pictures**, and it stays on. The row goes round `off` and whichever of `sixel`
+and `kitty` your terminal can draw. It is the same measurement drawn finer: same
+rows, same levels, same colors, except that the scale is cut to 64 steps. The two
+ways draw the same pixels.
 
-sdrtop asks your terminal at the start whether it can. If the answer is no, or
-there is no answer, the row says so and you keep the characters. I tried it on
-**foot**. By [Are We Sixel Yet](https://www.arewesixelyet.com/) it should work in
-xterm, Konsole, WezTerm, iTerm2 and Windows Terminal too, and not in Apple's
-Terminal, Ghostty, kitty, Alacritty or GNOME Terminal. If you try one of the
-first group, tell me how it went.
+sdrtop asks your terminal at the start which it can. If it can do neither, or
+there is no answer, the row says so and you keep the characters. A config that
+asks for the one your terminal lacks keeps the characters too, until you choose
+again.
 
-- **Not inside tmux yet.** tmux says yes for the terminal around it without
-  asking it, and drops the picture when text is written next to it.
+- **Sixel** I tried on **foot**, and it was tried on **WezTerm** too. By
+  [Are We Sixel Yet](https://www.arewesixelyet.com/) it should work in xterm,
+  Konsole, iTerm2 and Windows Terminal too.
+- **Kitty graphics** was tried on **Ghostty** and **WezTerm**. kitty itself
+  speaks it too, and has not been tried.
+
+If you try one that hasn't been, tell me how it went.
+
+- **Not inside tmux yet**, either way. For sixel, tmux says yes for the terminal
+  around it without asking it, and drops the picture when text is written next
+  to it.
 - It redraws at most 30 times a second, less if your terminal is slow to take
   it, and 4 times a second over ssh, which I haven't tried.
 - The waterfall under **BAND**, on Shortwave and Walkie-talkies, does the same

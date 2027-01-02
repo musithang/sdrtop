@@ -287,6 +287,8 @@ async fn main() -> Result<()> {
         return Ok(());
     }
 
+    // Best effort: what follows matters more.
+    let _ = app.close_pictures();
     restore_stderr(saved_stderr);
     disable_raw_mode()?;
     // The mouse back to the terminal whatever the screen was, so a shell

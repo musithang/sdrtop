@@ -457,18 +457,19 @@ fn footer(
         } else if state.tile == MenuTile::Options
             && options::row(m.device_options.len(), state.scroll) == options::Row::Pictures
         {
-            match m.ui.graphics_refused {
-                None => &[
+            if m.ui.graphics_offered.any() {
+                &[
                     ("\u{2191}\u{2193}", "setting"),
                     ("\u{2190}\u{2192} Enter", "switch"),
                     ("Tab", "tiles"),
                     ("Esc", "close"),
-                ],
-                Some(_) => &[
+                ]
+            } else {
+                &[
                     ("\u{2191}\u{2193}", "setting"),
                     ("Tab", "tiles"),
                     ("Esc", "close"),
-                ],
+                ]
             }
         } else if state.tile == MenuTile::Options && state.scroll >= m.device_options.len() {
             &[

@@ -254,7 +254,7 @@ fn options_key(
     let on_radio = matches!(at, options::Row::Radio(_));
     // Where the terminal cannot, there is nothing to switch and the row is
     // like one of yours: left goes back, Enter does nothing.
-    let can_switch = metrics(ctx.state).ui.graphics_refused.is_none();
+    let can_switch = metrics(ctx.state).ui.graphics_offered.any();
     match code {
         KeyCode::Right if has_options && on_radio => return request_option_change(ctx, state, 1),
         KeyCode::Left if has_options && on_radio => return request_option_change(ctx, state, -1),
@@ -262,7 +262,9 @@ fn options_key(
             if at == options::Row::Pictures && can_switch =>
         {
             let mut m = metrics(ctx.state);
-            m.ui.graphics = m.ui.graphics.other();
+            let offered = m.ui.graphics_offered;
+            let forwards = code != KeyCode::Left;
+            m.ui.graphics = m.ui.graphics.step(forwards, |g| offered.has(g));
             let now = m.ui.graphics.label();
             m.push_log(format!("Pictures: {now}"));
         }
@@ -1554,14 +1556,19 @@ mod tests {
         use crate::config::Graphics;
         let mut h = Harness::new();
         h.show_options(Vec::new());
+        metrics(&h.state).ui.graphics_offered = crate::ui::picture::Offered {
+            sixel: true,
+            kitty: true,
+        };
         for _ in 0..3 {
             h.key(KeyCode::Down);
         }
         for (key, then) in [
             (KeyCode::Enter, Graphics::Sixel),
+            (KeyCode::Right, Graphics::Kitty),
             (KeyCode::Enter, Graphics::Off),
-            (KeyCode::Right, Graphics::Sixel),
-            (KeyCode::Left, Graphics::Off),
+            (KeyCode::Left, Graphics::Kitty),
+            (KeyCode::Left, Graphics::Sixel),
         ] {
             h.key(key);
             assert_eq!(metrics(&h.state).ui.graphics, then);
@@ -1577,7 +1584,7 @@ mod tests {
         {
             let mut m = metrics(&h.state);
             m.ui.graphics = Graphics::Sixel;
-            m.ui.graphics_refused = Some(crate::ui::picture::Refused::NoSixel);
+            m.ui.graphics_refused = Some(crate::ui::picture::Refused::NoProtocol);
         }
         for _ in 0..3 {
             h.key(KeyCode::Down);

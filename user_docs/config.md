@@ -50,7 +50,7 @@ recall_hz    = [0, 0, 0]   # Command Rail recall slots. 0 means empty
 
 [display]
 active_preset      = "command_rail"  # which layout to open on
-graphics           = "off"           # off · sixel: pictures in pixels
+graphics           = "off"           # off · sixel · kitty: pictures in pixels
 waterfall_max_rows = 512             # rows of history the waterfall keeps
 waterfall_palette  = "classic"       # classic · amber · ice · phosphor
 spectrum_style     = "braille"       # braille · fill · scatter

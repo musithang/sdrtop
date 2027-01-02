@@ -83,29 +83,36 @@ pub struct HamBandConfig {
     pub width: f64,
 }
 
-/// `[display] graphics`: what the plots that can be are drawn with. Sixel is
-/// pixels, on the terminals that draw it; off is characters, which every
-/// terminal has.
+/// `[display] graphics`: what the plots that can be are drawn with. Sixel and
+/// kitty are pixels, each on the terminals that draw it; off is characters,
+/// which every terminal has.
 #[derive(Deserialize, Serialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Graphics {
     #[default]
     Off,
     Sixel,
+    Kitty,
 }
 
 impl Graphics {
-    pub fn other(self) -> Self {
-        match self {
-            Self::Off => Self::Sixel,
-            Self::Sixel => Self::Off,
-        }
+    /// The next setting along, forwards or back, round and round, of those
+    /// `can` is true of. `Off` when it is true of no other.
+    pub fn step(self, forwards: bool, can: impl Fn(Self) -> bool) -> Self {
+        const ALL: [Graphics; 3] = [Graphics::Off, Graphics::Sixel, Graphics::Kitty];
+        let here = ALL.iter().position(|&g| g == self).unwrap_or(0);
+        let way = if forwards { 1 } else { ALL.len() - 1 };
+        (1..ALL.len())
+            .map(|n| ALL[(here + n * way) % ALL.len()])
+            .find(|&g| can(g))
+            .unwrap_or(Self::Off)
     }
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Off => "off",
             Self::Sixel => "sixel",
+            Self::Kitty => "kitty",
         }
     }
 }
@@ -984,7 +991,7 @@ panels = [
         assert!(toml::to_string(&cfg)
             .unwrap()
             .contains("graphics = \"off\""));
-        cfg.display.graphics = cfg.display.graphics.other();
+        cfg.display.graphics = Graphics::Sixel;
         let kept = toml::to_string(&cfg).unwrap();
         assert!(kept.contains("graphics = \"sixel\""), "{kept}");
         let back: TuiConfig = toml::from_str(&kept).unwrap();
@@ -992,6 +999,21 @@ panels = [
         // A config from before the setting.
         let old: DisplayConfig = toml::from_str("waterfall_max_rows = 64").unwrap();
         assert_eq!(old.graphics, Graphics::Off);
+        let kitty: DisplayConfig = toml::from_str("graphics = \"kitty\"").unwrap();
+        assert_eq!(kitty.graphics, Graphics::Kitty);
+    }
+
+    #[test]
+    fn graphics_go_round_what_the_terminal_can() {
+        use Graphics::{Kitty, Off, Sixel};
+        let kitty_only = |g| g != Sixel;
+        assert_eq!(Off.step(true, kitty_only), Kitty);
+        assert_eq!(Kitty.step(true, kitty_only), Off);
+        assert_eq!(Off.step(false, kitty_only), Kitty);
+        // A config brought from a terminal with sixel: on to what is here.
+        assert_eq!(Sixel.step(true, kitty_only), Kitty);
+        assert_eq!(Sixel.step(false, kitty_only), Off);
+        assert_eq!(Off.step(true, |g| g == Off), Off);
     }
 
     #[test]
